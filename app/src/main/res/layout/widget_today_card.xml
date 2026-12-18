@@ -1,0 +1,92 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_today_root" android:orientation="vertical" android:weightSum="4"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:layoutDirection="ltr" android:paddingHorizontal="10dp" android:paddingVertical="7dp"
+    android:background="@drawable/widget_today_surface">
+    <LinearLayout android:orientation="horizontal" android:gravity="center_vertical"
+        android:layout_width="match_parent" android:layout_height="23dp">
+        <ImageView android:layout_width="14dp" android:layout_height="14dp"
+            android:src="@drawable/widget_today_calendar" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_today_title" android:layout_width="0dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="18sp"
+    android:textColor="#172843" android:layout_weight="1" android:layout_marginStart="5dp" android:textStyle="bold" android:text="@string/widget_next" />
+        <TextView android:id="@+id/widget_today_weekday" android:layout_width="wrap_content"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="15.6sp"
+    android:textColor="#415370"  />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/widget_today_next" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="46dp" android:layout_weight="2"
+        android:layout_marginTop="9dp" android:paddingHorizontal="10dp"
+        android:gravity="center_vertical" android:visibility="gone" android:background="@drawable/widget_today_highlight">
+        <LinearLayout android:orientation="vertical" android:layout_width="86dp"
+            android:layout_height="wrap_content">
+            <TextView android:id="@+id/widget_today_next_label" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="13.2sp"
+    android:textColor="#234874" android:text="下节课" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_today_next_time" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="27sp"
+    android:textColor="#153865" android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+        <ImageView android:layout_width="1dp" android:layout_height="26dp" android:layout_marginEnd="9dp"
+            android:background="#AFC8EA" android:importantForAccessibility="no" />
+        <LinearLayout android:orientation="vertical" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1">
+            <TextView android:id="@+id/widget_today_next_class" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="20.4sp"
+    android:textColor="#153865" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_today_next_room" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="14.4sp"
+    android:textColor="#415370" android:layout_marginTop="2dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/widget_today_empty" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="4" android:gravity="center" android:layout_marginTop="5dp"
+        android:ellipsize="end" android:maxLines="2" android:textSize="18sp" android:textColor="#415370"
+        android:text="同步课表后查看今日课程" />
+
+    <LinearLayout android:id="@+id/widget_today_row_1" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="20dp" android:layout_weight="1" android:paddingHorizontal="3dp"
+        android:layout_marginTop="3dp" android:gravity="center_vertical" android:visibility="gone">
+        <ImageView android:layout_width="5dp" android:layout_height="5dp"
+            android:src="@drawable/widget_today_dot" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_today_time_1" android:layout_width="48dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="15.6sp"
+    android:textColor="#31415A" android:layout_marginStart="7dp" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/widget_today_class_1" android:layout_width="0dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="15.6sp"
+    android:textColor="#172843" android:layout_weight="1" android:layout_marginStart="3dp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_today_room_1" android:layout_width="94dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="14.4sp"
+    android:textColor="#415370" android:layout_marginStart="5dp" android:gravity="end" android:textAlignment="viewEnd" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/widget_today_row_2" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="20dp" android:layout_weight="1" android:paddingHorizontal="3dp"
+        android:layout_marginTop="0dp" android:gravity="center_vertical" android:visibility="gone">
+        <ImageView android:layout_width="5dp" android:layout_height="5dp"
+            android:src="@drawable/widget_today_dot" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_today_time_2" android:layout_width="48dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="15.6sp"
+    android:textColor="#31415A" android:layout_marginStart="7dp" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/widget_today_class_2" android:layout_width="0dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="15.6sp"
+    android:textColor="#172843" android:layout_weight="1" android:layout_marginStart="3dp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_today_room_2" android:layout_width="94dp"
+    android:layout_height="wrap_content" android:includeFontPadding="false"
+    android:maxLines="1" android:ellipsize="end" android:textSize="14.4sp"
+    android:textColor="#415370" android:layout_marginStart="5dp" android:gravity="end" android:textAlignment="viewEnd" />
+    </LinearLayout>
+</LinearLayout>

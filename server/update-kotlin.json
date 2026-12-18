@@ -1,0 +1,8 @@
+{
+  "versionCode": 1,
+  "minVersionCode": 1,
+  "versionName": "0.1.0",
+  "notes": "南师一览 0.1.0（Kotlin + Jetpack Compose 原生版）首个正式版：新包名 cn.nynu.campus；新增登录后使用记录分享授权、意见反馈图片（高压缩上传）；咪咪设备区分新旧包。",
+  "apk": "/releases/nynu-campus-0.1.0-1.apk",
+  "sha256": "39a1d1555fb78c683f4b270b324cda461a5702abe102c98fb31ee7f54b06ec3f"
+}

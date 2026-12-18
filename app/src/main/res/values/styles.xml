@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LibrarySyncTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#25766B</item>
+    </style>
+    <!-- Launch theme for CampusActivity: the launcher-paper background matches the app icon so
+         the Android starting window looks intentional while restore runs. -->
+    <style name="CampusLaunchTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launcher_paper</item>
+    </style>
+</resources>

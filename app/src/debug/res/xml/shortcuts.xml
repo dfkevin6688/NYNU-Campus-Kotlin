@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="water"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_install"
+        android:shortcutShortLabel="@string/shortcut_water"
+        android:shortcutLongLabel="@string/shortcut_water">
+        <intent
+            android:action="cn.nynu.campusdemo.SHORTCUT"
+            android:targetPackage="cn.nynu.campus.dev"
+            android:targetClass="cn.nynu.campusdemo.CampusActivity">
+            <extra android:name="page" android:value="water" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="library"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_install"
+        android:shortcutShortLabel="@string/shortcut_library"
+        android:shortcutLongLabel="@string/shortcut_library">
+        <intent
+            android:action="cn.nynu.campusdemo.SHORTCUT"
+            android:targetPackage="cn.nynu.campus.dev"
+            android:targetClass="cn.nynu.campusdemo.CampusActivity">
+            <extra android:name="page" android:value="library" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ac"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_install"
+        android:shortcutShortLabel="@string/shortcut_ac"
+        android:shortcutLongLabel="@string/shortcut_ac">
+        <intent
+            android:action="cn.nynu.campusdemo.SHORTCUT"
+            android:targetPackage="cn.nynu.campus.dev"
+            android:targetClass="cn.nynu.campusdemo.CampusActivity">
+            <extra android:name="page" android:value="ac" />
+        </intent>
+    </shortcut>
+
+</shortcuts>

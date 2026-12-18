@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  默认禁止明文 HTTP。例外为馆方的 CAS 回跳和校内教务站点。
+
+  实测（2026-12-04）：
+  - 该回跳页 https 也能连上、票据也能验（302），但验完服务端**强制 302 回 http**，
+    客户端改写成 https 会陷入「http → 改 https → 302 回 http」的循环，因此这一跳只能是明文。
+  - 放行范围已经压到最小：只有主框架 GET、且路径正好是 /login_auth/cas/nysfxy/index 才允许；
+    该页面的脚本、会话确认等子请求都在 shouldInterceptRequest 里改用 https 重新取回，
+    其余 http 请求一律 403。
+  - 票据 ST-xxx 一次性、校验后立即失效；学校账号密码与图书馆页面全程 HTTPS。
+
+  不要删除本例外：删掉后图书馆「我的图书馆」会立刻登录失败。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- 仅为各自的官方旧站保留明文连接 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">lsp-s.chaoxing.com</domain>
+        <domain includeSubdomains="false">nysyjw.nynu.edu.cn</domain>
+    </domain-config>
+
+    <!-- 显式钉死其余相关域名的 HTTPS 要求，避免日后放宽 base-config 时被顺带放开 -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">authserver.nynu.edu.cn</domain>
+        <domain includeSubdomains="false">mfindnynu.libsp.cn</domain>
+        <domain includeSubdomains="false">findnynu.libsp.cn</domain>
+        <domain includeSubdomains="false">dk.nynu.edu.cn</domain>
+        <domain includeSubdomains="false">www.bananaandpotato.top</domain>
+    </domain-config>
+</network-security-config>

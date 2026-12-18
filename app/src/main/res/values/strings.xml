@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">&#x5357;&#x5E08;&#x4E00;&#x89C8;</string>
+    <string name="widget_week">本周课表</string>
+    <string name="widget_next">今日课表</string>
+    <string name="widget_homework">学习通作业 DDL</string>
+    <string name="shortcut_water">喝水</string>
+    <string name="shortcut_library">图书馆</string>
+    <string name="shortcut_ac">空调</string>
+</resources>

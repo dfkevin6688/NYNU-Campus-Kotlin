@@ -1,0 +1,25 @@
+# 南师一览 OTA/API 服务
+# 安装到 /etc/systemd/system/nynu-campus.service
+[Unit]
+Description=NYNU Campus API and OTA service
+After=network.target
+
+[Service]
+Type=simple
+User=nynu
+Group=nynu
+WorkingDirectory=/opt/nynu-campus
+EnvironmentFile=/etc/nynu-campus.conf
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/nynu-campus
+ExecStart=/opt/nynu-campus/venv313/bin/gunicorn --config /opt/nynu-campus/gunicorn.conf.py wsgi:app
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/nynu-campus
+
+[Install]
+WantedBy=multi-user.target

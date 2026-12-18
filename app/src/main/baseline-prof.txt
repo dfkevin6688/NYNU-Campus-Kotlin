@@ -1,0 +1,8 @@
+# 0.7 startup / hot-path baseline profile (human-readable baseline-prof format).
+Lcn/nynu/campusdemo/CampusActivity;
+Lcn/nynu/campusdemo/CampusViewModel;
+Lcn/nynu/campusdemo/CampusShellKt;
+Lcn/nynu/campusdemo/CampusDirectoryPageKt;
+Lcn/nynu/campusdemo/CampusServiceUiKt;
+Lcn/nynu/campusdemo/CampusActivityKt;
+HSPLcn/nynu/campusdemo/**;->**(**)**

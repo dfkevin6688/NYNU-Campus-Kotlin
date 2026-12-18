@@ -1,0 +1,2 @@
+Pillow>=11,<14
+gunicorn>=23,<28

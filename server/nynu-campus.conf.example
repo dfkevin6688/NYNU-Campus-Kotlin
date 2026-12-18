@@ -1,0 +1,11 @@
+﻿# 复制为 /etc/nynu-campus.conf，权限 600
+# NYNU_ORIGIN 必须是实际 HTTPS 公网前缀，且不带结尾斜杠
+NYNU_ORIGIN=https://cat.example.com/nynu
+NYNU_ADMIN_PASSWORD=replace-with-at-least-16-random-characters
+NYNU_DB=/var/lib/nynu-campus/service.sqlite3
+NYNU_CAT_DIR=/var/lib/nynu-campus/cats
+NYNU_UPDATE_MANIFEST=/var/lib/nynu-campus/update.json
+NYNU_PORT=8781
+NYNU_KOTLIN_UPDATE_MANIFEST=/var/lib/nynu-campus/update-kotlin.json
+# 旧 Java OTA 的 update.json 保持冻结（0.6.2/56）或设为不发布；不要指向 Kotlin APK
+

@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "buildings": [
+    {
+      "area": "西校区",
+      "building": "西10号楼",
+      "levels": [
+        {
+          "wing": "A",
+          "number": 1
+        },
+        {
+          "wing": "A",
+          "number": 2
+        },
+        {
+          "wing": "A",
+          "number": 3
+        },
+        {
+          "wing": "A",
+          "number": 4
+        },
+        {
+          "wing": "A",
+          "number": 5
+        },
+        {
+          "wing": "A",
+          "number": 6
+        },
+        {
+          "wing": "B",
+          "number": 1
+        },
+        {
+          "wing": "B",
+          "number": 2
+        },
+        {
+          "wing": "B",
+          "number": 3
+        },
+        {
+          "wing": "B",
+          "number": 4
+        },
+        {
+          "wing": "B",
+          "number": 5
+        },
+        {
+          "wing": "B",
+          "number": 6
+        }
+      ]
+    },
+    {
+      "area": "东校区",
+      "building": "东1号楼",
+      "levels": [
+        {
+          "wing": "",
+          "number": 1
+        },
+        {
+          "wing": "",
+          "number": 2
+        },
+        {
+          "wing": "",
+          "number": 3
+        },
+        {
+          "wing": "",
+          "number": 4
+        },
+        {
+          "wing": "",
+          "number": 5
+        }
+      ]
+    },
+    {
+      "area": "中校区",
+      "building": "中1号楼",
+      "levels": [
+        {
+          "wing": "A",
+          "number": 1
+        },
+        {
+          "wing": "A",
+          "number": 2
+        },
+        {
+          "wing": "A",
+          "number": 3
+        },
+        {
+          "wing": "A",
+          "number": 4
+        },
+        {
+          "wing": "A",
+          "number": 5
+        },
+        {
+          "wing": "A",
+          "number": 6
+        },
+        {
+          "wing": "B",
+          "number": 1
+        },
+        {
+          "wing": "B",
+          "number": 2
+        },
+        {
+          "wing": "B",
+          "number": 3
+        },
+        {
+          "wing": "B",
+          "number": 4
+        },
+        {
+          "wing": "B",
+          "number": 5
+        },
+        {
+          "wing": "B",
+          "number": 6
+        }
+      ]
+    }
+  ]
+}

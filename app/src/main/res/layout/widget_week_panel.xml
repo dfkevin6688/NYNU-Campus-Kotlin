@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_week_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="9dp"
+    android:background="@drawable/widget_week_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="32dp"
+        android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="5dp">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp"
+            android:src="@drawable/widget_week_calendar" android:importantForAccessibility="no" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="7dp"
+            android:includeFontPadding="false" android:maxLines="1"
+            android:text="@string/widget_week_heading" android:textStyle="bold" android:textSize="16sp"
+            android:textColor="#162538" />
+        <TextView android:id="@+id/widget_week_number"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:includeFontPadding="false" android:maxLines="1"
+            android:textSize="12sp" android:textColor="#546176" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_week_grid"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_weight="1" android:layout_marginTop="5dp" android:orientation="vertical" />
+    <TextView android:id="@+id/widget_week_empty"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="3"
+        android:gravity="center" android:alpha="0.86" android:textColor="#475569"
+        android:textSize="13sp" android:visibility="gone" />
+</LinearLayout>

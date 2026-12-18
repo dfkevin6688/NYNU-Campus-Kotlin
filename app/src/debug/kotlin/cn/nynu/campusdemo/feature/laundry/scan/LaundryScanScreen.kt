@@ -1,0 +1,291 @@
+package cn.nynu.campusdemo.feature.laundry.scan
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import cn.nynu.campusdemo.feature.qr.QrImage
+import cn.nynu.campusdemo.feature.laundry.LaundryProgramList
+import cn.nynu.campusdemo.feature.laundry.LaundryProgramRow
+import cn.nynu.campusdemo.feature.laundry.UjingFavoritesStore
+import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Native U净 scan → device/program → order → Alipay handoff panel.
+ *
+ * Picks a QR photo with the system picker (no camera permission), decodes it locally, sends the
+ * raw QR text to the server `scan`, creates the order and opens the Alipay mini-program payment
+ * link. Payment/start happen in Alipay; the result shown here only comes from server
+ * `payStatus`/`orderDetail` — nothing is inferred locally. The old page stays reachable from
+ * U净's “完整功能” when needed.
+ */
+@Composable
+internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    var state by remember { mutableStateOf(LaundryScanState()) }
+    var localError by remember { mutableStateOf("") }
+    var favorite by remember { mutableStateOf(false) }
+    LaunchedEffect(state.deviceId) {
+        favorite = state.deviceId.isNotEmpty() && UjingFavoritesStore.isFavorite(context, state.deviceId)
+    }
+    val controller = remember {
+        LaundryScanController(context, { url -> openAlipayUrl(context, url) }) { next ->
+            handler.post { state = next }
+        }
+    }
+    DisposableEffect(Unit) {
+        controller.start()
+        if (favoriteDeviceId != null) controller.useFavorite(favoriteDeviceId)
+        onDispose { controller.close() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
+    val scope = rememberCoroutineScope()
+    val cameraUri = remember { Uri.parse("content://${context.packageName}.updates/shot.jpg") }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (!ok) return@rememberLauncherForActivityResult
+        localError = ""
+        scope.launch {
+            val qr = withContext(Dispatchers.IO) { QrImage.decode(context, cameraUri) }
+            if (qr == null) localError = "没识别出二维码，请靠近一点重拍或换一张清晰照片"
+            else controller.scan(qr)
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        localError = ""
+        scope.launch {
+            val qr = withContext(Dispatchers.IO) { QrImage.decode(context, uri) }
+            if (qr == null) localError = "没识别出二维码，请靠近一点重拍或换一张清晰照片"
+            else controller.scan(qr)
+        }
+    }
+    val awaiting = state.awaitingPay
+    LaunchedEffect(awaiting) {
+        if (!awaiting) return@LaunchedEffect
+        repeat(24) {
+            delay(2500)
+            controller.checkPay()
+        }
+    }
+    Dialog(onDismissRequest = { controller.close(); onClose() }) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+            modifier = Modifier.widthIn(max = 560.dp),
+        ) {
+            Column(
+                Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("扫码洗衣", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton({ controller.close(); onClose() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("关闭") }
+                }
+                Text(
+                    "二维码只提供设备信息；付款与启动在支付宝小程序完成，返回后以 U净 服务端状态为准。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            localError = ""
+                            runCatching { camera.launch(cameraUri) }.onFailure {
+                                localError = "没有可用的相机应用，请用相册选择二维码图片"
+                            }
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    ) { Text(if (state.scanned) "重新拍照" else "拍照扫码") }
+                    OutlinedButton(
+                        onClick = { picker.launch("image/*") },
+                        enabled = !state.busy,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    ) { Text("相册选择") }
+                }
+                val error = localError.ifEmpty { state.error }
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                if (state.message.isNotEmpty() && !state.busy) {
+                    Text(state.message, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.scanned) {
+                    Text(
+                        listOf(state.deviceLabel, state.storeName).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                            .ifBlank { "已识别二维码" },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (state.originalDeviceName.isNotBlank() && !state.deviceLabel.endsWith(state.originalDeviceName)) {
+                        Text(state.originalDeviceName, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (state.deviceId.isNotEmpty() && state.qrCode.isNotEmpty() && state.orderId.isEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                favorite = UjingFavoritesStore.toggleWasher(
+                                    context,
+                                    JSONObject().put("id", state.deviceId)
+                                        .put("name", state.deviceLabel.ifBlank { state.storeName.ifBlank { "洗衣机" } })
+                                        .put("store", state.storeName)
+                                        .put("storeId", state.storeId)
+                                        .put("qrCode", state.qrCode),
+                                )
+                            },
+                            enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) { Text(if (favorite) "取消收藏这台" else "收藏这台") }
+                    }
+                    if (state.orderId.isEmpty() && state.available && !state.requiresSupplies && state.programs.isNotEmpty()) {
+                        Text("洗衣档位", style = MaterialTheme.typography.titleSmall)
+                        LaundryProgramList(
+                            entries = state.programs.map { program ->
+                                LaundryProgramRow(
+                                    program.name,
+                                    if (program.minutes.isNotBlank()) "${program.minutes} 分钟" else "",
+                                    if (program.cents > 0) "¥" + String.format(java.util.Locale.ROOT, "%.2f", program.cents / 100.0) else "",
+                                )
+                            },
+                            selectedIndex = state.selected,
+                            enabled = !state.busy,
+                            onChoose = controller::selectProgram,
+                        )
+                        if (state.temperatureEnabled) {
+                            Text("水温", style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val labels = listOf(0 to "默认", 1 to "常温", 2 to "30℃", 3 to "40℃", 4 to "60℃")
+                                for ((value, label) in labels) {
+                                    TextButton(
+                                        { controller.selectTemperature(value) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) { Text(if (state.temperature == value) "✓ $label" else label) }
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { controller.createOrder() },
+                            enabled = !state.busy && state.selected >= 0,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) { Text("确认下单") }
+                    }
+                    if (state.requiresSupplies) {
+                        Text("这台机器需要现场准备洗涤用品，请到原页面或机器旁按提示操作。")
+                    }
+                    if (state.orderId.isNotEmpty()) {
+                        Spacer(Modifier.heightIn(min = 2.dp))
+                        Text("订单 ${state.orderId}", style = MaterialTheme.typography.titleSmall)
+                        if (state.orderTitle.isNotBlank()) Text(state.orderTitle, style = MaterialTheme.typography.bodySmall)
+                        state.orderStatus.takeIf { it >= 0 }?.let {
+                            Text("当前状态：${orderStatusLabel(it)}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (state.orderStatus == 10 || state.orderStatus < 0) {
+                            Button(
+                                onClick = { controller.pay() },
+                                enabled = !state.busy && !state.awaitingPay,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            ) { Text(if (state.awaitingPay) "等待支付确认…" else "去支付宝付款") }
+                        }
+                        if (state.orderStatus == 20) {
+                            Button(
+                                onClick = { controller.reopenAlipay() },
+                                enabled = !state.busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            ) { Text("返回支付宝启动") }
+                            Text(
+                                "已支付：请在支付宝小程序中启动洗衣机；如果退出了，点上方按钮返回。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (state.awaitingPay) controller.checkPay() else controller.refreshOrder()
+                            },
+                            enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) { Text("查询支付 / 订单状态") }
+                    }
+                }
+                Text(
+                    "若设备未就绪、需要准备用品或要用原页面，可关闭后从 U净 页右上角“完整功能”进入原页面。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private fun orderStatusLabel(status: Int): String = when (status) {
+    10 -> "待支付"
+    17 -> "支付确认中"
+    20 -> "已支付，待启动"
+    21 -> "启动中"
+    in 50..54 -> "已结束"
+    else -> status.toString()
+}
+
+/** Mirrors the old host handoff allow-list (alipays scheme or https *.alipay.com). */
+private fun openAlipayUrl(context: Context, raw: String): Boolean {
+    if (raw.length > 8192) return false
+    return runCatching {
+        val uri = Uri.parse(raw)
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val host = uri.host?.lowercase().orEmpty()
+        when {
+            scheme == "alipays" -> {
+                context.packageManager.getPackageInfo("com.eg.android.AlipayGphone", 0)
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, uri).setPackage("com.eg.android.AlipayGphone")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            }
+            scheme == "https" && host.endsWith(".alipay.com") -> {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }
+            else -> false
+        }
+    }.getOrDefault(false)
+}
