@@ -2,6 +2,9 @@ package cn.nynu.campusdemo.feature.laundry
 
 import android.content.Context
 import android.os.SystemClock
+import cn.nynu.campusdemo.FavoriteKind
+import cn.nynu.campusdemo.LaundryWasherSnapshot
+import cn.nynu.campusdemo.UjingApi
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runInterruptible
@@ -198,6 +201,33 @@ internal object HomeLaundrySource {
                     if (token == session.token()) progress(partial)
                     else progress(HomeLaundrySnapshot(notice="会话已变更，请刷新"))
                 }) { query ->
+                // A scanned washer's store may no longer be in U净's room index (reserve/store
+                // info return 1614/500), so the room summary cannot be read. The stored washer
+                // QR still resolves the individual machine status through scanWasherCode.
+                if (query.washer) {
+                    val washerId = query.key.removePrefix(FavoriteKind.WASHER.wire + ":")
+                    val qr = UjingFavoritesStore.washerQr(context, washerId)
+                    if (qr != null) {
+                        val scanReply: JSONObject = runInterruptible(Dispatchers.IO) { UjingApi.scan(token, qr) }
+                        val payload: JSONObject? = scanReply.optJSONObject("data")?.optJSONObject("result")
+                        if (UjingApi.succeeded(scanReply) && payload != null) {
+                            val found = payload.optString("orderId")
+                            val hasOrder = found.matches(Regex("[0-9]{1,32}")) && !found.matches(Regex("0+"))
+                            val status = LaundryWasherSnapshot.from(JSONObject()
+                                .put("deviceId", payload.optString("deviceId"))
+                                .put("createOrderEnabled", payload.opt("createOrderEnabled"))
+                                .put("reason", payload.optString("reason")), hasOrder)?.optString("status")
+                                ?: "状态待确认"
+                            val free = when (status) { "空闲" -> 1; "占用" -> 0; else -> null }
+                            val device = JSONObject().put("deviceTypeName", "洗衣机")
+                                .put("free", free ?: JSONObject.NULL).put("total", 1)
+                            val data = JSONObject().put("devices", org.json.JSONArray().put(
+                                JSONObject().put("device", device)))
+                            return@read LaundryReadReply.Ok(data)
+                        }
+                        if (scanReply.optInt("code", -999) == 401) session.expire(token)
+                    }
+                }
                 val args = JSONObject().put("storeId", query.storeId).put("name", query.name)
                     .put("deviceTypeId", query.deviceTypeId)
                 runInterruptible(Dispatchers.IO) { UjingApiReader.hostQuery("storeAvailability", args, token) }.also {

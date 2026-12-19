@@ -24,7 +24,6 @@ internal fun localLearningDashboard(
         homework.optJSONArray("items") != null
     return renderTaskDashboard(nativeLearningDashboard(cached,term.takeIf { current }), day)
         .put("authRequired", cached.optBoolean("authRequired"))
-        .put("inboxIssue", cached.optInt("failures") > 0 && cached.optString("inboxTerm") == term?.start?.toString())
 }
 
 /** Home, the local to-do page and sync settings all use the canonical scoped cache. */

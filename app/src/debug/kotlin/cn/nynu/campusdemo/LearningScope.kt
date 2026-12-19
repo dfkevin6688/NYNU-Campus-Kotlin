@@ -27,7 +27,6 @@ internal fun learningScope(input: JSONObject): String {
     val trusted = input.optBoolean("trusted", false)
     val full = input.optBoolean("full", false)
     val catalog = input.optBoolean("catalog", false)
-    val inbox = input.optJSONArray("inboxCourses")
     val names = JSONArray()
     if (start.isNotEmpty() && trusted) {
         val src = input.optJSONArray("names")
@@ -40,14 +39,13 @@ internal fun learningScope(input: JSONObject): String {
         }
     }
     val pick = pickOf(input, start)
-    if (!full && !catalog && inbox == null && pick == null && names.length() == 0) return ""
+    if (!full && !catalog && pick == null && names.length() == 0) return ""
     return JSONObject().apply {
         put("start", start)
         put("names", names)
         put("full", full)
         put("catalog", catalog)
         if (pick != null) put("selected", pick.optJSONArray("selected"))
-        if (inbox != null) put("inboxCourses", inbox)
     }.toString()
 }
 

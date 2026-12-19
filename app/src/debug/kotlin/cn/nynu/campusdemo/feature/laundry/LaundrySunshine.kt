@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -49,14 +50,19 @@ internal enum class WasherScene(val trim: Color, val label: Color, val lightLabe
 private val remaining = Regex("""剩余\s*([1-9][0-9]*)\s*分(?:钟)?""")
 private val summary = Regex("""空闲 ([0-9]+) 占用 ([0-9]+)""")
 internal fun washerScene(status: String): WasherScene {
-    val minutes = remaining.matchEntire(status)?.groupValues?.get(1)?.toIntOrNull()
-    val available = summary.matchEntire(status)?.groupValues?.get(1)?.toIntOrNull()
+    // Washer favourites display "所在洗衣房 · 占用"; strip that label before matching so the
+    // occupied/free illustration keeps its running animation.
+    val label = status.trim().removePrefix("所在洗衣房 · ").trim()
+    val minutes = remaining.matchEntire(label)?.groupValues?.get(1)?.toIntOrNull()
+    val counts = summary.matchEntire(label)
+    val available = counts?.groupValues?.get(1)?.toIntOrNull()
+    val occupied = counts?.groupValues?.get(2)?.toIntOrNull()
     return when {
-        status == "空闲" || (available != null && available > 0) -> WasherScene.Free
-        status == "故障" || status == "设备故障" -> WasherScene.Fault
-        status == "离线" || status == "设备离线" -> WasherScene.Offline
-        status == "即将结束" || minutes != null && minutes <= 5 -> WasherScene.Soon
-        status == "使用中" || status == "占用" || minutes != null -> WasherScene.Busy
+        label == "空闲" || (available != null && available > 0) -> WasherScene.Free
+        label == "故障" || label == "设备故障" -> WasherScene.Fault
+        label == "离线" || label == "设备离线" -> WasherScene.Offline
+        label == "即将结束" || minutes != null && minutes <= 5 -> WasherScene.Soon
+        label == "使用中" || label == "占用" || (available == 0 && (occupied ?: 0) > 0) || minutes != null -> WasherScene.Busy
         else -> WasherScene.Unknown
     }
 }
@@ -86,7 +92,7 @@ internal fun LaundryHero(place: String, floor: String) {
 @Composable
 internal fun LaundryDeviceCard(
     title: String, status: String, modifier: Modifier = Modifier, enabled: Boolean = true,
-    onClick: () -> Unit,
+    favorite: Boolean? = null, onFavorite: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val scene = remember(status) { washerScene(status) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
@@ -107,6 +113,13 @@ internal fun LaundryDeviceCard(
                 RoundedCornerShape(16.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
                 color = if (dark) scene.lightLabel else scene.label, style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (onFavorite != null) {
+                FilledTonalButton(onClick = onFavorite, enabled = enabled,
+                    modifier = Modifier.heightIn(min = 42.dp), shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(if (favorite == true) "已收藏" else "收藏", style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
 }

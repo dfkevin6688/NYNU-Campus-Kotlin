@@ -65,7 +65,8 @@ class ToolsActivity : ComponentActivity() {
                         Modifier.fillMaxSize().background(CampusServiceBackground()),
                         color = androidx.compose.ui.graphics.Color.Transparent,
                     ) {
-                        Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
                             CampusServiceBar(
                                 title = if (books != null) "馆藏查询" else serviceNames.getValue(module),
                                 onBack = { if (books?.back() != true) finish() },
@@ -76,9 +77,10 @@ class ToolsActivity : ComponentActivity() {
                             }
                             when (module) {
                                 "catalogue", "guestCatalogue" -> CatalogueScreen(checkNotNull(books))
-                                "ac" -> ClimateRemote()
+                                // 空调页占满剩余一屏，不上下滑动。
+                                "ac" -> Box(Modifier.fillMaxWidth().weight(1f)) { ClimateRemote() }
                                 "settings" -> ServiceSettings()
-                                "feedback" -> Box(Modifier.widthIn(max = 580.dp).padding(horizontal = 18.dp)) {
+                                "feedback" -> Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)) {
                                     NativeFeedback(feedback)
                                 }
                             }
@@ -126,7 +128,7 @@ private fun ClimateRemote() {
         }
     }
     if (supported == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-    else Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+    else Column(Modifier.fillMaxSize()) {
         ClimatePanel(state, message) { edit ->
             when (offerClimateEdit(supported, frames, edit)) {
                 ClimateEditOutcome.NO_EMITTER ->
@@ -144,7 +146,8 @@ private fun ClimateRemote() {
 
 @Composable
 private fun ServiceSwitch(key: String, label: String, default: Boolean) {
-    val prefs = LocalContext.current.services()
+    val context = LocalContext.current
+    val prefs = context.services()
     val current = serviceValue(key).toBooleanStrictOrNull()
     val pending = current == null && serviceValue("scope").isNotEmpty() && serviceValue("auto").isEmpty()
     fun choose(enabled: Boolean) {
@@ -152,6 +155,7 @@ private fun ServiceSwitch(key: String, label: String, default: Boolean) {
             putString(key, enabled.toString())
             if (key == "stats") putString("statsPrompted", "true")
         }
+        if (key == "stats" && enabled) NativeStats.record(context, "open", "app")
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

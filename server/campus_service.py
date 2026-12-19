@@ -65,10 +65,12 @@ CREATE TABLE IF NOT EXISTS batches (
 CREATE TABLE IF NOT EXISTS activity (
     day TEXT NOT NULL, install TEXT NOT NULL, version TEXT NOT NULL,
     event TEXT NOT NULL, target TEXT NOT NULL, n INTEGER NOT NULL,
+    client TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (day, install, version, event, target)
 );
 CREATE TABLE IF NOT EXISTS feedback (
     id INTEGER PRIMARY KEY, term TEXT NOT NULL, course TEXT NOT NULL, method TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
     UNIQUE(term,course,method)
 );
 CREATE TABLE IF NOT EXISTS error_reports (
@@ -87,6 +89,7 @@ CREATE INDEX IF NOT EXISTS error_reports_received ON error_reports(received);
 CREATE INDEX IF NOT EXISTS error_reports_kind ON error_reports(kind);
 CREATE TABLE IF NOT EXISTS rules (
     term TEXT NOT NULL, course TEXT NOT NULL, method TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
     PRIMARY KEY(term,course)
 );
 CREATE TABLE IF NOT EXISTS devices (
@@ -284,7 +287,7 @@ def saved_admin_range(cookie_header):
     return start, end
 
 
-def stats(db, data):
+def stats(db, data, client=""):
     if not isinstance(data, dict) or data.keys() != {"batch", "install", "version", "events"}:
         raise ValueError("format")
     if not is_uuid(data["batch"]) or not matches(VERSION, data["version"]):
@@ -309,12 +312,16 @@ def stats(db, data):
         if kind == "module" and target == "sportsGrades":
             continue  # Ignore a retired module without rejecting batches from old clients.
         rows.append((stamp.isoformat(), data["install"], data["version"], kind, target, n))
+    client = "kotlin" if client == "kotlin" else ""
     db.execute("DELETE FROM batches WHERE received < ?", ((end - timedelta(days=33)).isoformat(),))
     inserted = db.execute("INSERT OR IGNORE INTO batches VALUES (?,?)", (data["batch"], end.isoformat())).rowcount
     if inserted:
-        db.executemany("INSERT OR IGNORE INTO activity VALUES (?,?,?,?,?,0)", (row[:5] for row in rows))
-        db.executemany("""UPDATE activity SET n = n + ? WHERE day = ? AND install = ?
-            AND version = ? AND event = ? AND target = ?""", ((row[-1], *row[:5]) for row in rows))
+        db.executemany("INSERT OR IGNORE INTO activity(day,install,version,event,target,n,client) VALUES (?,?,?,?,?,0,?)",
+                       ((*row[:5], client) for row in rows))
+        db.executemany("""UPDATE activity SET n = n + ?,
+            client = CASE WHEN ? <> '' THEN ? ELSE client END WHERE day = ? AND install = ?
+            AND version = ? AND event = ? AND target = ?""",
+                       ((row[-1], client, client, *row[:5]) for row in rows))
     return {"accepted": True, "duplicate": not bool(inserted)}
 
 
@@ -331,11 +338,16 @@ def report(db, start, end):
            FROM activity WHERE day BETWEEN ? AND ? GROUP BY day ORDER BY day""", bounds).fetchall()
     counts = db.execute("""SELECT event,target,SUM(n) FROM activity WHERE day BETWEEN ? AND ?
            GROUP BY event,target ORDER BY event,SUM(n) DESC""", bounds).fetchall()
-    versions = db.execute("""SELECT version,
-           CASE WHEN install LIKE 'bind-%' THEN 'kotlin' ELSE 'java' END AS client,
-           COUNT(DISTINCT install) FROM activity WHERE day BETWEEN ? AND ?
-           GROUP BY version, CASE WHEN install LIKE 'bind-%' THEN 'kotlin' ELSE 'java' END""", bounds).fetchall()
-    versions = [row for row in versions if "beta" not in row[0].lower()]
+    # The legacy WebView line also used bind- install tokens, so token format cannot identify the
+    # client. New /v1/stats batches carry the real family (X-NYNU-Package); old rows are Java
+    # (0.1–0.6.x), while no-header 0.7.x pre-release rows were the old Kotlin line.
+    records = db.execute("SELECT DISTINCT version, client, install FROM activity WHERE day BETWEEN ? AND ?", bounds).fetchall()
+    grouped = {}
+    for version, client, install in records:
+        if "beta" in version.lower(): continue
+        family = "kotlin" if client == "kotlin" or (not client and version_key(version) >= version_key("0.7.0")) else "java"
+        grouped.setdefault((version, family), set()).add(install)
+    versions = [(version, family, len(installs)) for (version, family), installs in grouped.items()]
     versions.sort(key=lambda row: (version_key(row[0]), row[1] == "kotlin"), reverse=True)
     rates = []
     for endpoint in sorted(ENDPOINTS):
@@ -550,27 +562,58 @@ def suggestion_owner(token):
     return device_hash(token)
 
 
+SUGGESTION_IMAGE_PREFIX = "data:image/jpeg;base64,"
+SUGGESTION_MAX_IMAGES = 5
+
+
+def suggestion_image(value):
+    if (not isinstance(value, str) or not value.startswith(SUGGESTION_IMAGE_PREFIX)
+            or len(value) > 700_000):
+        raise ValueError("image")
+    try:
+        raw = base64.b64decode(value.split(",", 1)[1], validate=True)
+    except Exception:
+        raise ValueError("image") from None
+    if not 200 <= len(raw) <= 512 * 1024:
+        raise ValueError("image")
+    return value
+
+
+def suggestion_images(raw):
+    """Stored `image` column → ordered image list (legacy single data URL or a JSON list, max 5)."""
+    if not raw or not isinstance(raw, str):
+        return []
+    if raw.startswith("["):
+        try:
+            values = json.loads(raw)
+        except Exception:
+            return []
+        if (isinstance(values, list) and len(values) <= SUGGESTION_MAX_IMAGES
+                and all(isinstance(v, str) and v.startswith(SUGGESTION_IMAGE_PREFIX) for v in values)):
+            return values
+        return []
+    return [raw]
+
+
 def save_suggestion(db, data):
-    if not isinstance(data, dict) or data.keys() - {"image"} != {"id", "category", "message", "token"}:
+    base = {"id", "category", "message", "token"}
+    if (not isinstance(data, dict) or not base <= data.keys()
+            or data.keys() - base - {"image", "images"} or ("image" in data and "images" in data)):
         raise ValueError("format")
     key, category, message = data["id"], data["category"], data["message"]
     if not is_uuid(key) or not isinstance(category, str) or category not in SUGGESTION_TYPES:
         raise ValueError("category")
     if not isinstance(message, str) or not 1 <= len(message.strip()) <= 500:
         raise ValueError("message")
-    image = data.get("image", "")
-    if image:
-        if (not isinstance(image, str) or not image.startswith("data:image/jpeg;base64,")
-                or len(image) > 700_000):
+    if "images" in data:
+        values = data.get("images")
+        if not isinstance(values, list) or len(values) > SUGGESTION_MAX_IMAGES:
             raise ValueError("image")
-        try:
-            raw = base64.b64decode(image.split(",", 1)[1], validate=True)
-        except Exception:
-            raise ValueError("image") from None
-        if not 200 <= len(raw) <= 512 * 1024:
-            raise ValueError("image")
+        images = [suggestion_image(value) for value in values]
+        image = json.dumps(images, ensure_ascii=False) if images else ""
     else:
-        image = ""
+        single = data.get("image", "")
+        image = suggestion_image(single) if single else ""
     owner = suggestion_owner(data["token"])
     identity.lock_write(db, owner)
     message = message.strip().replace("\r\n", "\n").replace("\r", "\n")
@@ -632,20 +675,24 @@ def section_head(title, subtitle, href, label):
             f'<a class="button" href="{escape(href)}">{escape(label)}</a></div>')
 
 
-def course_pending_item(key, term, course, method):
+def course_pending_item(key, term, course, method, name=""):
+    label = (name or "").strip() or course
+    extra = f" · 代码 {escape(course)}" if label != course else ""
     return f"""<div class="course-item pending">
-<div class="course-meta"><span class="badge pending">待审核</span><strong>{escape(course)}</strong>
-<small>{escape(term)} · {escape(method)}</small></div>
+<div class="course-meta"><span class="badge pending">待审核</span><strong>{escape(label)}</strong>
+<small>{escape(term)} · {escape(method)}{extra}</small></div>
 <form method="post" action="../admin/review" class="actions"><input type="hidden" name="id" value="{key}">
 <input type="hidden" name="next" value="courses">
 <button name="decision" value="approve">通过</button>
 <button class="quiet" name="decision" value="reject">驳回</button></form></div>"""
 
 
-def course_rule_item(term, course, method):
+def course_rule_item(term, course, method, name=""):
+    label = (name or "").strip() or course
+    extra = f" · 代码 {escape(course)}" if label != course else ""
     return f"""<div class="course-item">
-<div class="course-meta"><span class="badge approved">已通过</span><strong>{escape(course)}</strong>
-<small>{escape(term)} · {escape(method)}</small></div></div>"""
+<div class="course-meta"><span class="badge approved">已通过</span><strong>{escape(label)}</strong>
+<small>{escape(term)} · {escape(method)}{extra}</small></div></div>"""
 
 
 def course_list(pending, rules):
@@ -659,8 +706,11 @@ def feedback_list(rows, *, preview=False):
         f'<li class="feedback-entry"><time>{escape(received)}</time>'
         f'<span class="feedback-kind">{escape(category)}</span>'
         f'<p class="feedback-message">{escape(message)}</p>'
-        + (f'<img class="feedback-image" src="{escape(image)}" alt="反馈图片" loading="lazy" '
-           'style="max-width:320px;max-height:320px;border-radius:8px">' if image else '')
+        + "".join(
+            f'<img class="feedback-image" src="{escape(image)}" alt="反馈图片" loading="lazy" '
+            'style="max-width:320px;max-height:320px;border-radius:8px;margin:4px 6px 0 0">'
+            for image in suggestion_images(image)
+        )
         + '</li>'
         for received, category, message, image in rows
     )
@@ -758,8 +808,8 @@ def feedback_page(db, category=""):
 
 
 def courses_page(db):
-    pending = db.execute("SELECT id,term,course,method FROM feedback ORDER BY id DESC LIMIT 500").fetchall()
-    rules = db.execute("SELECT term,course,method FROM rules ORDER BY term DESC,course LIMIT 500").fetchall()
+    pending = db.execute("SELECT id,term,course,method,name FROM feedback ORDER BY id DESC LIMIT 500").fetchall()
+    rules = db.execute("SELECT term,course,method,name FROM rules ORDER BY term DESC,course LIMIT 500").fetchall()
     body = (f'<section class="card wide"><p class="sub">待审核 {len(pending)} 条 · 已通过 {len(rules)} 条 · '
             f'合并为单列，按待审核优先显示</p>{course_list(pending, rules)}</section>')
     return admin_document("课程反馈与规则", "审核待处理反馈，并查看已通过的课程考核方式", body, back=True)
@@ -1078,8 +1128,8 @@ def dashboard(db, start, end):
     suggestion_total = db.execute("SELECT COUNT(*) FROM suggestions WHERE status!='cancelled'").fetchone()[0]
     suggestion_rows = ((received[:19].replace("T", " "), SUGGESTION_TYPES[category], message, image)
                        for received, category, message, image in suggestions)
-    pending = db.execute("SELECT id,term,course,method FROM feedback ORDER BY id DESC LIMIT 500").fetchall()
-    rules = db.execute("SELECT term,course,method FROM rules ORDER BY term DESC,course LIMIT 500").fetchall()
+    pending = db.execute("SELECT id,term,course,method,name FROM feedback ORDER BY id DESC LIMIT 500").fetchall()
+    rules = db.execute("SELECT term,course,method,name FROM rules ORDER BY term DESC,course LIMIT 500").fetchall()
     metrics = "".join(f'<div class="metric"><dt>{name}</dt><dd>{value:,}</dd></div>'
                       for name, value in (("累计参与安装", count), ("日活安装", daily),
                                           ("周活安装", weekly), ("月活安装", monthly)))
@@ -2773,7 +2823,7 @@ class Handler(BaseHTTPRequestHandler):
                      "/v1/admin/cat": 60, "/v1/reviews/references": 60, "/v1/error-report": 20}.get(route, 40)
             if not RATE_LIMIT_DISABLED and self.limited(quota): return self.error(429)
             size = int(self.headers.get("Content-Length", "0"))
-            max_size = 7 * 1024 * 1024 if route in ("/v1/cats/photos", "/v1/admin/import", "/v1/admin/preview", "/v1/admin/cover") else (32768 if route == "/v1/error-report" else (800_000 if route == "/v1/suggestions" else 24000))
+            max_size = 7 * 1024 * 1024 if route in ("/v1/cats/photos", "/v1/admin/import", "/v1/admin/preview", "/v1/admin/cover") else (32768 if route == "/v1/error-report" else (4 * 1024 * 1024 if route == "/v1/suggestions" else 24000))
             if not 0 < size <= max_size: return self.error(413)
             if route == "/admin/review":
                 if not self.authorized(): return
@@ -2785,10 +2835,10 @@ class Handler(BaseHTTPRequestHandler):
                 with database() as db:
                     # The write lock keeps concurrent review submissions from applying a stale decision.
                     db.execute("BEGIN IMMEDIATE")
-                    row = db.execute("SELECT term,course,method FROM feedback WHERE id=?", (key,)).fetchone()
+                    row = db.execute("SELECT term,course,method,name FROM feedback WHERE id=?", (key,)).fetchone()
                     if row:
                         if decision == "approve":
-                            db.execute("INSERT OR REPLACE INTO rules VALUES(?,?,?)", row)
+                            db.execute("INSERT OR REPLACE INTO rules(term,course,method,name) VALUES(?,?,?,?)", row)
                         db.execute("DELETE FROM feedback WHERE id=?", (key,))
                 destination = "courses" if form.get("next", [""])[0] == "courses" else "../admin"
                 return self.reply(303, "", headers=(("Location", destination),))
@@ -2979,7 +3029,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, result)
             if route == "/v1/stats":
                 with database() as db:
-                    result = stats(db, data)
+                    result = stats(db, data, "kotlin" if client_is_kotlin(self.headers) else "")
                 return self.reply(200, result)
             if route == "/v1/suggestions":
                 with database() as db:
@@ -2991,12 +3041,21 @@ class Handler(BaseHTTPRequestHandler):
                     result = cancel_suggestion(db, data)
                 return self.reply(200, result)
             with database() as db:
-                if not isinstance(data, dict) or data.keys() != {"term", "course", "method"}:
+                if (not isinstance(data, dict) or not {"term", "course", "method"} <= data.keys()
+                        or data.keys() - {"term", "course", "method", "name"}):
                     return self.error()
                 term, course, method = data["term"], data["course"], data["method"]
                 if not matches(TERM, term) or not matches(COURSE, course) or method not in ("考试", "考查"):
                     return self.error()
-                db.execute("INSERT OR IGNORE INTO feedback(term,course,method) VALUES (?,?,?)", (term,course,method))
+                name = data.get("name", "")
+                if not isinstance(name, str) or len(name.strip()) > 80 or any(ord(ch) < 32 for ch in name):
+                    return self.error()
+                name = name.strip()
+                db.execute(
+                    "INSERT INTO feedback(term,course,method,name) VALUES (?,?,?,?) "
+                    "ON CONFLICT(term,course,method) DO UPDATE SET "
+                    "name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE feedback.name END",
+                    (term, course, method, name))
             self.reply(202, {"accepted": True})
         except sqlite3.OperationalError as error:
             if (getattr(error, "sqlite_errorcode", 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):

@@ -2,131 +2,324 @@ package cn.nynu.campusdemo
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.material3.FilterChip
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val MAX_LEN = 500
+private const val feedbackPlus = "M12 5V19M5 12H19"
+private const val feedbackSpark = "M12 3L14.2 8.9L20 11L14.2 13.1L12 19L9.8 13.1L4 11L9.8 8.9Z"
+private const val feedbackAlert = "M12 3L22 20H2ZM12 9V14M12 17V17.3"
+private const val feedbackShield = "M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 9"
+private const val feedbackCheck = "M4 12L9 17L20 6"
+private const val feedbackClose = "M6 6L18 18M18 6L6 18"
+private const val feedbackImage = "M3 5H21V19H3ZM3 16L8 11L12 15L15 12L21 18M15.5 9A1.2 1.2 0 1 0 17.9 9A1.2 1.2 0 1 0 15.5 9"
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private val feedbackCategories = listOf(
+    Triple("feature", "新增功能", feedbackPlus),
+    Triple("improvement", "改进建议", feedbackSpark),
+    Triple("issue", "问题反馈", feedbackAlert),
+)
+
+private fun decodeFeedbackPreview(dataUrl: String?): ImageBitmap? {
+    val raw = dataUrl?.substringAfter("base64,", "")?.takeIf { it.isNotEmpty() && it.length <= 750_000 } ?: return null
+    return runCatching {
+        val bytes = android.util.Base64.decode(raw, android.util.Base64.DEFAULT)
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
+/** 「进度反馈」页：反馈类型、正文、可选图片、隐私提示与发送结果，统一的圆角卡片版式。 */
 @Composable
 internal fun NativeFeedback(vm: FeedbackViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val busy = state.busy
     val text = vm.text
-    val category = vm.category
     val canSubmit = vm.configured && !busy && !vm.imageBusy && text.isNotBlank()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { vm.attachImage(it) }
     if (state.sent) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(state.message.ifEmpty { "正在撤销…" })
-            Text("离开此页后无法在本机撤销反馈。", style = MaterialTheme.typography.bodySmall)
-            Button({ vm.cancel() }, enabled = !busy) { Text("撤销本次反馈") }
-        }
+        FeedbackSentCard(state.message, busy) { vm.cancel() }
         return
     }
     val message = if (vm.configured) state.message else "此开发包未配置反馈服务。"
     LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((key, title) in listOf("feature" to "新增功能", "improvement" to "改进建议", "issue" to "问题反馈"))
-                    FilterChip(category == key, { vm.category = key }, { Text(title) }, enabled = !busy)
-            }
-        }
-        item { FeedbackInput(text, busy) { if (it.length <= MAX_LEN) vm.text = it } }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = { picker.launch("image/*") },
-                        enabled = !busy && !vm.imageBusy,
-                    ) { Text(if (vm.imageBusy) "压缩中…" else if (vm.image != null) "更换图片" else "添加图片（可选）") }
-                    if (vm.image != null) {
-                        TextButton(onClick = { vm.removeImage() }, enabled = !busy) { Text("移除图片") }
+            FeedbackCard {
+                FeedbackSectionTitle("反馈类型")
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for ((key, title, icon) in feedbackCategories) {
+                        val selected = vm.category == key
+                        val tint = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(
+                            Modifier.weight(1f).heightIn(min = 68.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+                                else Color.Transparent)
+                                .selectable(selected = selected, enabled = !busy, role = Role.RadioButton,
+                                    onClick = { vm.category = key })
+                                .padding(vertical = 11.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                        ) {
+                            Mark(icon, 22.dp, tint)
+                            Text(title, color = tint, fontSize = 13.sp, lineHeight = 17.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                        }
                     }
                 }
-                if (vm.imageBusy) Text("正在压缩图片…", style = MaterialTheme.typography.bodySmall)
-                else if (vm.image != null) Text("已添加图片，将以高压缩 JPEG 随反馈发送", style = MaterialTheme.typography.bodySmall)
-                if (vm.imageNotice.isNotBlank()) Text(vm.imageNotice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
-        item { PrivacyHint() }
-        item { SubmitRow(busy, canSubmit) { vm.submit() } }
-        if (message.isNotBlank()) item { Text(message) }
+        item {
+            FeedbackCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FeedbackSectionTitle("反馈内容")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${text.length} / $MAX_LEN",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (text.length >= MAX_LEN) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= MAX_LEN) vm.text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    minLines = 5,
+                    maxLines = 10,
+                    placeholder = { Text("详细描述你遇到的问题或想要的改进…", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .74f)) },
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+            }
+        }
+        item { FeedbackImageCard(vm, busy) { picker.launch("image/*") } }
+        item { FeedbackPrivacyHint() }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { vm.submit() },
+                    enabled = canSubmit,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (busy) "发送中…" else "发送反馈", fontWeight = FontWeight.SemiBold)
+                }
+                if (message.isNotBlank()) Text(
+                    message,
+                    Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun FeedbackInput(
-    value: String,
-    busy: Boolean,
-    onValueChange: (String) -> Unit
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+private fun FeedbackCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        enabled = !busy,
-        minLines = 4,
-        maxLines = 8,
-        label = { Text("输入反馈内容") },
-        placeholder = { Text("描述你遇到的问题或建议") },
-        supportingText = {
-            Text(
-                text = "${value.length} / $MAX_LEN",
-                color = if (value.length >= MAX_LEN) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        },
-        isError = false
-    )
-}
-
-@Composable
-private fun PrivacyHint() {
-    Text(
-        text = "本页输入内容不会被持久化保存。请勿填写手机号、证件号、地址等个人隐私信息。",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun SubmitRow(busy: Boolean, canSubmit: Boolean, onSubmit: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .06f)),
     ) {
-        Button(
-            onClick = onSubmit,
-            enabled = canSubmit
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp), content = content)
+    }
+}
+
+@Composable
+private fun FeedbackSectionTitle(text: String) {
+    Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FeedbackImageCard(vm: FeedbackViewModel, busy: Boolean, pickImage: () -> Unit) {
+    val color = MaterialTheme.colorScheme
+    FeedbackCard {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            FeedbackSectionTitle("图片（可选）")
+            Text("最多 $MAX_FEEDBACK_IMAGES 张（${vm.images.size}/$MAX_FEEDBACK_IMAGES），自动压缩后随反馈发送",
+                style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
+        }
+        if (vm.images.isEmpty() && !vm.imageBusy) {
+            OutlinedButton(
+                onClick = pickImage,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Mark(feedbackImage, 20.dp, color.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("添加图片", color = color.primary)
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                vm.images.forEachIndexed { index, dataUrl ->
+                    FeedbackImageThumb(dataUrl, index, enabled = !busy && !vm.imageBusy) {
+                        vm.removeImage(index)
+                    }
+                }
+                if (vm.imageBusy) {
+                    Box(Modifier.size(70.dp).clip(RoundedCornerShape(14.dp))
+                        .background(color.primary.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                } else if (vm.images.size < MAX_FEEDBACK_IMAGES) {
+                    OutlinedButton(
+                        onClick = pickImage,
+                        enabled = !busy,
+                        modifier = Modifier.size(70.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        border = BorderStroke(1.dp, color.primary.copy(alpha = .32f)),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Mark(feedbackPlus, 20.dp, color.primary)
+                            Text("添加", fontSize = 11.sp, lineHeight = 14.sp, color = color.primary)
+                        }
+                    }
+                }
+            }
+            Text(
+                if (vm.imageBusy) "正在压缩图片…" else "将以高压缩 JPEG 随反馈发送，可点右上角移除",
+                style = MaterialTheme.typography.bodySmall,
+                color = color.onSurfaceVariant,
+            )
+        }
+        if (vm.imageNotice.isNotBlank()) Text(
+            vm.imageNotice,
+            style = MaterialTheme.typography.bodySmall,
+            color = color.error,
+        )
+    }
+}
+
+@Composable
+private fun FeedbackImageThumb(dataUrl: String, index: Int, enabled: Boolean, onRemove: () -> Unit) {
+    val color = MaterialTheme.colorScheme
+    val preview = remember(dataUrl) { decodeFeedbackPreview(dataUrl) }
+    Box(Modifier.size(70.dp)) {
+        if (preview != null) {
+            Image(preview, contentDescription = "反馈图片 ${index + 1}",
+                modifier = Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)),
+                contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.matchParentSize().clip(RoundedCornerShape(14.dp))
+                .background(color.primary.copy(alpha = .10f)), contentAlignment = Alignment.Center) {
+                Mark(feedbackImage, 24.dp, color.primary)
+            }
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(3.dp).size(24.dp).clip(CircleShape)
+                .background(color.surface.copy(alpha = .94f))
+                .clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
+                .semantics { contentDescription = "移除第 ${index + 1} 张图片" },
+            contentAlignment = Alignment.Center,
         ) {
-            Text(if (busy) "提交中…" else "发送")
+            Mark(feedbackClose, 12.dp, color.error)
+        }
+    }
+}
+
+@Composable
+private fun FeedbackPrivacyHint() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = .06f),
+    ) {
+        Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Mark(feedbackShield, 18.dp, MaterialTheme.colorScheme.primary)
+            Text(
+                "本页输入内容不会被持久化保存。请勿填写手机号、证件号、地址等个人隐私信息。",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeedbackSentCard(message: String, busy: Boolean, cancel: () -> Unit) {
+    val color = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        FeedbackCard {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(56.dp).background(color.primary.copy(alpha = .12f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Mark(feedbackCheck, 28.dp, color.primary)
+                }
+                Text(message.ifBlank { "反馈已发送" }, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("离开此页后无法在本机撤销反馈。", style = MaterialTheme.typography.bodySmall,
+                    color = color.onSurfaceVariant, textAlign = TextAlign.Center)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                OutlinedButton(
+                    onClick = cancel,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(if (busy) "正在撤销…" else "撤销本次反馈") }
+            }
         }
     }
 }

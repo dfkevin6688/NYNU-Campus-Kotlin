@@ -56,7 +56,7 @@ private fun SectionLabel(label: String) {
 }
 
 @Composable
-internal fun LessonDialog(rows: List<Occurrence>, all: List<Occurrence>, correct: (String) -> Unit, dismiss: () -> Unit) {
+internal fun LessonDialog(rows: List<Occurrence>, all: List<Occurrence>, correct: (String, String) -> Unit, dismiss: () -> Unit) {
     TimetableDialog(
         onDismissRequest = dismiss,
         confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } },
@@ -94,7 +94,7 @@ internal fun LessonDialog(rows: List<Occurrence>, all: List<Occurrence>, correct
                         Text("暂无匹配信息，可在校园中同步培养方案。", style = MaterialTheme.typography.bodySmall)
                     }
                     if (r.code.matches(Regex("[A-Za-z0-9_-]{1,64}"))) {
-                        TextButton({ correct(r.code) }) { Text("考核方式有误") }
+                        TextButton({ correct(r.code, r.name) }) { Text("考核方式有误") }
                     }
                 }
             }

@@ -75,6 +75,7 @@ internal fun TimetablePage(state: CampusState, now: LocalDateTime, weekly: (Bool
     var settings by remember { mutableStateOf(false) }
     var calendar by remember { mutableStateOf(false) }
     var correction by rememberSaveable(termId) { mutableStateOf("") }
+    var correctionName by rememberSaveable(termId) { mutableStateOf("") }
     val current = data.weekAt(today) ?: return
     val weeks = remember(data.covered, current) { (data.covered + current).sorted() }
     // Only persist a settled school week, never a page index: coverage may change after sync.
@@ -196,8 +197,8 @@ internal fun TimetablePage(state: CampusState, now: LocalDateTime, weekly: (Bool
         if (correction.isNotEmpty()) {
             val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current as androidx.lifecycle.ViewModelStoreOwner
             val vm = remember(owner) { androidx.lifecycle.ViewModelProvider(owner)[CorrectionViewModel::class.java] }
-            CourseCorrection(termId, correction, vm) { correction = "" }
-        } else details?.let { LessonDialog(it, data.rows, { code -> correction = code }) { detailSelection = null } }
+            CourseCorrection(termId, correction, correctionName, vm) { correction = ""; correctionName = "" }
+        } else details?.let { LessonDialog(it, data.rows, { code, name -> correction = code; correctionName = name }) { detailSelection = null } }
     }
 }
 

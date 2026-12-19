@@ -2,7 +2,7 @@
 
 > **本仓库是 0.1.0 Kotlin + Jetpack Compose 原生版（新仓库：NYNU-Campus-Kotlin）。** 旧仓库 [NYNU-Campus](https://github.com/dfkevin6688/NYNU-Campus)（Java/WebView 0.6.x 线）已停止维护并归档，仅作历史存档。
 
-**当前版本：0.1.0（versionCode 1）· Kotlin 原生版。** [源码目录](docs/KOTLIN_PROJECT_LAYOUT.md) · [技术文档索引](docs/README.md) · [JS 去留及验证](docs/KOTLIN_07_NATIVE_BOUNDARY.md)
+**当前版本：0.1.1（versionCode 2）· Kotlin 原生版。** [源码目录](docs/KOTLIN_PROJECT_LAYOUT.md) · [技术文档索引](docs/README.md) · [JS 去留及验证](docs/KOTLIN_07_NATIVE_BOUNDARY.md)
 
 > **0.1.0 是 Kotlin + Jetpack Compose 原生版本线（2026-12-18 定版）。** 运行时已无 Java 源码；旧 WebView 本地业务页基本退役，仅保留官方登录/读取适配与电费原生失败回退等最小旧壳资产。旧 0.6.x Java/WebView 正式版线不再合并。**0.7 不兼容 0.6.x 旧版**（含旧包数据、旧本机偏好/缓存、旧设备身份与旧模块行为），升级请按全新安装处理：不提供旧版数据迁移，不承诺覆盖安装保留数据。详见[版本与兼容性](#版本与兼容性)。
 
@@ -21,7 +21,7 @@
 - **喝水**：接入慧生活扫码接水，查看今日消费、积分和签到记录。
 - **U净洗衣**：收藏洗衣机并查看空闲/占用；支付时拉起支付宝小程序，已支付订单可返回支付宝启动，首页显示洗衣剩余时间。
 - **吹风机**：打开支付宝扫一扫识别吹风机二维码，设备和费用由支付宝侧完成。
-- **学习通待办**：同步作业，可手动选择要同步的课程。课程名不一致可以手选补充，也可以手动全量查找。
+- **学习通待办**：从各课程作业页同步作业，不读取收件箱通知；可手动选择要同步的课程，课程名不一致可以手选补充，也可以手动全量查找。
 - **教务查询**：查看考试安排、成绩、按学期划分的培养规划，并在「我的」里按需手动同步课表。
 - **空教室**：按时间找空教室，或按校区、楼栋、教室查看某一周的空闲节次。本学期的教务筛选项已内置，点「查询」后读取学校最新结果。
 - **行为轨迹**：从学校门户同步个人记录，按日期折叠查看。
@@ -31,6 +31,7 @@
 - **咪咪档案**：校园猫公开档案，支持搜索、详情、照片墙、点赞、关注、上传公审、信息纠错和排行榜，不登录也能浏览。
 - **进度反馈**：「我的 → 进度反馈」提交新增功能、改进建议或问题，最多 500 字。
 
+开发先看[技术文档索引](docs/README.md)与[开发规范](开发规范.md)。[接口总览](docs/接口总览.md)、JS ↔ 原生接口契约等 0.6.x 文档仅作历史参考，0.7 的现行边界见[Kotlin 0.7 独立线](docs/KOTLIN_07_NATIVE_BOUNDARY.md)与[工程目录图](docs/KOTLIN_PROJECT_LAYOUT.md)。
 
 ## 项目结构
 
@@ -39,7 +40,9 @@
 - **入口与导航**：`app/src/debug/kotlin/.../CampusActivity.kt → CampusShell.kt`；首页/课表/校园/待办/我的均为 Compose 原生页面。
 - **功能模块**：`feature/home`、`feature/timetable`、`feature/laundry`、`feature/water`、`feature/power`、`feature/library`、`feature/cats`、`feature/academic`、`feature/trajectory`、`feature/qr` 等。
 - **宿主与底座**：`NativeServiceHostActivity`（main）、`ServiceActivity`（Kotlin 校园模块宿主，旧名保留以兼容路由）、`AccountSync`、`LearningVault`、Room 数据库与通用 Android 宿主。
+- **资源**：`app/src/main/assets/` 只保留官方登录/读取所需的页面脚本，以及电量备用/回退所需的最小旧壳（`index.html`、`power-page.js`、`power-fallback-*`）；其余旧本地业务页与对照归档在 [tests/compat-shell-archive](tests/compat-shell-archive/README.md)，不进入普通 APK。
 - **服务端**：`server/` 是咪咪后端唯一维护源；[后端交接](server/README.md)的线上记录是历史快照。
+- **测试与自检**：JVM 单测在 `app/src/testDebug/kotlin`，仪器测试在 `app/src/androidTest/kotlin`，JS 回归在 `tests/`，工程自检为根目录 `verify.py`。
 
 详细职责与本机数据库见[工程目录图](docs/KOTLIN_PROJECT_LAYOUT.md)。旧 0.6.1 的目录、Java 文件与页面结构只存在于历史文档/归档，不再作为 0.7 的构建或运行入口。
 
@@ -76,12 +79,30 @@
 
 首次打开会进入校园账号登录页，也可以从底栏「我的」进入，选择学校账号或学习通。填写账号和密码时可直接勾选「记住密码」。宿舍电量在进入首页后从「宿舍电量」卡片选择；学习通在「我的」里单独连接；馆藏检索不需要登录，「我的图书馆」按需手动同步。
 
+## 界面截图
+
+以下为 0.5.6 统计修订版的历史界面截图（仅示意早期版本外观，实际以 0.7 原生界面为准）。课程、待办和猫咪档案均为演示数据。
+
+<p>
+  <img src="docs/images/today-demo.png" alt="今天：课程、待办和校园服务" width="235">
+  <img src="docs/images/timetable-demo.png" alt="课表：按周查看课程" width="235">
+  <img src="docs/images/tasks-demo.png" alt="待办：查看同步到的作业" width="235">
+</p>
+
+<p>
+  <img src="docs/images/cats-list-demo.png" alt="咪咪：校园猫档案列表" width="235">
+  <img src="docs/images/cats-detail-demo.png" alt="咪咪：猫咪详情、照片墙和关注" width="235">
+  <img src="docs/images/cats-viewer-demo.png" alt="咪咪：大图浏览、点赞和查看原图" width="235">
+</p>
+
 ## 版本与兼容性
 
-当前版本为 **0.1.0**（`versionCode 1`，`versionName 0.1.0`），最低支持 Android 8.0（API 26），targetSdk 34。0.7 是独立的 Kotlin 原生版本线：
+当前版本为 **0.1.1**（`versionCode 2`，`versionName 0.1.1`），最低支持 Android 8.0（API 26），targetSdk 34。0.7 是独立的 Kotlin 原生版本线：
 
+- **运行时只含 Kotlin**：应用 main/debug 源码目录已无 `.java` 文件（仅 `app/src/testDebug/resources/historical-java/` 保留两份历史测试对照夹具）；源码目录已统一为 `app/src/<sourceSet>/kotlin` 与 `native-shared/src/main/kotlin`。
 - **旧线退役**：旧 Java `MainActivity`、`src/compat`、Legacy/Release 旧构建变体已从本工作树退役；旧本地业务页面（`app.js`/`cats*.js`/`ujing.js`/`water.js` 等）已移出普通原生路径，普通路径不加载旧页。仅保留官方登录/读取所需脚本，以及电费原生初始化失败回退所需的 `index.html`/`power-page.js`/`power-fallback-*` 等最小旧壳资产。U净旧收藏的隐藏 WebView 迁移与 `LegacyDevPreferenceSchema` 旧 `.dev` 偏好扫描已删除；**Room 1→5 迁移保留**（仅用于 0.7 开发线内部的旧库 schema 升级，如实机 dev 的 v4 库；不导入 0.6.x/Legacy 数据）。旧 0.6.x 发布记录仅保留在历史文档与旧维护工程中，不再随 0.7 提供。
 - **不兼容旧版本**：0.7 不读取/迁移 0.6.x 或 Legacy 的本机 SharedPreferences、localStorage、凭据、Room 数据、咪咪设备身份与旧模块状态；不承诺从旧包覆盖安装保留数据。请把 0.7 当作全新安装（正式版包名为 `cn.nynu.campus`；旧 0.6.x 包名为 `cn.nynu.campusdemo`，已停止维护，二者数据互不复用）。Room 的 v1→v5 升级仅针对 0.7 开发线内部旧库（例如 0.7-dev 的 v4 加密导入），不会读取 0.6 Java 正式版数据。
+- **验证基线**：JVM 1451 项、JS 117 项、`verify.py` 全过、Debug/Perf 构建成功（详见[原生边界及验收](docs/KOTLIN_07_NATIVE_BOUNDARY.md)）；实机/模拟器 Perfetto、gfxinfo、内存实测见[性能 Profiling 记录](docs/PERF-PROFILE-2026-12-18.md)。真实账号、支付、授权、借阅等设备验收需另行完成。
 
 ## 隐私与数据
 
@@ -120,6 +141,21 @@ Linux / macOS：
 > 性能口径：此前记录的冷启动 Perf 1.21–1.41s vs Debug 2.5–3.0s（约 -50%）是 **release 级构建（R8/非 debuggable/基线 Profile）与 Debug 的对比**，主要来自构建类型差异，不能单独证明启动拆分、玻璃底栏门控等代码优化的收益；这些改动未单独做 A/B 量化。需要可信归因时请在同一构建类型内做 A/B。
 
 联网服务基址沿用 Gradle 属性 `nynuServiceOrigin`（构建命令可加 `-PnynuServiceOrigin=https://your-domain.example/nynu`）。0.7 的签名/发布与旧版兼容性无关，正式发布前需单独确认签名、分发和 OTA。
+
+## 自检
+
+本地验证使用 Python 3 和 Node.js 24。首次检出时，如果没有安装 jsdom，在项目根目录运行 `npm install --prefix tests --no-save --package-lock=false jsdom@29.1.1`。
+
+改动后运行工程自检。它会检查 JS 语法、清单与版本、读者注入链路、基类覆盖、网络层出口和凭据语义，并执行 `tests/*.test.js`。
+
+```bash
+python verify.py
+```
+
+普通开发验收运行 Gradle 的 `:app:testDebugUnitTest`、`:app:assembleDebug`（需要编译测试 APK 时加入 `:app:assembleDebugAndroidTest`），并确认 `verify.py` 全过。0.7 最近基线：JVM 1444 项、JS 117 项（`verify.py` 输出 `all checks passed (23 js files)`）。已验证范围、保留的 JS 边界与未验证场景见[原生边界及验收](docs/KOTLIN_07_NATIVE_BOUNDARY.md)；旧阶段计数不是当前结果。
+
+`tests/fixtures/` 里有 4 份真实教务样本（成绩/课表/培养方案/空教室），每份都带 `.encoding` 标记。
+
 
 ## 逆向接入说明
 

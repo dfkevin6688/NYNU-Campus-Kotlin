@@ -21,7 +21,6 @@ internal class LearningSyncFlow(
     private var catalogOnly = false
     private var fullCourseScan = false
     private var chosenCourses: Set<String>? = null
-    private var inboxCourses: Set<String>? = null
     private val homeworkScope = if (ctx.kind == "chaoxing") parseHomeworkOptions(scope) else null
     private val loginState = ctx.asset("chaoxing-login-state.js")
     private val reader by lazy { ctx.asset("chaoxing-reader.js") }
@@ -34,13 +33,14 @@ internal class LearningSyncFlow(
     private var submitting = false
     private var readingHomework = false
     private var restartedForAuth = false
+    private var waitingFor: String? = null
+    private var retriedWaitingCourse: String? = null
 
     private fun parseHomeworkOptions(scope: String?): HomeworkCourseScope? {
         try {
             val options = HomeworkRequestOptions.parse(scope, HomeworkCourseSelection::normalizeCourseName)
             catalogOnly = options.catalog
             fullCourseScan = options.full
-            inboxCourses = options.inbox
             chosenCourses = options.selected
             val seed = options.scope ?: return null
             val filter = HomeworkCourseScope(seed.start, seed.names)
@@ -105,6 +105,21 @@ internal class LearningSyncFlow(
             ctx.isVerifying() -> "学习通验证超时，请重新登录"
             readingHomework && due == ctx.timers.deadline -> "学习通同步已达总时限，停在：" + learningStep
             else -> learningStep + "超时，请重试"
+        }
+        if (readingHomework && !ctx.isVerifying() && courses != null && course != null &&
+            due == ctx.timers.learningStepDeadline && waitingFor != null) {
+            val active = checkNotNull(course)
+            val id = courseId(active)
+            if (retriedWaitingCourse != id) {
+                retriedWaitingCourse = id
+                val kind = waitingFor
+                waitingFor = null
+                val target = if (kind == "entry") active.optString("url")
+                    else cachedWorkUrl(id).ifEmpty { active.optString("url") }
+                advanceLearningStep(courseStep(if (kind == "entry") "重新打开课程页等待作业入口" else "重新加载作业列表"))
+                open(target)
+                return true
+            }
         }
         if (fullCourseScan && readingHomework && !ctx.isVerifying() && courses != null) {
             if (due == ctx.timers.deadline) {
@@ -196,7 +211,8 @@ internal class LearningSyncFlow(
                     ctx.armWatchdog()
                 }
                 val waiting = result.optString("waiting")
-                if (courses != null && course != null && (waiting == "entry" || waiting == "list")) {
+                waitingFor = waiting.takeIf { it == "entry" || it == "list" }
+                if (courses != null && course != null && waitingFor != null) {
                     describeLearningStep(courseStep(if (waiting == "entry") "等待课程页出现作业入口" else "作业页已打开，等待读取列表"))
                 }
                 work(result)
@@ -294,6 +310,8 @@ internal class LearningSyncFlow(
         skippedNames = JSONArray()
         courseCatalog = JSONArray()
         readState.reset()
+        waitingFor = null
+        retriedWaitingCourse = null
         ctx.timers.learningStepDeadline = 0L
         ctx.timers.deadline = SystemClock.elapsedRealtime() + SyncContext.LOGIN_LIMIT
         describeLearningStep("学习通会话已失效，打开官方登录页")
@@ -322,6 +340,7 @@ internal class LearningSyncFlow(
             if (!skipFullCourse(issue)) ctx.finish(null, issue, false)
             return
         }
+        waitingFor = null
         if (result.has("open")) {
             val target = result.getString("open")
             if (selected != null && active != null && officialWorkUrl(target)) cacheWorkUrl(courseId(active), target)
@@ -338,8 +357,7 @@ internal class LearningSyncFlow(
                 ctx.finish(JSONObject().put("courseCatalog", courseCatalog), "", false)
                 return
             }
-            val filtered = selectHomeworkCourses(listed)
-            courses = if (inboxCourses != null) selectInboxCourses(filtered) else filtered
+            courses = selectHomeworkCourses(listed)
         } else if (selected != null && result.has("pending")) {
             val nextPage = HomeworkSyncReadback.acceptPage(
                 readState, checkNotNull(active), result, chosenCourses, fullCourseScan, Companion::courseId)
@@ -395,7 +413,7 @@ internal class LearningSyncFlow(
     private fun finishHomework(incomplete: Boolean, partialIssue: String) {
         try {
             ctx.finish(HomeworkSyncReadback.snapshot(readState, checkNotNull(courses), fullCourseScan, skippedNames,
-                inboxCourses != null, chosenCourses != null, incomplete, partialIssue, courseCatalog,
+                false, chosenCourses != null, incomplete, partialIssue, courseCatalog,
                 System::currentTimeMillis, Companion::courseId), "", false)
         } catch (_: Exception) {
             ctx.finish(null, "无法保存作业同步结果，已保留上次数据", false)
@@ -410,9 +428,6 @@ internal class LearningSyncFlow(
     private fun buildCourseCatalog(list: JSONArray): JSONArray =
         HomeworkCourseSelection.buildCourseCatalog(list, homeworkScope, Companion::courseId)
 
-    private fun selectInboxCourses(list: JSONArray): JSONArray =
-        HomeworkCourseSelection.selectInboxCourses(list, requireNotNull(inboxCourses), Companion::courseId)
-
     private fun selectHomeworkCourses(list: JSONArray): JSONArray {
         readState.catalogSize(list.length())
         val selection = HomeworkCourseSelection.selectHomeworkCourses(list, fullCourseScan, chosenCourses,
@@ -423,7 +438,7 @@ internal class LearningSyncFlow(
 
     companion object {
         private const val HOMEWORK_LIMIT: Long = 180_000
-        private const val LEARNING_STEP_LIMIT: Long = 18_000
+        private const val LEARNING_STEP_LIMIT: Long = 30_000
         private const val LEARNING_COURSES = "https://mooc1.chaoxing.com/visit/interaction"
         private const val LEARNING_CATALOG_LIMIT: Long = 30_000
         private const val WORK_URL_TTL: Long = 8 * 60 * 60 * 1000L

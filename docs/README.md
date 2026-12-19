@@ -1,17 +1,19 @@
 # 南师一览 Kotlin 技术文档索引
 
-当前是 **0.1.0（versionCode 1）**：独立的 Kotlin + Jetpack Compose 原生开发线，运行时无 Java；旧 WebView 本地业务页基本退役，仅保留官方登录/读取脚本与电费失败回退最小旧壳。**0.1 不兼容 0.6.x / Legacy 旧版本**，不提供旧版数据迁移。
+当前是 **0.1.0（versionCode 1，2026-12-18 定版）**：独立的 Kotlin + Compose 原生开发线，运行时无 Java；旧 WebView 本地业务页基本退役，仅保留官方登录/读取脚本与电费失败回退最小旧壳。**0.7 不兼容 0.6.x / Legacy 旧版本**，不提供旧版数据迁移。
 
 | 目的 | 入口 |
 | --- | --- |
-| 版本、构建与维护 | [README](../README.md)、[开发规范](../开发规范.md) |
-| 工程目录、模块入口 | [工程目录图](KOTLIN_PROJECT_LAYOUT.md) |
-| 现行原生边界、JS 去留 | [Kotlin 独立线](KOTLIN_07_NATIVE_BOUNDARY.md) |
+| 版本、构建与维护 | [README](../README.md)、[开发规范](../开发规范.md)、[CHANGELOG](../CHANGELOG.md) |
+| 接手源码、找到功能 | [工程目录图](KOTLIN_PROJECT_LAYOUT.md) |
+| 现行原生边界、JS 去留与验收 | [Kotlin 0.7 独立线](KOTLIN_07_NATIVE_BOUNDARY.md) |
 | 电费 | [电费查询接入说明](电费查询接入说明.md) |
-| 教务 | [教务接口逆向记录](教务接口-逆向记录.md) |
+| 教务 | [教务接口逆向记录](教务接口-逆向记录.md)、[接口总览](接口总览.md) |
 | 图书馆 | [图书馆接入设计](图书馆接入设计.md) |
-| 慧生活（喝水） | [慧生活接口逆向结果](慧生活接口-逆向结果.md) |
+| 慧生活（喝水） | [慧生活接口逆向结果](慧生活接口-逆向结果.md)、[水卡：取密钥与手机读取路线](水卡-取密钥与手机读取路线.md) |
 | 猫咪 / 咪咪 | [猫咪功能实现文档](猫咪功能实现文档.md)、[咪咪原生 HTTP 接口契约](咪咪原生HTTP接口契约.md) |
-| 服务端 | [server/README.md](../server/README.md) |
+| 服务端 | [server/README.md](../server/README.md)（本地检查/打包/部署约束；上线与迁移需单独授权） |
+| 性能实测 | [性能 Profiling 记录 2026-12-18](PERF-PROFILE-2026-12-18.md) |
+| 文案与致谢 | [文案来源对照](文案来源对照.md) |
 
-> 测试/自检脚本、历史阶段记录、交接/灰度/回退文档、设计素材与旧 debug 文档不随本精简仓库发布。
+> 旧阶段记录（PHASE2/PHASE3、HOST-EXIT、代码审计、NATIVE_MIGRATION）与交接/灰度/回退类文档已清理；历史变更仅保留在 [CHANGELOG](../CHANGELOG.md)（其中旧文档链接仅作历史参考）。现行代码与上述文档为准。

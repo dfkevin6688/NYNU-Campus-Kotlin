@@ -26,7 +26,7 @@ internal fun assessmentRules(term: String, reply: JSONObject): Map<String, Strin
     return result
 }
 
-internal fun assessmentProposal(term: String, code: String, method: String): JSONObject? {
+internal fun assessmentProposal(term: String, code: String, method: String, name: String = ""): JSONObject? {
     if (!isValidTerm(term)) return null
     if (!isValidCourse(code)) return null
     if (!isValidMethod(method)) return null
@@ -35,6 +35,11 @@ internal fun assessmentProposal(term: String, code: String, method: String): JSO
         put("term", term)
         put("course", code)
         put("method", method)
+        // 课程名仅用于后台「课程反馈与规则」展示；超长或含控制字符时不上报，不阻塞纠错提交。
+        val cleanName = name.trim()
+        if (cleanName.isNotEmpty() && cleanName.length <= 80 && cleanName.none { it.code < 32 }) {
+            put("name", cleanName)
+        }
     }
 }
 

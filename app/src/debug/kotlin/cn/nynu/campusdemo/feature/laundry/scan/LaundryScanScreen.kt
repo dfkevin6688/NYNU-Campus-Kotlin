@@ -41,6 +41,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import cn.nynu.campusdemo.feature.qr.QrImage
+import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
 import cn.nynu.campusdemo.feature.laundry.LaundryProgramList
 import cn.nynu.campusdemo.feature.laundry.LaundryProgramRow
 import cn.nynu.campusdemo.feature.laundry.UjingFavoritesStore
@@ -60,7 +61,7 @@ import kotlinx.coroutines.withContext
  * U净's “完整功能” when needed.
  */
 @Composable
-internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> Unit) {
+internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: String? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val handler = remember { Handler(Looper.getMainLooper()) }
     var state by remember { mutableStateOf(LaundryScanState()) }
@@ -81,14 +82,19 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> U
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
     val scope = rememberCoroutineScope()
-    val cameraUri = remember { Uri.parse("content://${context.packageName}.updates/shot.jpg") }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (!ok) return@rememberLauncherForActivityResult
-        localError = ""
-        scope.launch {
-            val qr = withContext(Dispatchers.IO) { QrImage.decode(context, cameraUri) }
-            if (qr == null) localError = "没识别出二维码，请靠近一点重拍或换一张清晰照片"
-            else controller.scan(qr)
+    val scanCamera = rememberQrScanLauncher(
+        onScan = { qr -> localError = ""; controller.scan(qr) },
+        onMessage = { localError = it },
+        onStart = { localError = "" },
+    )
+    // Opened directly from 首页「扫码使用」: the system scanner has already returned this QR.
+    // Wait for any startup order refresh to finish so the scan is not dropped as busy.
+    var initialConsumed by remember(initialQr) { mutableStateOf(false) }
+    LaunchedEffect(initialQr, state.busy) {
+        if (initialQr != null && !initialConsumed && !state.busy) {
+            initialConsumed = true
+            localError = ""
+            controller.scan(initialQr)
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -108,6 +114,16 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> U
             controller.checkPay()
         }
     }
+    // 收藏洗衣机入口：不再显示「扫码/重新扫码/相册选择」——空闲时直接进入档位与下单付款，
+    // 被占用时只展示设备详情与取消收藏。
+    val favoriteFlow = favoriteDeviceId != null
+    val panelTitle = when {
+        !favoriteFlow -> "扫码洗衣"
+        state.orderId.isNotEmpty() -> "洗衣机订单"
+        state.scanned && (state.available || state.requiresSupplies) && state.programs.isNotEmpty() -> "选择洗衣档位"
+        state.scanned -> "设备详情"
+        else -> "洗衣机"
+    }
     Dialog(onDismissRequest = { controller.close(); onClose() }) {
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -120,30 +136,27 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> U
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("扫码洗衣", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(panelTitle, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     TextButton({ controller.close(); onClose() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("关闭") }
                 }
-                Text(
-                    "二维码只提供设备信息；付款与启动在支付宝小程序完成，返回后以 U净 服务端状态为准。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            localError = ""
-                            runCatching { camera.launch(cameraUri) }.onFailure {
-                                localError = "没有可用的相机应用，请用相册选择二维码图片"
-                            }
-                        },
-                        enabled = !state.busy,
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    ) { Text(if (state.scanned) "重新拍照" else "拍照扫码") }
-                    OutlinedButton(
-                        onClick = { picker.launch("image/*") },
-                        enabled = !state.busy,
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    ) { Text("相册选择") }
+                if (!favoriteFlow) {
+                    Text(
+                        "二维码只提供设备信息；付款与启动在支付宝小程序完成，返回后以 U净 服务端状态为准。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = scanCamera,
+                            enabled = !state.busy,
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        ) { Text(if (state.scanned) "重新扫码" else "扫码") }
+                        OutlinedButton(
+                            onClick = { picker.launch("image/*") },
+                            enabled = !state.busy,
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        ) { Text("相册选择") }
+                    }
                 }
                 val error = localError.ifEmpty { state.error }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -163,7 +176,7 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> U
                     if (state.deviceId.isNotEmpty() && state.qrCode.isNotEmpty() && state.orderId.isEmpty()) {
                         OutlinedButton(
                             onClick = {
-                                favorite = UjingFavoritesStore.toggleWasher(
+                                val next = UjingFavoritesStore.toggleWasher(
                                     context,
                                     JSONObject().put("id", state.deviceId)
                                         .put("name", state.deviceLabel.ifBlank { state.storeName.ifBlank { "洗衣机" } })
@@ -171,6 +184,12 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> U
                                         .put("storeId", state.storeId)
                                         .put("qrCode", state.qrCode),
                                 )
+                                favorite = next
+                                // 从收藏进入并取消收藏后，直接关闭面板回到列表。
+                                if (favoriteFlow && !next) {
+                                    controller.close()
+                                    onClose()
+                                }
                             },
                             enabled = !state.busy,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -246,11 +265,13 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, onClose: () -> U
                         ) { Text("查询支付 / 订单状态") }
                     }
                 }
-                Text(
-                    "若设备未就绪、需要准备用品或要用原页面，可关闭后从 U净 页右上角“完整功能”进入原页面。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (!favoriteFlow) {
+                    Text(
+                        "若设备未就绪、需要准备用品或要用原页面，可关闭后从 U净 页右上角“完整功能”进入原页面。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

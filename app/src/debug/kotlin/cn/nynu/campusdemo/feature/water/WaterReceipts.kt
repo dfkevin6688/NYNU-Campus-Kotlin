@@ -79,7 +79,7 @@ internal fun WaterReceiptTile(state: WaterNativeState, modifier: Modifier, onOpe
             Text(when {
                 state.billsIssue.isNotBlank() -> "未能读取记录"
                 state.billsLoaded -> "暂无记录"
-                state.busy -> "读取中…"
+                state.working -> "读取中…"
                 else -> "暂未获取记录"
             }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         } else for (row in recent) {
@@ -151,7 +151,7 @@ internal fun WaterReceipts(state: WaterNativeState, standalone: Boolean = false,
                 } else if (groups.isEmpty()) {
                     Text(when {
                         state.billsLoaded -> "暂无消费记录"
-                        state.busy -> "正在读取账单…"
+                        state.working -> "正在读取账单…"
                         else -> "暂未获取账单"
                     }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
@@ -169,7 +169,7 @@ internal fun WaterReceipts(state: WaterNativeState, standalone: Boolean = false,
                             if (index != 0) HorizontalDivider(Modifier.padding(start = 44.dp), color = colors.outlineVariant)
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(
-                                    enabled = !state.busy && bill.id.isNotBlank(), role = Role.Button, onClickLabel = "查看账单详情",
+                                    enabled = !state.working && bill.id.isNotBlank(), role = Role.Button, onClickLabel = "查看账单详情",
                                 ) { onBill(bill.id) }.padding(vertical = 5.dp),
                                 horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
                             ) {

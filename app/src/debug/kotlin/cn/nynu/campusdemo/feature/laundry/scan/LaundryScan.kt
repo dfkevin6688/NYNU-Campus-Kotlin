@@ -68,6 +68,11 @@ internal class LaundryScanController(
     private val executor = Executors.newSingleThreadExecutor()
     private var state = LaundryScanState()
     private var closed = false
+    /** 当前流程由收藏设备进入：面板不提供扫码/相册按钮，提示文案不再要求「重新扫码」。 */
+    @Volatile private var fromFavorite = false
+
+    private fun rescanOrRetry(prefix: String): String =
+        if (fromFavorite) "$prefix，请稍后重试" else "$prefix，请重新扫码"
 
     @Synchronized private fun update(block: (LaundryScanState) -> LaundryScanState) {
         if (closed) return
@@ -107,15 +112,17 @@ internal class LaundryScanController(
     /** Favorites run the exact same scan contract; no stored label supplies equipment capabilities. */
     fun useFavorite(deviceId: String) {
         if (busy() || validOrder(readOrderId()) || prefs.getBoolean("orderPending", false)) return
+        fromFavorite = true
         val code = UjingFavoritesStore.washerQr(app, deviceId)
         if (code == null) {
-            fail("收藏没有可用的设备二维码，请重新扫码。")
+            fail("收藏缺少可用的设备二维码，请取消收藏后重新扫码。")
             return
         }
         scan(code, expectedDeviceId = deviceId)
     }
 
     fun scan(rawQr: String, expectedDeviceId: String? = null) {
+        fromFavorite = expectedDeviceId != null
         val qr = rawQr.trim()
         if (qr.isEmpty() || qr.length > 2048 || qr.any { it.isISOControl() }) {
             fail("未识别出洗衣机二维码，请靠近一点重拍")
@@ -136,7 +143,7 @@ internal class LaundryScanController(
             val deviceId = payload.optString("deviceId")
             // Fail before program lookup or order bookkeeping if a stored code no longer identifies its washer.
             if (expectedDeviceId != null && deviceId != expectedDeviceId) {
-                fail("收藏的二维码与原设备不一致，请重新扫码。")
+                fail("收藏的二维码与原设备不一致，请取消收藏后重新扫码。")
                 return@submit
             }
             val found = payload.optString("orderId")
@@ -208,7 +215,7 @@ internal class LaundryScanController(
         if (!current.deviceId.matches(Regex("[A-Za-z0-9_-]{1,128}")) ||
             !current.storeId.matches(Regex("[A-Za-z0-9_-]{1,128}")) ||
             current.deviceTypeId <= 0 || program.id <= 0) {
-            fail("设备或档位信息不完整，请重新扫码")
+            fail(rescanOrRetry("设备或档位信息不完整"))
             return
         }
         update { it.copy(busy = true, error = "", message = "正在创建订单…") }
@@ -240,7 +247,7 @@ internal class LaundryScanController(
                 refreshOrder(alreadyBusy = true)
             } else {
                 val reason = issue(reply) ?: "下单结果未确认"
-                fail("$reason，请重新扫码查询已有订单")
+                fail(if (fromFavorite) "$reason，请稍后重试查询已有订单" else "$reason，请重新扫码查询已有订单")
             }
         }
     }
@@ -293,9 +300,9 @@ internal class LaundryScanController(
         val orderId = state.orderId
         val deviceId = state.deviceId.ifEmpty { prefs.getString("orderDeviceId", "").orEmpty() }
         val subject = prefs.getString("orderServiceSubjectId", prefs.getString("serviceSubjectId", "")).orEmpty()
-        if (!validOrder(orderId)) { fail("订单编号无效，请重新扫码"); return }
+        if (!validOrder(orderId)) { fail(rescanOrRetry("订单编号无效")); return }
         if (!deviceId.matches(Regex("[A-Za-z0-9_-]{1,128}")) || !subject.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
-            fail("订单缺少支付所需信息，请重新扫码")
+            fail(rescanOrRetry("订单缺少支付所需信息"))
             return
         }
         update { it.copy(busy = true, error = "", message = "正在打开支付宝…") }
@@ -407,7 +414,9 @@ internal class LaundryScanController(
             update {
                 it.copy(
                     busy = false,
-                    message = if (it.available) "档位读取失败，请重新扫码或稍后重试" else (it.reason.ifBlank { "U净尚未确认这台洗衣机可用" }),
+                    message = if (it.available) {
+                        if (fromFavorite) "档位读取失败，请稍后重试" else "档位读取失败，请重新扫码或稍后重试"
+                    } else (it.reason.ifBlank { "U净尚未确认这台洗衣机可用" }),
                 )
             }
             return
@@ -454,7 +463,7 @@ internal class LaundryScanController(
                     else -> 0
                 },
                 message = when {
-                    programs.isEmpty() -> "没有读到可用档位，请重新扫码"
+                    programs.isEmpty() -> if (fromFavorite) "没有读到可用档位，请稍后重试" else "没有读到可用档位，请重新扫码"
                     it.orderId.isNotEmpty() -> "已找到这台机器的订单"
                     !it.available -> it.reason.ifBlank { "U净尚未确认这台洗衣机可用" }
                     else -> "请选择洗衣档位后下单"
@@ -485,7 +494,7 @@ internal class LaundryScanController(
         17 -> "支付确认中，请稍后查询"
         20 -> "已支付，请在支付宝小程序中启动洗衣机"
         21 -> "洗衣机启动中，请留意机器提示"
-        in 50..54 -> "订单已结束，可重新扫码"
+        in 50..54 -> if (fromFavorite) "订单已结束" else "订单已结束，可重新扫码"
         else -> "订单状态：$status"
     }
 

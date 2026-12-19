@@ -37,11 +37,11 @@ internal fun HomeItem.description(): String = when {
     }
     tile == Tile.Power -> when {
         width == 4 -> "近七天趋势和日均用电"
-        height == 2 -> "余电、日均用电和预计可用天数"
+        height == 2 -> "余电和预计使用天数"
         else -> "剩余电量"
     }
     tile == Tile.Laundry -> if (height == 1) "洗衣倒计时或常用设备空闲状态" else "多台收藏设备的状态和更新时间"
-    tile == Tile.Water -> if (height == 1) "今日接水量" else "水量、次数和今日消费"
+    tile == Tile.Water -> if (height == 1) "今日接水量" else "水量和今日消费"
     tile == Tile.Tasks -> when {
         width == 4 -> "课程、作业和截止时间"
         height == 2 -> "最近两项作业"
@@ -132,11 +132,7 @@ internal fun HomeTile(item: HomeItem, plan: DailyPlan, now: Instant, state: Camp
                 val summary = if (tasks.optBoolean("cacheOpening")) "读取中" else homeTaskSummary(tasks, journal)
                 if (!tall || !ready || journal.tasks.isEmpty()) {
                     Value(summary, color = accent)
-                    if (tall) Info(when {
-                        !ready -> "点按查看学习通同步状态"
-                        tasks.optBoolean("inboxIssue") -> "点按重试"
-                        else -> "上次同步没有未交作业"
-                    })
+                    if (tall) Info(if (!ready) "点按查看学习通同步状态" else "上次同步没有未交作业")
                 } else {
                     if (!wide) Info(summary, color = accent)
                     journal.tasks.take(if (wide) 4 else 2).forEachIndexed { index, task ->
@@ -251,18 +247,11 @@ private fun PowerContent(item: HomeItem, owner: String, now: Long, accent: Color
         val usage = recentPowerUsage(model, now)
         HomeReading(balance, "度", accent)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val change = if (model.points.lastOrNull() == reading) model.change(0) else null
-            val detail = when {
-                usage != null -> "日均 " + powerAmount(usage.daily) + " 度"
-                change != null && change < 0 -> "较上次少 " + powerAmount(-change) + " 度"
-                change != null -> "较上次多 " + powerAmount(change) + " 度"
-                else -> "暂无用电趋势"
-            }
             usage?.daysLeft?.let {
-                Text(String.format(Locale.CHINA, "预计可用 %.1f 天", it), color = accent,
+                Text(String.format(Locale.CHINA, "预计使用 %.1f 天", it), color = accent,
                     fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp)
-            }
-            Text(detail, fontSize = 14.sp, lineHeight = 18.sp)
+            } ?: Text("数据不足，无法估计", fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Info(powerTime(reading.at) + " 更新")
         }
         return
@@ -319,9 +308,8 @@ private fun WaterContent(date: LocalDate, tall: Boolean, accent: Color) {
     }
     if (amount != null) HomeReading(amount, "L", accent)
     else Value("扫码接水", large = true, color = accent)
-    Text(listOfNotNull(
-        totals?.let { (if (demo) "模拟 " else "已接 ") + it.count + " 次" } ?: "暂无水量记录",
-        price?.let { "消费 $it" }
-    ).joinToString(" · "), fontSize = 14.sp, lineHeight = 18.sp)
+    // 2x2 卡片：不再显示「已接 x 次」，只保留今日消费（无消费记录时显示空记录提示）。
+    val detail = price?.let { "消费 $it" } ?: if (totals == null) "暂无水量记录" else null
+    if (detail != null) Text(detail, fontSize = 14.sp, lineHeight = 18.sp)
     Info("扫码或选设备 ›", color = accent)
 }

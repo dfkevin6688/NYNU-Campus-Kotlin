@@ -11,7 +11,7 @@ internal fun homeTaskSummary(
     if (snapshot.opt("connected") != true || snapshot.optBoolean("authRequired")) return "登录学习通"
     if (snapshot.opt("ready") != true || (snapshot.optInt("format") == 2 && snapshot.optLong("synced") <= 0L))
         return "待同步"
-    if (journal.tasks.isEmpty()) return if (snapshot.optBoolean("inboxIssue")) "同步失败" else "暂无待办"
+    if (journal.tasks.isEmpty()) return "暂无待办"
     return "${journal.tasks.size} 项 · 今日 ${journal.today} 项"
 }
 

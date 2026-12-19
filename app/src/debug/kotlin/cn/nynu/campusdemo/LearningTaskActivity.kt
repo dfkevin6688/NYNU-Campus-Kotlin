@@ -99,6 +99,8 @@ internal class LearningTaskSession(
     private var accountFeedback by mutableStateOf<String?>(null)
     private var accountMachine: LearningAccountMachine? = null
     private var accountHost: LearningAccountHost? = null
+    private var accountChecking by mutableStateOf(false)
+    private var accountRefresh: Job? = null
     private val accountActions by lazy {
         LearningAccountScreenActions(
             back = { closeAccountPage() },
@@ -114,6 +116,7 @@ internal class LearningTaskSession(
             dismissError = { accountAct { it.dismissError() } },
             dismissNotice = { accountAct { it.dismissNotice() } },
             dismissFeedback = { accountFeedback = null },
+            refreshStatus = { refreshAccountStatus() },
         )
     }
     private val watcher = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -283,10 +286,51 @@ internal class LearningTaskSession(
         accountPage = false
         accountProgress = ""
         accountFeedback = null
+        accountChecking = false
+        accountRefresh?.cancel()
+        accountRefresh = null
         accountState = LearningAccountState()
         overlay.visibility = View.VISIBLE
         runCatching { host?.close() }
         if (accountRoot) finish()
+    }
+
+    /** 「刷新登录状态」：轻量核对学习通会话是否仍连通（与「学校统一认证」的刷新按钮对应）。 */
+    private fun refreshAccountStatus() {
+        val active = accountMachine ?: return
+        if (accountChecking || !accountPage || active.state.busy || busy) return
+        accountChecking = true
+        accountProgress = "正在核对学习通登录状态…"
+        accountFeedback = null
+        val job = jobs.launch {
+            try {
+                val result = checkLearningSession(activity, root, scope,
+                    learningAccountLoginOptions(term?.start ?: campusDay())) { current() && accountPage }
+                if (!accountPage || accountMachine !== active) return@launch
+                if (result.connected) {
+                    markAccountConnected()
+                    active.updateSession(learningAccountSession(state))
+                    active.showNotice(result.message)
+                } else {
+                    if (result.authRequired) {
+                        save { base -> markManualLearningLoginRequired(base, scope) }
+                        active.updateSession(active.state.session.copy(reauthRequired = true))
+                    }
+                    accountFeedback = result.message
+                }
+                accountState = active.state
+            } finally {
+                if (accountRefresh === coroutineContext[Job]) {
+                    accountRefresh = null
+                    accountChecking = false
+                    if (accountPage) {
+                        accountProgress = ""
+                        accountState = accountMachine?.state ?: accountState
+                    }
+                }
+            }
+        }
+        accountRefresh = job
     }
 
     private fun accountAct(run: (LearningAccountMachine) -> LearningAccountResult) {
@@ -472,7 +516,7 @@ internal class LearningTaskSession(
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().padding(bottom = 94.dp)) {
                         if (accountPage) {
-                            LearningAccountScreen(accountState, accountProgress, accountFeedback, accountActions)
+                            LearningAccountScreen(accountState, accountProgress, accountFeedback, accountActions, accountChecking)
                         } else if (listing != null && ctx != null) {
                             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                                 CampusServiceBar("课程范围", { rows = null })
@@ -498,7 +542,7 @@ internal class LearningTaskSession(
     @Composable
     fun LearningScreen() {
         if (accountPage) {
-            LearningAccountScreen(accountState, accountProgress, accountFeedback, accountActions)
+            LearningAccountScreen(accountState, accountProgress, accountFeedback, accountActions, accountChecking)
             return
         }
         if (accountRoot) {

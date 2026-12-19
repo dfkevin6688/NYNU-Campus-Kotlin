@@ -38,9 +38,13 @@
     if (direct) return {open:direct.href};
     const menu = document.querySelector('li[dataname=zy] a, a[dataname=zy]') ||
       links.find(a => /^(?:作业|课程作业)$/.test(a.textContent.trim()));
-    if (menu && menu !== window.__nynuClickedWork) {
-      window.__nynuClickedWork = menu;
-      menu.click();
+    if (menu) {
+      // Retry the click when navigation did not start (slow hydration or a lost first handler).
+      const now = Date.now();
+      if (!window.__nynuClickedWorkAt || now - window.__nynuClickedWorkAt > 1200) {
+        window.__nynuClickedWorkAt = now;
+        menu.click();
+      }
     }
     return {waiting:"entry"};
   }

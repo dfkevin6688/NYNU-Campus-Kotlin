@@ -87,7 +87,7 @@ internal fun commitLearningPick(old: JSONObject?, scope: String, choice: JSONObj
 internal fun manualLearningResult(
     old: JSONObject?, data: JSONObject, scope: String, term: LearningTerm, mode: LearningManualMode
 ): JSONObject {
-    require(mode != LearningManualMode.Courses && !data.optBoolean("inboxTargeted"))
+    require(mode != LearningManualMode.Courses)
     val safe = old?.takeIf { it.optString("scope") == scope }
     val start = term.start.toString()
     val previous = safe?.optJSONObject("homework")?.takeIf { it.optString("start") == start }

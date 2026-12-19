@@ -81,7 +81,8 @@ internal fun GlassNavigation(
     }
     fun motion() = ((anchor.value - trail.value) * (if (rtl) -2f else 2f)).coerceIn(-1f, 1f)
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val height = 74.dp + 16.dp * (density.fontScale - 1f).coerceAtLeast(0f)
+    // 胶囊底栏：64dp 基准（默认 110% 字体约 65dp），只在字体放大时小幅增高并封顶，避免显得过高。
+    val height = 64.dp + 12.dp * (density.fontScale - 1f).coerceIn(0f, .5f)
     val inset = 4.dp
     val modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().height(height)
         .onGloballyPositioned { origin = it.positionInRoot() }
@@ -105,7 +106,7 @@ internal fun GlassNavigation(
             val white = Color.White.copy(if (dark) .28f else .82f)
             val base = if (dark) Color(0xff193650) else Color(0xffdaeeff)
             // Without blur, keep more tint so text scrolling underneath stays subdued.
-            drawRect(base.copy(if (canBlur) .54f else .92f))
+            drawRect(base.copy(if (canBlur) .36f else .84f))
             val sheen = Brush.verticalGradient(listOf(white, Color.Transparent, Color.Transparent, white.copy(if (dark) .20f else .29f)))
             drawRect(sheen)
             drawRoundRect(sheen, cornerRadius = CornerRadius(size.height / 2f), style = Stroke(3.dp.toPx()))
@@ -114,7 +115,7 @@ internal fun GlassNavigation(
             val rect = Size(half * 2, size.height - y * 2)
             val radius = CornerRadius(rect.height * .5f)
             val tint = if (dark) Color(0xff1a527a) else Color(0xff99cdfc)
-            drawRoundRect(Brush.linearGradient(listOf(white, tint.copy(.84f), base.copy(.60f)), pos, pos + Offset(rect.width, rect.height)),
+            drawRoundRect(Brush.linearGradient(listOf(white, tint.copy(.66f), base.copy(.42f)), pos, pos + Offset(rect.width, rect.height)),
                 pos, rect, radius)
             drawRoundRect(white, pos, rect, radius, style = Stroke(1.2.dp.toPx()))
         }

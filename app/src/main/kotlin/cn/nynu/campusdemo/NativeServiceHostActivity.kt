@@ -25,7 +25,6 @@ import org.json.JSONException
 /** The services that start before the local view is mounted. No official request policy here. */
 internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivity<Bridge>(), AccountSync.Host, LibrarySync.Host {
     @JvmField protected val reportExecutor = Executors.newSingleThreadExecutor()
-    private val inboxHost = HostLearningInbox<WebView, LearningInbox>(Consumer(LearningInbox::close))
     @JvmField protected var clearingSession = false
     private var vaults: ServiceHostVaults? = null
     private val libraryRead = HostAccountReadLifetime(LibrarySync::start, LibrarySync::close)
@@ -87,24 +86,13 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
             Runnable(::openMainPage))
 
     override fun onDestroy() {
-        disposeLocalHost(Runnable(inboxHost::dispose), reportExecutor, Runnable {
+        disposeLocalHost(Runnable { }, reportExecutor, Runnable {
                 closeHostedAccountRead()
                 closeHostedLibraryRead()
                 clearHostedTrajectory()
                 closeHostedCampusNetwork()
             })
         super.onDestroy()
-    }
-
-    protected fun checkHostedLearningInbox(bridge: Bridge, seenJson: String?) {
-        inboxHost.request(seenJson, Consumer(::runOnUiThread), Supplier { screen },
-            Predicate { page ->
-                page === screen && mainBridge === bridge && !isDestroyed && !isFinishing &&
-                    allowsServiceCallback() && isHostedMainPage(page)
-            },
-            Supplier { LearningInbox(this, checkNotNull(root)) },
-            HostLearningInbox.Read { reader, result, seen -> reader.read(Consumer(result::accept), seen) },
-            BiConsumer { page, script -> page.evaluateJavascript(script, null) })
     }
 
     final override fun legacyPowerDiagnosticMode(): Boolean = !nativeHost()
@@ -528,7 +516,6 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
         @JavascriptInterface fun powerQuery(id: String?, mode: String?, params: String?, schoolAccount: String?) =
             owner.requestHostedDormReading(identity(), id, mode, params, schoolAccount)
 
-        @JavascriptInterface fun checkLearningInbox(seenJson: String?) = owner.checkHostedLearningInbox(identity(), seenJson)
         @JavascriptInterface fun setBarTheme(light: Boolean) = owner.setHostedBarTheme(light)
         @JavascriptInterface fun openProjectRepository() = owner.openHostedProjectRepository()
         @JavascriptInterface fun serviceRequest(id: String?, operation: String?, body: String?) =

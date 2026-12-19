@@ -38,3 +38,6 @@ download-test/
 *.part
 *.onnx
 *.safetensors
+
+# Local signing materials (never commit)
+NYNU-Campus-签名/

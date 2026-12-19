@@ -51,6 +51,45 @@ internal object UjingFavoritesStore {
         return false
     }
 
+    /** True when [storeId] is in the native laundry-room favourites list. */
+    fun isStoreFavorite(context: Context, storeId: String): Boolean {
+        if (storeId.isEmpty()) return false
+        val rows = parse(read(context)?.stores)
+        for (i in 0 until rows.length()) {
+            if (rows.optJSONObject(i)?.optString("id") == storeId) return true
+        }
+        return false
+    }
+
+    /** Adds or removes a favourite laundry room from the nearby list (old store shape). */
+    fun toggleStore(context: Context, store: JSONObject): Boolean {
+        val id = store.optString("id")
+        if (id.isEmpty()) return false
+        val current = read(context) ?: LaundryFavoritesRaw("[]", "[]")
+        val rows = parse(current.stores)
+        val out = JSONArray()
+        var removed = false
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optString("id") == id) {
+                removed = true
+                continue
+            }
+            out.put(row)
+        }
+        if (!removed) {
+            out.put(JSONObject().put("id", id).put("name", store.optString("name"))
+                .put("total", store.optInt("total", 0))
+                .put("deviceTypeId", store.optInt("deviceTypeId", 0)))
+        }
+        prefs(context).edit()
+            .putString(KEY_WASHERS, sanitizeArray(current.washers))
+            .putString(KEY_STORES, out.toString())
+            .putBoolean(KEY_INITIALIZED, true)
+            .apply()
+        return !removed
+    }
+
     /** Resolve a current, unambiguous washer bookmark only after the user taps its card. */
     fun washerQr(context: Context, deviceId: String): String? =
         read(context)?.washers?.let { savedLaundryWasherQr(it, deviceId) }

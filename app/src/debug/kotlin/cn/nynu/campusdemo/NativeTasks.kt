@@ -65,7 +65,6 @@ internal fun NativeTasks(
     val ready = connected && data.optBoolean("ready") && data.optJSONArray("items") != null &&
         (data.optInt("format") != 2 || data.optLong("synced") > 0L)
     val auth = data.optBoolean("authRequired")
-    val inboxIssue = data.optBoolean("inboxIssue")
     val journal = rememberStudyJournal(data)
     var detail by remember(data) { mutableStateOf<Int?>(null) }
     var filter by remember { mutableStateOf(JournalFilter.All) }
@@ -108,7 +107,6 @@ internal fun NativeTasks(
                     !connected -> "未登录学习通"
                     busy -> "正在同步学习通"
                     syncIssue -> "同步未完成"
-                    inboxIssue -> "收件箱同步失败"
                     !ready -> "等待首次同步"
                     else -> null
                 }

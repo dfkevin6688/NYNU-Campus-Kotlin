@@ -209,8 +209,9 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
                     if (active()) complete(data, "")
                 } catch (_: UpgradeRequired) {
                     if (active()) complete(null, "upgrade_required")
-                } catch (_: Exception) {
-                    if (active()) complete(null, "服务暂不可用，请稍后重试")
+                } catch (e: Exception) {
+                    android.util.Log.e("CampusNetwork", "request $operation failed", e)
+                    if (active()) complete(null, "服务暂不可用：${e.javaClass.simpleName}")
                 }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {

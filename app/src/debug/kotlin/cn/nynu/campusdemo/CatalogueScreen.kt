@@ -65,6 +65,17 @@ internal fun CatalogueScreen(controller: CatalogueController) {
     LaunchedEffect(state.query) {
         if (list.firstVisibleItemIndex > 0 && result == null) list.scrollToItem(0)
     }
+    // Infinite scroll: when the last few rows become visible, fetch the next page automatically.
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(nearEnd, state.pending, result?.rows?.size, result?.more) {
+        if (nearEnd && result?.more == true && !state.pending && state.problem.isBlank()) controller.more()
+    }
     LazyColumn(Modifier.fillMaxWidth(), state = list, contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (result == null && !state.pending && state.problem.isBlank()) item {
@@ -211,9 +222,25 @@ private fun BookDetail(book: JSONObject, state: CatalogueState, more: () -> Unit
         item {
             ReadingCard {
                 val cover = field("duxiuImageUrl")
-                BookCover(cover, field("title"), width = 84.dp, height = 118.dp)
-                Text(field("title").ifBlank { "未命名" }, style = MaterialTheme.typography.titleLarge)
-                Text(listOf("author","publisher","publishYear").map(::field).filter { it.isNotBlank() }.joinToString(" · "))
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                // 封面在左、书目信息在右，避免封面单独占一行留下大片空白。
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top) {
+                    BookCover(cover, field("title"), width = 92.dp, height = 130.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(field("title").ifBlank { "未命名" }, style = MaterialTheme.typography.titleLarge)
+                        val author = field("author")
+                        if (author.isNotBlank()) Text(author, style = MaterialTheme.typography.bodyMedium)
+                        val publish = listOf(field("publisher"), field("publishYear"))
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                        if (publish.isNotBlank()) Text(publish, style = MaterialTheme.typography.bodySmall, color = muted)
+                        val isbn = field("isbns").ifBlank { field("isbn") }
+                        if (isbn.isNotBlank()) Text("ISBN $isbn", style = MaterialTheme.typography.bodySmall, color = muted)
+                        val classification = field("chiClassNo")
+                        if (classification.isNotBlank())
+                            Text("中图分类 $classification", style = MaterialTheme.typography.bodySmall, color = muted)
+                    }
+                }
                 Text("馆藏分布", style = MaterialTheme.typography.titleMedium)
                 if (state.holdings?.rows?.isEmpty() == true) Text("未查到馆藏副本")
             }

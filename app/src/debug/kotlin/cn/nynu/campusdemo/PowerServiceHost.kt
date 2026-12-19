@@ -257,6 +257,16 @@ internal class PowerServiceHost(private val bridge: Bridge) {
                 },
                 clock = { System.currentTimeMillis() },
                 publish = ::publishPowerNative,
+                entryRefreshLast = {
+                    nativeDormScope(owner, scope)?.let { key ->
+                        bridge.services().getLong("power.entryRefreshAt.$key", 0L)
+                    } ?: 0L
+                },
+                entryRefreshMark = { at ->
+                    nativeDormScope(owner, scope)?.let { key ->
+                        bridge.services().edit().putLong("power.entryRefreshAt.$key", at).apply()
+                    }
+                },
             )
             // Start in the quiet entry state: the first composed frame must not show the
             // "尚未确认电费官方授权" card before flow.start()/cached restore runs.

@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -63,7 +64,9 @@ import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
 import cn.nynu.campusdemo.UtilityPanel
 import cn.nynu.campusdemo.feature.laundry.scan.LaundryScanPanel
+import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
 import cn.nynu.campusdemo.washerAddress
+import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -151,6 +154,7 @@ internal fun LaundrySliceScreen(
             LaundryScanPanel(favoriteDeviceId = device, onClose = {
                 favoriteSelection = null
                 if (screen == LaundryScreen.HOME) machine.refreshHomeFavorites()
+                else if (screen == LaundryScreen.FAVORITES) machine.refreshFavorites()
             })
         }
     }
@@ -324,6 +328,12 @@ private fun HomePage(
     offlineActions: LaundryOfflineActions?, openFavorite: (LaundryFavoriteItem) -> Unit,
 ) {
     var scanOpen by remember { mutableStateOf(false) }
+    var pendingQr by remember { mutableStateOf<String?>(null) }
+    var scanNotice by remember { mutableStateOf("") }
+    val scanLauncher = rememberQrScanLauncher(
+        onScan = { qr -> scanNotice = ""; pendingQr = qr; scanOpen = true },
+        onMessage = { message -> scanNotice = message },
+    )
     LaunchedEffect(machine) {
         if (!favorites.loaded && !favorites.loading && favorites.issue == null) machine.refreshHomeFavorites()
     }
@@ -335,7 +345,14 @@ private fun HomePage(
                 LaundryHero(place, if (place.isEmpty()) "按校区查看附近设备"
                     else if (nearby.building.isNotEmpty() && !nearby.other) nearby.floorLabel else "")
             }
-            item { LaundryScanAction(offlineActions?.onScan ?: { scanOpen = true }) }
+            // 扫码使用 goes straight to the camera scanner; no intermediate scan-choice dialog.
+            item { LaundryScanAction(offlineActions?.onScan ?: { scanNotice = ""; scanLauncher() }) }
+            if (scanNotice.isNotBlank()) {
+                item {
+                    Text(scanNotice, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+            }
             if (!notice.isNullOrBlank()) {
                 item {
                     Text(notice, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -370,7 +387,9 @@ private fun HomePage(
             }
         }
     }
-    if (scanOpen) LaundryScanPanel(onClose = { scanOpen = false; machine.refreshHomeFavorites() })
+    if (scanOpen) LaundryScanPanel(initialQr = pendingQr, onClose = {
+        scanOpen = false; pendingQr = null; machine.refreshHomeFavorites()
+    })
 }
 
 @Composable
@@ -489,11 +508,8 @@ private fun LazyListScope.favoriteDeviceCards(
         LaundryDeviceRow(pair.size, columns) {
             for (entry in pair) {
                 val raw = favorites.statuses[entry.key] ?: entry.defaultStatus
-                val status = when {
-                    raw == "请在原页面查看设备状态" -> "请扫码查看设备状态"
-                    entry.kind == LaundryFavoriteKind.WASHER -> "所在洗衣房 · $raw"
-                    else -> raw
-                }
+                // 收藏设备卡片直接显示状态文案，不再加「所在洗衣房 · 」前缀。
+                val status = if (raw == "请在原页面查看设备状态") "请扫码查看设备状态" else raw
                 LaundryDeviceCard(entry.title, status, Modifier.weight(1f).fillMaxHeight(),
                     enabled = !favorites.loading) { open(entry) }
             }
@@ -505,6 +521,11 @@ private enum class LaundryPicker { Area, Building, Floor }
 
 @Composable
 private fun NearbyPage(nearby: LaundryNearbyState, zone: ZoneId, machine: LaundrySliceMachine) {
+    val context = LocalContext.current
+    var favoriteRevision by remember { mutableStateOf(0) }
+    val favoriteStores = remember(nearby.rows, favoriteRevision) {
+        nearby.rows.filter { UjingFavoritesStore.isStoreFavorite(context, it.storeId) }.map { it.storeId }.toSet()
+    }
     var picker by remember { mutableStateOf<LaundryPicker?>(null) }
     var unit by androidx.compose.runtime.saveable.rememberSaveable(nearby.buildingLabel) { mutableStateOf("") }
     val sections = remember(nearby.rows, nearby.other) { laundrySections(nearby.rows, nearby.other) }
@@ -561,7 +582,11 @@ private fun NearbyPage(nearby: LaundryNearbyState, zone: ZoneId, machine: Laundr
             if (nearby.loaded && !nearby.loading && shown.isEmpty()) {
                 item { LaundryPanel { Text(emptyNearbyText(nearby), style = MaterialTheme.typography.bodyMedium) } }
             }
-            laundryDeviceSections(shown, nearby, columns) { machine.openNearbyStore(it) }
+            laundryDeviceSections(shown, nearby, columns, favoriteStores, onFavorite = { row ->
+                UjingFavoritesStore.toggleStore(context, JSONObject().put("id", row.storeId)
+                    .put("name", row.name).put("total", row.total ?: 0))
+                favoriteRevision++
+            }) { machine.openNearbyStore(it) }
         }
     }
     val choosing = picker ?: return
@@ -629,7 +654,9 @@ private fun LaundryDeviceRow(
 }
 
 private fun LazyListScope.laundryDeviceSections(
-    sections: List<LaundrySection>, nearby: LaundryNearbyState, columns: Int, open: (String) -> Unit,
+    sections: List<LaundrySection>, nearby: LaundryNearbyState, columns: Int,
+    favoriteStores: Set<String> = emptySet(), onFavorite: ((LaundryNearbyRow) -> Unit)? = null,
+    open: (String) -> Unit,
 ) {
     for (section in sections) {
         val group = "${nearby.buildingLabel}:${section.unit}:${section.floor}:${nearby.floor}"
@@ -646,7 +673,8 @@ private fun LazyListScope.laundryDeviceSections(
                     val title = if (nearby.other) listOf(row.name, row.detail).filter { it.isNotBlank() }.joinToString(" · ")
                         else row.point.ifBlank { row.name }
                     LaundryDeviceCard(title, row.status, Modifier.weight(1f).fillMaxHeight(),
-                        enabled = !nearby.loading) { open(row.storeId) }
+                        enabled = !nearby.loading, favorite = row.storeId in favoriteStores,
+                        onFavorite = onFavorite?.let { toggle -> { toggle(row) } }) { open(row.storeId) }
                 }
             }
         }

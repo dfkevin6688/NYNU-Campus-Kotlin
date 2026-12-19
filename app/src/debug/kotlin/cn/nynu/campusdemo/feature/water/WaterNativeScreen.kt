@@ -68,6 +68,7 @@ import cn.nynu.campusdemo.CampusServiceCard
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
 import cn.nynu.campusdemo.feature.qr.QrImage
+import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
 import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -92,25 +93,27 @@ internal fun WaterNativePage(onExit: () -> Unit) {
         controller.start()
         onDispose { controller.close() }
     }
+    // Returning from the system camera/photo picker fires ON_RESUME before the QR image has
+    // been decoded. That refresh sets busy, so scanDid() would silently drop the scanned device
+    // ("扫码后没反应/不出现授权"). Skip the resume refresh while a scan result is in flight.
+    var scanning by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (state.stage == WaterStage.READY && !state.authorized) controller.refreshHome()
+        if (state.stage == WaterStage.READY && !state.authorized && !scanning) controller.refreshHome(silent = true)
+        scanning = false
     }
     val scope = rememberCoroutineScope()
-    val cameraUri = remember { Uri.parse("content://${context.packageName}.updates/shot.jpg") }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (!ok) return@rememberLauncherForActivityResult
-        localError = ""
-        scope.launch {
-            val qr = withContext(Dispatchers.IO) { QrImage.decode(context, cameraUri) }
-            if (qr == null) localError = "没识别出二维码，请靠近屏幕并避开反光再拍"
-            else controller.scan(qr)
-        }
-    }
+    val scanCamera = rememberQrScanLauncher(
+        onScan = { qr -> scanning = false; controller.scan(qr) },
+        onMessage = { message -> localError = message },
+        onStart = { localError = ""; scanning = true },
+        onEnd = { scanning = false },
+    )
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null) { scanning = false; return@rememberLauncherForActivityResult }
         localError = ""
         scope.launch {
             val qr = withContext(Dispatchers.IO) { QrImage.decode(context, uri) }
+            scanning = false
             if (qr == null) localError = "没识别出二维码，请靠近屏幕并避开反光再拍"
             else controller.scan(qr)
         }
@@ -138,7 +141,7 @@ internal fun WaterNativePage(onExit: () -> Unit) {
 
     WaterPageLayout(state, localError, onExit, onRefresh = controller::refreshHome) { tick, toTop ->
         when (state.stage) {
-            WaterStage.CHECKING -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            WaterStage.CHECKING -> Unit
             WaterStage.TERMS -> WaterPanel {
                 TermsBlock(onAccept = { localError = ""; controller.acceptTerms() }, onDecline = onExit)
             }
@@ -157,13 +160,8 @@ internal fun WaterNativePage(onExit: () -> Unit) {
                     onCloseBill = controller::closeBill,
                     onClaimPoints = controller::claimPoints,
                 ),
-                onPick = { localError = ""; picker.launch("image/*") },
-                onCamera = {
-                    localError = ""
-                    runCatching { camera.launch(cameraUri) }.onFailure {
-                        localError = "没有可用的相机应用，请用相册选择二维码图片"
-                    }
-                },
+                onPick = { localError = ""; scanning = true; picker.launch("image/*") },
+                onCamera = scanCamera,
             )
         }
     }
@@ -187,7 +185,7 @@ internal fun WaterPageLayout(
     ) {
         CampusServiceBar("喝水", onExit) {
             if (ready) CampusServiceAction("刷新", { refreshTick++; onRefresh() },
-                enabled = !state.busy, icon = "refresh")
+                enabled = !state.working, icon = "refresh")
         }
         if (previewReset != null) {
             Surface(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(horizontal = 16.dp),
@@ -201,7 +199,7 @@ internal fun WaterPageLayout(
         }
         Box(Modifier.widthIn(max = 580.dp).fillMaxWidth().height(if (previewReset == null) 4.dp else 12.dp)
             .padding(horizontal = 16.dp)) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
+            if (state.working) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
         }
         val scroll = rememberScrollState()
         val scope = rememberCoroutineScope()
@@ -214,7 +212,7 @@ internal fun WaterPageLayout(
             if (!ready) WaterCardHero(state, refreshTick)
             val error = localError.ifEmpty { state.error }
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-            if (state.message.isNotEmpty() && !state.busy && !(ready && state.did.isNotEmpty())) {
+            if (state.message.isNotEmpty() && !state.working && !(ready && state.did.isNotEmpty())) {
                 Text(state.message, style = MaterialTheme.typography.bodyMedium)
             }
             content(refreshTick) { scope.launch { scroll.scrollTo(0) } }
@@ -292,13 +290,13 @@ private fun LoginBlock(state: WaterNativeState, controller: WaterNativeControlle
         OutlinedButton(
             onClick = { controller.sendCode(phone, captcha) },
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            enabled = !state.busy,
+            enabled = !state.working,
             modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("发送短信") }
     }
     Button(
         onClick = { controller.login(phone, sms) },
-        enabled = !state.busy,
+        enabled = !state.working,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
     ) { Text("登录") }
 }
@@ -477,7 +475,7 @@ internal fun WaterFavorites(
             Column {
                 state.favorites.forEachIndexed { index, fav ->
                     val active = state.did == fav.did && (state.authorized || state.measuredMl == null && state.estimatedLiters == null && state.error.isBlank())
-                    val enabled = !state.busy && !state.authorized && !active && !managing
+                    val enabled = !state.working && !state.authorized && !active && !managing
                     if (index > 0) HorizontalDivider(color = colors.outlineVariant)
                     Column {
                         Row(
@@ -573,7 +571,7 @@ private fun WaterPoints(
         Spacer(Modifier.weight(1f))
         FilledTonalButton(
             onClick = onClaim,
-            enabled = !state.busy && !state.pointsBusy && !state.pointsDayLocked && waitMinutes == 0L,
+            enabled = !state.working && !state.pointsBusy && !state.pointsDayLocked && waitMinutes == 0L,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -642,7 +640,7 @@ internal fun WaterDevicePanel(
     var showInfo by remember(state.did) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val hasDevice = state.did.isNotEmpty()
-    val canAct = hasDevice && !state.busy
+    val canAct = hasDevice && !state.working
     val name = state.deviceName.ifBlank { "饮水机" }
     val volume = state.finishedVolume()
     var dismissed by remember(state.did, state.pourEnded) { mutableStateOf(false) }
@@ -651,8 +649,8 @@ internal fun WaterDevicePanel(
     WaterCardHero(state, refreshTick) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp).height(controlsHeight)) {
             if (!hasDevice) {
-                if (onScan != null && onAlbum != null) WaterScanActions(!state.busy, onScan, onAlbum)
-            } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onScan != null && onAlbum != null) WaterScanActions(!state.working, onScan, onAlbum)
+            } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.authorized && previewControls != null) {
                     previewControls()
                 } else {
@@ -665,9 +663,16 @@ internal fun WaterDevicePanel(
                             else -> "授权接水"
                         }, fontWeight = FontWeight.SemiBold)
                     }
+                    FilledTonalButton({ toggleFavorite() }, Modifier.fillMaxHeight().widthIn(min = 68.dp),
+                        enabled = canAct, shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer,
+                            contentColor = colors.primary)) {
+                        Text(if (state.favorite) "已收藏" else "收藏", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                     Box {
-                        FilledTonalButton({ more = true }, Modifier.fillMaxHeight().widthIn(min = 84.dp),
-                            shape = RoundedCornerShape(18.dp), contentPadding = PaddingValues(horizontal = 14.dp),
+                        FilledTonalButton({ more = true }, Modifier.fillMaxHeight().widthIn(min = 62.dp),
+                            shape = RoundedCornerShape(18.dp), contentPadding = PaddingValues(horizontal = 10.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer,
                                 contentColor = colors.primary)) {
                             Text("更多")
@@ -675,8 +680,6 @@ internal fun WaterDevicePanel(
                         DropdownMenu(expanded = more, onDismissRequest = { more = false },
                             shape = RoundedCornerShape(18.dp), containerColor = colors.surface) {
                             DropdownMenuItem(text = { Text("设备信息") }, onClick = { more = false; showInfo = true })
-                            DropdownMenuItem(text = { Text(if (state.favorite) "取消收藏" else "收藏这台") },
-                                enabled = canAct, onClick = { more = false; toggleFavorite() })
                             if (!state.authorized) DropdownMenuItem(text = { Text("换一台") },
                                 enabled = canAct, onClick = { more = false; resetScan() })
                         }
@@ -685,7 +688,7 @@ internal fun WaterDevicePanel(
             }
         }
     }
-    if (hasDevice && !state.busy && state.message.isNotBlank() &&
+    if (hasDevice && !state.working && state.message.isNotBlank() &&
         state.message != WATER_START_HINT && previewControls == null) {
         Text(state.message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }

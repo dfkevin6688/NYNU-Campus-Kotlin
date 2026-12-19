@@ -8,10 +8,8 @@ import java.time.LocalDate
 
 internal const val LEARNING_CACHE = "learning.v3"
 private const val SWEEP = 6 * 60 * 60_000L
-private const val INBOX = 5 * 60_000L
-private val noticeId = Regex("[0-9a-fA-F]{32}")
 
-internal data class LearningPlan(val sweep: Boolean, val inbox: Boolean)
+internal data class LearningPlan(val sweep: Boolean)
 
 // Only import a settled service result. A missing/older reply cannot replace a successful
 // snapshot. The UUID is rotated on logout; the school identifier never enters this cache.
@@ -53,11 +51,6 @@ internal fun acceptLearningHandoff(old: JSONObject?, incoming: JSONObject, scope
         safe
     }
     val result = prior?.let { JSONObject(it.toString()) } ?: JSONObject()
-    if (incoming.optBoolean("relinked")) {
-        result.remove("seen")
-        result.remove("attempt")
-        result.remove("failures")
-    }
     return result.put("scope", scope).put("connected", true)
         .put("authRequired", incoming.optBoolean("authRequired"))
         .put("homework", snapshot).put("pick", pick)
@@ -81,11 +74,8 @@ internal fun learningPlan(cache: JSONObject, term: String, now: Long, enabled: B
         cache.optBoolean("authRequired")) return null
     val old = cache.optJSONObject("homework")
     val sweepAt = old?.optLong("sweepAt", old.optLong("synced")) ?: 0L
-    val sweep = old?.optString("start") != term || sweepAt <= 0 || sweepAt > now || now - sweepAt >= SWEEP
-    val last = cache.optLong("attempt")
-    val wait = INBOX * (1 shl cache.optInt("failures").coerceIn(0, 3))
-    val inbox = cache.optString("inboxTerm") != term || last <= 0 || last > now || now - last >= wait
-    return if (sweep || inbox) LearningPlan(sweep, inbox) else null
+    val due = old?.optString("start") != term || sweepAt <= 0 || sweepAt > now || now - sweepAt >= SWEEP
+    return if (due) LearningPlan(true) else null
 }
 
 internal class LearningWindow {
@@ -99,90 +89,41 @@ internal class LearningWindow {
     fun background() { claimed = null }
 }
 
-internal data class InboxChanges(val ids: List<String>, val names: List<String>, val unknownDeadline: Boolean)
-
-internal fun inboxChanges(result: JSONObject?, known: Set<String>): InboxChanges? {
-    val rows = result?.optJSONArray("publications") ?: return null
-    val ids = linkedSetOf<String>()
-    val courses = linkedSetOf<String>()
-    var unknown = false
-    for (i in 0 until rows.length()) {
-        val row = rows.optJSONObject(i) ?: continue
-        val id = row.optString("id")
-        if (!noticeId.matches(id) || id in known) continue
-        val name = (row.opt("course") as? String)?.trim().orEmpty()
-        if (name.length in 1..170) courses.add(name)
-        else if (row.optString("kind") == "deadline") unknown = true
-        else continue
-        ids.add(id)
-    }
-    return InboxChanges(ids.toList(), courses.toList(), unknown)
-}
-
+/** Reads assignments from the official course homework pages; no inbox/notification path. */
 internal interface LearningReader {
-    suspend fun inbox(known: Set<String>): JSONObject?
     suspend fun assignments(scope: String): JSONObject?
 }
 
 // cache is a detached, scoped copy. Every durable write must still pass the caller's
-// owner + epoch + foreground checks. Never store the raw inbox or any credentials.
+// owner + epoch + foreground checks. Never store raw pages or any credentials.
 internal suspend fun runLearningRefresh(
     cache: JSONObject, start: LocalDate, names: List<String>, plan: LearningPlan,
     reader: LearningReader, now: () -> Long, current: () -> Boolean,
     persist: suspend (JSONObject, Boolean) -> Unit
 ) {
+    if (!plan.sweep) return
     val term = start.toString()
     val pick = cache.optJSONObject("pick")?.takeIf { it.optString("start") == term }
     val selected = pick?.optJSONArray("selected")
-    suspend fun scan(hints: List<String>?): Boolean {
-        if (!current() || names.size > 256 || names.any { it.length > 170 } ||
-            (selected != null && selected.length() !in 1..512)) return false
-        val input = JSONObject().put("start", term).put("trusted", true).put("names", JSONArray(names))
-            .put("pick", pick).put("inboxCourses", hints?.let { JSONArray(it) })
-        val scope = learningScope(input)
-        if (scope.isBlank() || scope.length > 48_000 ||
-            (pick != null && !JSONObject(scope).has("selected"))) return false
-        val data = reader.assignments(scope) ?: return false
-        if (!current() || data.optBoolean("partialFullScan") || data.optLong("synced") <= 0 ||
-            data.optBoolean("inboxTargeted") != (hints != null)) return false
-        val old = cache.optJSONObject("homework")
-        val checked = data.optJSONArray("checkedCourseIds") ?: return false
-        val count = data.optInt("scanned", -1)
-        if (count <= 0 || count > data.optInt("total", -1) ||
-            (old != null && data.optLong("synced") < old.optLong("synced") && old.optLong("synced") <= now()) ||
-            (hints != null && (checked.length() != count || count != hints.size)) ||
-            (selected != null && !data.optBoolean("manualSelection"))) return false
-        val merged = withContext(Dispatchers.Default) {
-            mergeHomework(JSONObject().put("start", term).put("data", data)
-                .put("homework", old).put("selected", selected).put("preserveSkipped", true)
-                .put("targetedCourseIds", if (hints != null) checked else null))
-        }
-        if (!current()) return false
-        cache.put("homework", merged)
-        persist(cache, true)
-        return true
+    if (!current() || names.size > 256 || names.any { it.length > 170 } ||
+        (selected != null && selected.length() !in 1..512)) return
+    val input = JSONObject().put("start", term).put("trusted", true).put("names", JSONArray(names))
+        .put("pick", pick)
+    val scope = learningScope(input)
+    if (scope.isBlank() || scope.length > 48_000 ||
+        (pick != null && !JSONObject(scope).has("selected"))) return
+    val data = reader.assignments(scope) ?: return
+    if (!current() || data.optBoolean("partialFullScan") || data.optLong("synced") <= 0) return
+    val old = cache.optJSONObject("homework")
+    val count = data.optInt("scanned", -1)
+    if (count <= 0 || count > data.optInt("total", -1) ||
+        (old != null && data.optLong("synced") < old.optLong("synced") && old.optLong("synced") <= now()) ||
+        (selected != null && !data.optBoolean("manualSelection"))) return
+    val merged = withContext(Dispatchers.Default) {
+        mergeHomework(JSONObject().put("start", term).put("data", data)
+            .put("homework", old).put("selected", selected).put("preserveSkipped", true))
     }
-
-    if (plan.sweep && !scan(null)) return
-    if (!plan.inbox || !current()) return
-    if (cache.optString("inboxTerm") != term)
-        cache.put("inboxTerm", term).put("failures", 0).remove("seen")
-    val seen = cache.optJSONArray("seen") ?: JSONArray()
-    val known = (0 until seen.length()).map { seen.optString(it) }.filter(noticeId::matches).toSet()
-    cache.put("attempt", now())
-    persist(cache, false)
     if (!current()) return
-    val changes = inboxChanges(reader.inbox(known), known)
-    if (!current()) return
-    cache.put("failures", if (changes == null) cache.optInt("failures").coerceIn(0, 2) + 1 else 0)
-    persist(cache, false)
-    if (changes == null || changes.ids.isEmpty()) return
-    if (!plan.sweep) {
-        val hints = changes.names.takeUnless { changes.unknownDeadline || it.size > 20 }
-        if (!scan(hints)) return
-    }
-    if (current()) {
-        cache.put("seen", JSONArray((changes.ids + known).distinct().take(200)))
-        persist(cache, false)
-    }
+    cache.put("homework", merged)
+    persist(cache, true)
 }

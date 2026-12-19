@@ -19,14 +19,14 @@ internal class CorrectionViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(CorrectionState())
     val state: StateFlow<CorrectionState> = _state.asStateFlow()
 
-    fun submit(term: String, code: String, method: String) {
+    fun submit(term: String, code: String, method: String, name: String = "") {
         val current = _state.value
         if (current.busy || current.sent) return
 
         _state.value = current.copy(busy = true, issue = "")
         viewModelScope.launch {
             try {
-                val ok = postCorrection(getApplication<Application>(), term, code, method)
+                val ok = postCorrection(getApplication<Application>(), term, code, method, name)
                 _state.value = _state.value.copy(
                     busy = false,
                     sent = ok,

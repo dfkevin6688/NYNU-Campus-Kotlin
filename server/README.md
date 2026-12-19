@@ -26,7 +26,7 @@ Kotlin 线与旧 Java 线使用**独立 manifest**：
 - Kotlin：NYNU_KOTLIN_UPDATE_MANIFEST（默认 update-kotlin.json）→ 端点 GET /v1/kotlin/update
 - 旧 Java：NYNU_UPDATE_MANIFEST（默认 update.json）→ 端点 GET /v1/update，保持冻结（0.6.2/56 或设为不发布）；不要指向 Kotlin APK
 
-仓库内 update-kotlin.json 已按 0.1.0 正式签名 APK 生成（sha256 见文件）。
+仓库内 update-kotlin.json 当前指向最新正式签名 APK（版本与 SHA-256 见文件）。
 
 ### 部署步骤（需单独授权，仓库内 deploy.sh 固定拒绝执行）
 1. 上传 APK 到 Nginx releases 目录（nginx.conf 的 /nynu/releases/ → /var/www/nynu-campus-beta/）：

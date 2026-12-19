@@ -37,9 +37,8 @@ internal data class LearningAccountScreenActions(
     val dismissError: () -> Unit,
     val dismissNotice: () -> Unit,
     val dismissFeedback: () -> Unit,
+    val refreshStatus: () -> Unit,
 )
-
-private enum class LearningAccountConfirm { ForgetPassword, ClearCredentials }
 
 /**
  * 学习通原生登录/管理页（Compose）。状态来自 [LearningAccountState]；本页只做展示与回调，
@@ -55,145 +54,163 @@ internal fun LearningAccountScreen(
     progress: String,
     feedback: String?,
     actions: LearningAccountScreenActions,
+    checking: Boolean = false,
+) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            CampusServiceBar("学习通账号", actions.back)
+            LearningAccountBody(state, progress, feedback, actions,
+                Modifier.fillMaxWidth().weight(1f).imePadding()
+                    .verticalScroll(rememberScrollState()).padding(bottom = 24.dp), checking)
+        }
+    }
+}
+
+/**
+ * 登录/管理页的实际内容（状态卡 + 登录表单 + 凭据设置），独立账号窗口与「我的 → 学习通账号」底部菜单共用。
+ * 调用方负责外层容器与滚动（窗口里整页可滚；底部菜单由 `ProfileSheet` 的滚动列承载）。
+ */
+@Composable
+internal fun LearningAccountBody(
+    state: LearningAccountState,
+    progress: String,
+    feedback: String?,
+    actions: LearningAccountScreenActions,
+    modifier: Modifier = Modifier,
+    checking: Boolean = false,
 ) {
     val presentation = learningAccountPresentation(state)
     val validation = state.form.validate()
-    var confirm by remember { mutableStateOf<LearningAccountConfirm?>(null) }
     val focus = LocalFocusManager.current
 
     var relogin by remember(state.status) { mutableStateOf(false) }
     val formVisible = presentation.showForm && (!presentation.showConnectedAction || relogin)
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            CampusServiceBar("学习通账号", actions.back)
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).imePadding()
-                    .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                StatusCard(state, presentation, progress, feedback, actions, relogin) {
-                    if (relogin) {
-                        focus.clearFocus()
-                        actions.editPassword("")
-                    }
-                    relogin = !relogin
+    val settingsVisible = !state.busy && (!formVisible || state.credentials.settingsRemember || state.credentials.autoRenew)
+    val color = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 账号状态与凭据开关：沿用「学校统一认证」底部菜单的版式——纯文本标题/说明 + 状态胶囊、
+        // 细分隔线、标题+说明+Switch 的开关行、FilledTonalButton，而不是一张张大圆角 Glass 卡片。
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(presentation.statusTitle, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(presentation.statusDetail, color = color.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium)
                 }
-                if (formVisible) LoginFormCard(state, presentation, validation, actions, focus)
-                if (!state.busy && (!formVisible || state.credentials.settingsRemember || state.credentials.autoRenew)) {
-                    CredentialSettingsCard(state, presentation, actions, formVisible) { forget ->
-                        confirm = if (forget) LearningAccountConfirm.ForgetPassword else LearningAccountConfirm.ClearCredentials
+                Surface(shape = RoundedCornerShape(50), color = color.primary.copy(alpha = .09f)) {
+                    Text(learningAccountStatusChip(state.status),
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        color = color.primary, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (state.busy || checking) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (progress.isNotBlank()) Text(progress, style = MaterialTheme.typography.bodySmall,
+                    color = color.onSurfaceVariant)
+            }
+            if (state.verifying) {
+                OutlinedButton(onClick = actions.cancelVerification,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("取消验证") }
+            }
+            if (feedback != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(feedback, style = MaterialTheme.typography.bodyMedium, color = color.error,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = actions.dismissFeedback, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("知道了")
+                    }
+                }
+            }
+            if (state.status == LearningAccountStatus.Error && state.error != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.error, style = MaterialTheme.typography.bodyMedium, color = color.error,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = actions.dismissError, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("知道了")
+                    }
+                }
+            }
+            if (state.notice != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.notice, style = MaterialTheme.typography.bodyMedium, color = color.primary,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = actions.dismissNotice, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("知道了")
+                    }
+                }
+            }
+            if (settingsVisible || (!formVisible && !state.busy)) {
+                HorizontalDivider(color = color.onSurface.copy(alpha = .08f))
+            }
+            if (settingsVisible) {
+                ToggleRow(
+                    title = "记住密码",
+                    detail = if (state.credentials.saved) "密码已在本机加密保存" else presentation.rememberDetail,
+                    checked = state.rememberChecked,
+                    enabled = presentation.rememberSwitchEnabled,
+                    role = Role.Switch,
+                    onCheckedChange = actions.setRemember,
+                )
+                ToggleRow(
+                    title = "自动续登",
+                    detail = if (state.credentials.autoRenew) "登录过期后自动续登，验证需手动完成"
+                    else presentation.autoRenewDetail,
+                    checked = state.credentials.autoRenew,
+                    enabled = presentation.autoRenewSwitchEnabled,
+                    role = Role.Switch,
+                    onCheckedChange = actions.setAutoRenew,
+                )
+            }
+            // 与「学校统一认证」已登录面板一致：重新登录（左，FilledTonalButton）+ 刷新登录状态（右，Button）。
+            if (!formVisible && !state.busy) {
+                val enabled = !checking
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (presentation.showConnectedAction) {
+                        FilledTonalButton(onClick = {
+                            focus.clearFocus()
+                            actions.editPassword("")
+                            relogin = true
+                        }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp),
+                            enabled = enabled, contentPadding = PaddingValues(10.dp)) {
+                            Text("重新登录")
+                        }
+                    }
+                    Button(onClick = actions.refreshStatus,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = enabled,
+                        contentPadding = PaddingValues(10.dp)) {
+                        Text("刷新登录状态")
                     }
                 }
             }
         }
-    }
-
-    confirm?.let { pending ->
-        val forget = pending == LearningAccountConfirm.ForgetPassword
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(if (forget) "忘记已保存密码？" else "清除本机凭据？") },
-            text = {
-                Text(
-                    if (forget) {
-                        "将清除本机保存的学习通密码并关闭自动续登，保留“记住密码”偏好；下次登录成功后才会重新保存。"
-                    } else {
-                        "将删除本机保存的学习通密码、自动续登与“记住密码”偏好；已登录的学习通会话不受影响。"
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirm = null
-                        if (forget) actions.forgetPassword() else actions.clearCredentials()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(if (forget) "忘记密码" else "清除凭据") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = null }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("取消")
+        if (formVisible) {
+            LoginFormCard(state, presentation, validation, actions, focus)
+            if (presentation.showConnectedAction) {
+                TextButton(onClick = {
+                    focus.clearFocus()
+                    actions.editPassword("")
+                    relogin = false
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !state.busy) {
+                    Text("取消重新登录")
                 }
-            },
-        )
+            }
+        }
     }
 }
 
-@Composable
-private fun StatusCard(
-    state: LearningAccountState,
-    presentation: LearningAccountPresentation,
-    progress: String,
-    feedback: String?,
-    actions: LearningAccountScreenActions,
-    relogin: Boolean,
-    toggleLogin: () -> Unit,
-) {
-    Glass {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(presentation.statusTitle, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
-                Text(presentation.statusDetail, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (presentation.showConnectedAction) {
-                FilledTonalButton(onClick = toggleLogin, enabled = !state.busy,
-                    contentPadding = PaddingValues(horizontal = 14.dp)) {
-                    Text(if (relogin) "取消" else "重新登录")
-                }
-            }
-        }
-        if (state.busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (progress.isNotBlank()) {
-                Text(
-                    progress,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (state.verifying) {
-            OutlinedButton(
-                onClick = actions.cancelVerification,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) { Text("取消验证") }
-        }
-        if (state.status == LearningAccountStatus.Error && state.error != null) {
-            TextButton(onClick = actions.dismissError, modifier = Modifier.heightIn(min = 48.dp)) { Text("知道了") }
-        }
-        if (feedback != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    feedback,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = actions.dismissFeedback, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("知道了")
-                }
-            }
-        }
-        if (state.notice != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    state.notice,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = actions.dismissNotice, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("知道了")
-                }
-            }
-        }
-
-    }
+/** 状态胶囊文案（与「学校统一认证」面板的状态胶囊同款）。 */
+private fun learningAccountStatusChip(status: LearningAccountStatus): String = when (status) {
+    LearningAccountStatus.Connected -> "已登录"
+    LearningAccountStatus.ReauthRequired -> "需验证"
+    LearningAccountStatus.Authorizing -> "登录中"
+    LearningAccountStatus.AwaitingVerification -> "待验证"
+    LearningAccountStatus.Error -> "未完成"
+    LearningAccountStatus.SavedCredentials, LearningAccountStatus.SignedOut -> "未登录"
 }
 
 @Composable
@@ -275,58 +292,6 @@ private fun LoginFormCard(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             enabled = !busy,
         ) { Text(presentation.submitLabel) }
-    }
-}
-
-@Composable
-private fun CredentialSettingsCard(
-    state: LearningAccountState,
-    presentation: LearningAccountPresentation,
-    actions: LearningAccountScreenActions,
-    compact: Boolean,
-    onConfirm: (forget: Boolean) -> Unit,
-) {
-    var manage by remember(compact) { mutableStateOf(false) }
-    Glass {
-        if (compact) {
-            TextButton(onClick = { manage = !manage }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (manage) "收起账号设置" else "管理已保存的账号")
-            }
-            if (!manage) return@Glass
-        }
-        ToggleRow(
-            title = "记住密码",
-            detail = if (state.credentials.saved) "密码已在本机加密保存" else presentation.rememberDetail,
-            checked = state.rememberChecked,
-            enabled = presentation.rememberSwitchEnabled,
-            role = Role.Switch,
-            onCheckedChange = actions.setRemember,
-        )
-        ToggleRow(
-            title = "自动续登",
-            detail = if (state.credentials.autoRenew) "登录过期后自动续登，验证需手动完成" else presentation.autoRenewDetail,
-            checked = state.credentials.autoRenew,
-            enabled = presentation.autoRenewSwitchEnabled,
-            role = Role.Switch,
-            onCheckedChange = actions.setAutoRenew,
-        )
-        if (!compact && (presentation.canForgetPassword || presentation.canClearCredentials)) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(.08f))
-            TextButton(onClick = { manage = !manage }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (manage) "收起密码管理" else "管理本机密码")
-            }
-        }
-        if (manage && presentation.canForgetPassword) {
-            OutlinedButton(onClick = { onConfirm(true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("忘记已保存密码")
-            }
-        }
-        if (manage && presentation.canClearCredentials) {
-            TextButton(onClick = { onConfirm(false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Text("清除本机凭据")
-            }
-        }
     }
 }
 

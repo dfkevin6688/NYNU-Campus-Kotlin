@@ -1,7 +1,7 @@
 """Initialize or upgrade the local SQLite database before starting the service."""
 from campus_service import SCHEMA, database, schedule_media_cleanup
 
-VERSION = 3
+VERSION = 5
 
 REVISION_SCHEMA = """
 CREATE TABLE catalog_state(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
@@ -76,6 +76,9 @@ def migrate():
             ("devices", "client_package", "TEXT NOT NULL DEFAULT ''"),
             ("devices", "client_channel", "TEXT NOT NULL DEFAULT ''"),
             ("suggestions", "image", "TEXT NOT NULL DEFAULT ''"),
+            ("activity", "client", "TEXT NOT NULL DEFAULT ''"),
+            ("feedback", "name", "TEXT NOT NULL DEFAULT ''"),
+            ("rules", "name", "TEXT NOT NULL DEFAULT ''"),
         ):
             if column not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")

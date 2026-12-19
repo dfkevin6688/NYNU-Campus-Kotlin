@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import cn.nynu.campusdemo.feature.learning.LearningAccountBody
 import kotlin.math.roundToInt
 
 internal data class ProfileInfo(
@@ -50,7 +53,7 @@ internal enum class ProfileAction { Account, Sync, Edit, Exit }
 
 private enum class ProfilePanel(val title: String) {
     Logs("同步记录"), Services("其他服务账号"), Theme("外观主题"),
-    Font("字体大小"), Startup("启动页面"), Widgets("桌面小组件"),
+    Font("字体大小"), Startup("启动页面"), Widgets("桌面小组件"), RandomScene("随机首页背景图"),
     Learning("学习通设置"), Data("数据与同步"), About("关于南师一览")
 }
 
@@ -68,6 +71,7 @@ private const val letters = "M2 19L8 5L14 19M4 15H12M16 11Q22 8 22 13V19M22 14Q1
 private const val feedback = "M5 4H19Q21 4 21 6V15Q21 17 19 17H11L5 21V17Q3 17 3 15V6Q3 4 5 4ZM8 9H16M8 13H13"
 private const val information = "M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12M12 8V8.2M12 12V16"
 private const val turn = "M4 10A8 8 0 0 1 18 6L21 9M21 4V9H16M20 14A8 8 0 0 1 6 18L3 15M3 20V15H8"
+private const val pictureMark = "M4 5H20Q22 5 22 7V17Q22 19 20 19H4Q2 19 2 17V7Q2 5 4 5ZM2 16L8 10L12 14L15 11L22 17M7 9H7.1"
 
 internal fun maskedProfileId(owner: String): String {
     val id = owner.trim()
@@ -83,12 +87,19 @@ internal fun ProfilePage(
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.services() }
+    val homePrefs = remember(context) { HomePreferences(context.applicationContext) }
+    val randomScene by homePrefs.randomEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val scope = rememberCoroutineScope()
     val appearance = serviceValue("appearance").takeIf { it in displayModes } ?: displayModes.first()
     val launchName = serviceValue("launch")
     val launch = Destination.entries.firstOrNull { it.name == launchName } ?: Destination.Home
     val font = campusFontPercent()
     val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     var panel by remember(info.owner) { mutableStateOf<ProfilePanel?>(null) }
+    var accountSheet by remember(info.owner) { mutableStateOf(false) }
+    var otherAccount by remember(info.owner) { mutableStateOf<OtherServiceAccount?>(null) }
+    val accountHost = (context as? CampusActivity)?.learningAccount
+    val updater = CampusActivity.lastAppUpdate
     val color = MaterialTheme.colorScheme
     val tasksEnabled = !info.busy && !info.opening
     fun route(module: String, command: String = "") {
@@ -100,7 +111,14 @@ internal fun ProfilePage(
         panel = null
     }
     val account = { act(ProfileAction.Account) }
-    val learningAccount = { route("tasks", LEARNING_ACCOUNT_DESTINATION) }
+    // 其他条目都是底部菜单；学习通账号也改为底部菜单（独立窗口仅作无法创建宿主时的兜底）。
+    val learningAccount = {
+        panel = null
+        if (accountHost != null) {
+            accountSheet = true
+            accountHost.open()
+        } else route("tasks", LEARNING_ACCOUNT_DESTINATION)
+    }
     // First-frame split: LakeIdentity is the above-the-fold shell; mount the settings groups on
     // the next frame so entering 我的 does not compose and measure all visible groups at once.
     val groupsReady = rememberFirstFramePassed()
@@ -133,6 +151,10 @@ internal fun ProfilePage(
                         OptionRow(Glyph.edit, copper, "首页自定义") { act(ProfileAction.Edit) }
                         Rule()
                     }
+                    OptionRow(pictureMark, copper, "随机首页背景图", if (randomScene) "已开启" else "已关闭") {
+                        panel = ProfilePanel.RandomScene
+                    }
+                    Rule()
                     OptionRow(paletteMark, violet, "外观主题", appearance) { panel = ProfilePanel.Theme }
                     Rule()
                     OptionRow(letters, lakeBlue, "字体大小", "$font%") { panel = ProfilePanel.Font }
@@ -149,6 +171,21 @@ internal fun ProfilePage(
                     OptionRow(turn, teal, "数据与同步") { panel = ProfilePanel.Data }
                     Rule()
                     OptionRow(feedback, copper, "意见反馈") { route("feedback") }
+                    Rule()
+                    val updateValue = when {
+                        updater == null -> "暂不可用"
+                        updater.busy -> "检查中…"
+                        updater.available -> "发现 ${updater.targetVersion}"
+                        updater.message.isNotBlank() -> updater.message
+                        else -> "点击检查最新版本"
+                    }
+                    OptionRow(Glyph.arrow, lakeBlue, "检查更新", updateValue, wideValue = true,
+                        enabled = updater != null && !updater.busy) { updater?.check() }
+                    if (updater?.available == true) {
+                        Rule()
+                        OptionRow(Glyph.bolt, teal, "下载并安装", updater.targetVersion,
+                            enabled = !updater.busy) { updater.install() }
+                    }
                     Rule()
                     OptionRow(information, lakeBlue, "关于南师一览", version) { panel = ProfilePanel.About }
                 }
@@ -172,6 +209,9 @@ internal fun ProfilePage(
                 ProfilePanel.Startup -> Destination.entries.forEach { dest ->
                     OptionRow(dest.path, lakeBlue, dest.title, checked = dest == launch) { choose("launch", dest.name) }
                 }
+                ProfilePanel.RandomScene -> RandomSceneChoices(randomScene) { enabled ->
+                    scope.launch { runCatching { homePrefs.setRandomScene(enabled) } }
+                }
                 ProfilePanel.Widgets -> {
                     for ((kind, title) in listOf("today" to "今日课表", "week" to "本周课表")) {
                         OptionRow(Glyph.grid, lakeBlue, title, "添加") {
@@ -186,8 +226,14 @@ internal fun ProfilePage(
                     ServiceSyncRecords()
                 }
                 ProfilePanel.Services -> {
-                    OptionRow(Glyph.washer, teal, "U净洗衣机") { route("ujing") }
-                    OptionRow(Glyph.drop, lakeBlue, "慧生活喝水") { route("water") }
+                    OptionRow(Glyph.washer, teal, "U净洗衣机") {
+                        panel = null
+                        otherAccount = OtherServiceAccount.Ujing
+                    }
+                    OptionRow(Glyph.drop, lakeBlue, "慧生活喝水") {
+                        panel = null
+                        otherAccount = OtherServiceAccount.Water
+                    }
                 }
                 ProfilePanel.Learning -> {
                     OptionRow(Glyph.user, violet, "学习通账号", enabled = tasksEnabled, click = learningAccount)
@@ -196,10 +242,28 @@ internal fun ProfilePage(
                         OptionRow(Glyph.tasks, teal, "全量查找", enabled = tasksEnabled) { route("tasks", "full") }
                     }
                 }
-                ProfilePanel.Data -> ProfileDataChoices { route("tasks", "manage") }
+                ProfilePanel.Data -> ProfileDataChoices()
                 ProfilePanel.About -> ProfileAboutChoices(version)
             }
         }
+    }
+    if (accountSheet && accountHost != null) {
+        // 官方验证/登录页显示时让位给 WebView（覆盖层由宿主隐藏），结束后菜单自动回来展示结果。
+        if (!accountHost.verifying) {
+            ProfileSheet("学习通账号", {
+                if (!accountHost.dismiss()) accountSheet = false
+            }) {
+                LearningAccountBody(accountHost.state, accountHost.progress, accountHost.feedback,
+                    accountHost.actions, Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    checking = accountHost.checking)
+            }
+        }
+        DisposableEffect(accountHost) {
+            onDispose { accountHost.close() }
+        }
+    }
+    otherAccount?.let { current ->
+        OtherServiceAccountSheet(current) { otherAccount = null }
     }
 }
 
@@ -287,7 +351,7 @@ private fun Rule() {
 @Composable
 private fun OptionRow(
     icon: String, tint: Color, name: String, value: String = "", enabled: Boolean = true,
-    checked: Boolean? = null, click: () -> Unit,
+    checked: Boolean? = null, wideValue: Boolean = false, click: () -> Unit,
 ) {
     val color = MaterialTheme.colorScheme
     val accent = if (isSystemInDarkTheme()) lerp(tint, Color.White, .53f) else tint
@@ -301,7 +365,7 @@ private fun OptionRow(
         }
         Spacer(Modifier.width(12.dp))
         Text(name, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 22.sp, color = color.onSurface)
-        if (value.isNotEmpty()) Text(value, Modifier.padding(start = 5.dp).widthIn(max = 100.dp),
+        if (value.isNotEmpty()) Text(value, Modifier.padding(start = 5.dp).widthIn(max = if (wideValue) 190.dp else 100.dp),
             fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.End,
             color = color.onSurface.copy(.72f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.width(7.dp))
@@ -325,8 +389,17 @@ private fun SheetHint(text: String) {
 }
 
 @Composable
-private fun ProfileDataChoices(openLearning: () -> Unit) {
-    val prefs = LocalContext.current.services()
+private fun RandomSceneChoices(enabled: Boolean, toggle: (Boolean) -> Unit) {
+    OptionRow(pictureMark, copper, "每次打开随机换一张首页背景", if (enabled) "开启" else "关闭", checked = enabled) {
+        toggle(!enabled)
+    }
+    SheetHint("开启后每次启动 App 会从 ${Scene.entries.size} 张校园风景里随机选一张（不会与当前背景重复），开启时立即切换一次；关闭后保留当前背景，可在首页自定义里重新选择。")
+}
+
+@Composable
+private fun ProfileDataChoices() {
+    val context = LocalContext.current
+    val prefs = context.services()
     val autoOn = serviceValue("auto", "") != "false"
     val statsOn = serviceValue("stats", "") == "true"
     OptionRow(turn, teal, "学习通自动同步", if (autoOn) "开启" else "关闭", checked = autoOn) {
@@ -338,9 +411,9 @@ private fun ProfileDataChoices(openLearning: () -> Unit) {
             putString("stats", if (statsOn) "false" else "true")
             putString("statsPrompted", "true")
         }
+        if (!statsOn) NativeStats.record(context, "open", "app")
     }
     SheetHint("统计设备标识、应用版本、启动和功能使用次数，以及登录和同步是否成功。不会上传密码或课表内容。")
-    OptionRow(Glyph.user, violet, "学习通登录与会话") { openLearning() }
 }
 
 @Composable
@@ -422,8 +495,12 @@ private fun PreviewHalf(dark: Boolean, modifier: Modifier) {
     }
 }
 
+/** 应用字体缩放默认值：未设置过「字体大小」时按 100% 显示。 */
+private const val defaultFontPercent = 100
+
 @Composable
-internal fun campusFontPercent() = serviceValue("scale", "100").toIntOrNull()?.coerceIn(85, 145) ?: 100
+internal fun campusFontPercent() =
+    serviceValue("scale", defaultFontPercent.toString()).toIntOrNull()?.coerceIn(85, 145) ?: defaultFontPercent
 
 @Composable
 private fun FontChoice(current: Int, save: (Int) -> Unit) {
@@ -450,7 +527,7 @@ private fun FontChoice(current: Int, save: (Int) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("$preview%", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-            TextButton({ preview = 100; save(100) }) { Text("恢复默认") }
+            TextButton({ preview = defaultFontPercent; save(defaultFontPercent) }) { Text("恢复默认") }
         }
     }
 }

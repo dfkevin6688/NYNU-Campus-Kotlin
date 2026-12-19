@@ -362,6 +362,15 @@ internal class LearningAccountMachine(
         return LearningAccountResult.Applied(state)
     }
 
+    /** 宿主确认的提示（如「刷新登录状态」结果）；清除错误，保留会话与凭据事实。进行中拒绝。 */
+    @Synchronized
+    fun showNotice(message: String): LearningAccountResult {
+        val current = state
+        if (current.busy) return reject(current, LearningAccountRejection.Busy, BUSY)
+        state = current.copy(notice = message, error = null)
+        return LearningAccountResult.Applied(state)
+    }
+
     /** 宿主回填 native 缓存/会话事实（如前台同步标记需要重新登录、外部退出清空缓存）；进行中拒绝。 */
     @Synchronized
     fun updateSession(session: LearningSession): LearningAccountResult {

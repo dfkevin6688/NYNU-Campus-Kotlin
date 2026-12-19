@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
@@ -17,23 +18,29 @@ import java.util.UUID
 
 internal data class FeedbackState(val busy: Boolean = false, val sent: Boolean = false, val message: String = "")
 
-internal class FeedbackFlow(private val post: suspend (String, String?, String?, String?) -> Boolean) {
+internal const val MAX_FEEDBACK_IMAGES = 5
+private const val FEEDBACK_IMAGE_PREFIX = "data:image/jpeg;base64,"
+
+internal class FeedbackFlow(private val post: suspend (String, String?, String?, List<String>?) -> Boolean) {
+    private data class Draft(val category: String, val message: String, val images: List<String>)
+
     private val gate = Mutex()
     private val mutable = MutableStateFlow(FeedbackState())
     val state = mutable.asStateFlow()
     private var id = ""
-    private var draft: Triple<String, String, String?>? = null
+    private var draft: Draft? = null
 
-    suspend fun submit(category: String, text: String, image: String? = null) {
+    suspend fun submit(category: String, text: String, images: List<String> = emptyList()) {
         val message = text.trim()
         if (category !in setOf("feature", "improvement", "issue") || message.length !in 1..500) return
-        if (image != null && (!image.startsWith("data:image/jpeg;base64,") || image.length > 700_000)) return
-        perform(Triple(category, message, image))
+        if (images.size > MAX_FEEDBACK_IMAGES) return
+        if (images.any { !it.startsWith(FEEDBACK_IMAGE_PREFIX) || it.length > 700_000 }) return
+        perform(Draft(category, message, images))
     }
 
     suspend fun cancel() = perform(null)
 
-    private suspend fun perform(next: Triple<String, String, String?>?) {
+    private suspend fun perform(next: Draft?) {
         if (!gate.tryLock()) return
         try {
             val cancel = next == null
@@ -43,7 +50,7 @@ internal class FeedbackFlow(private val post: suspend (String, String?, String?,
                 id = UUID.randomUUID().toString()
             }
             mutable.value = FeedbackState(busy = true, sent = cancel)
-            val accepted = try { post(id, next?.first, next?.second, next?.third) }
+            val accepted = try { post(id, next?.category, next?.message, next?.images) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { false }
             if (accepted) draft = null
@@ -78,7 +85,10 @@ internal class FeedbackViewModel(app: Application) : AndroidViewModel(app) {
             val body = JSONObject().put("id", id).put("token", owner)
             if (category != null) {
                 body.put("category", category).put("message", text)
-                if (!image.isNullOrEmpty()) body.put("image", image)
+                val list = image.orEmpty().take(MAX_FEEDBACK_IMAGES)
+                // 单张沿用旧字段 image，兼容尚未升级的服务端；多张（2–5 张）发送 images 数组。
+                if (list.size == 1) body.put("image", list[0])
+                else if (list.size > 1) body.put("images", JSONArray(list))
             }
             val bytes = body.toString().toByteArray()
             @Suppress("DEPRECATION")
@@ -98,41 +108,43 @@ internal class FeedbackViewModel(app: Application) : AndroidViewModel(app) {
     val state = flow.state
     var text by androidx.compose.runtime.mutableStateOf("")
     var category by androidx.compose.runtime.mutableStateOf("improvement")
-    var image by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var images by androidx.compose.runtime.mutableStateOf<List<String>>(emptyList())
     var imageBusy by androidx.compose.runtime.mutableStateOf(false)
     var imageNotice by androidx.compose.runtime.mutableStateOf("")
     private var imageJob: Job? = null
 
     fun attachImage(uri: Uri?) {
         imageJob?.cancel()
-        if (uri == null) { image = null; imageBusy = false; imageNotice = ""; return }
+        if (uri == null) { imageBusy = false; imageNotice = ""; return }
+        if (images.size >= MAX_FEEDBACK_IMAGES) {
+            imageBusy = false
+            imageNotice = "最多添加 $MAX_FEEDBACK_IMAGES 张图片"
+            return
+        }
         imageJob = viewModelScope.launch {
             imageBusy = true
             imageNotice = ""
             val data = readFeedbackUploadImage(getApplication(), uri) { true }
             imageBusy = false
-            if (data == null) {
-                image = null
-                imageNotice = "无法读取图片，请换一张或检查权限"
-            } else {
-                image = data
+            when {
+                data == null -> imageNotice = "无法读取图片，请换一张或检查权限"
+                images.size >= MAX_FEEDBACK_IMAGES -> imageNotice = "最多添加 $MAX_FEEDBACK_IMAGES 张图片"
+                else -> images = images + data
             }
         }
     }
 
-    fun removeImage() {
-        imageJob?.cancel()
-        image = null
-        imageBusy = false
+    fun removeImage(index: Int) {
+        if (index in images.indices) images = images.filterIndexed { i, _ -> i != index }
         imageNotice = ""
     }
 
     fun submit() {
         viewModelScope.launch {
-            flow.submit(category, text, image)
+            flow.submit(category, text, images)
             if (state.value.sent) {
                 text = ""
-                image = null
+                images = emptyList()
                 imageNotice = ""
             }
         }

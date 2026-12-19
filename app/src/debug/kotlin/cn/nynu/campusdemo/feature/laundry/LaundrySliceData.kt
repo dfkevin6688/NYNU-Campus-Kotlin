@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo.feature.laundry
 
 import cn.nynu.campusdemo.LaundryAvailabilityView
+import cn.nynu.campusdemo.LaundryWasherSnapshot
 import cn.nynu.campusdemo.campusZone
 import cn.nynu.campusdemo.laundryAvailabilityView
 import cn.nynu.campusdemo.laundryModels
@@ -374,6 +375,12 @@ internal fun laundryStoreFavoriteStatus(data: JSONObject): String {
  * 提示到原页面查看（扫码/设备详情属第二片）。
  */
 internal fun laundryWasherFavoriteStatus(data: JSONObject): String {
+    // Reference washerStatus payload: {deviceId, hasOrder, createOrderEnabled, reason} — the
+    // legacy favorites path falls back to this when the room summary is unavailable (1614).
+    if (data.has("deviceId") && data.has("createOrderEnabled") && !data.has("devices")) {
+        return LaundryWasherSnapshot.from(data, data.optBoolean("hasOrder"))?.optString("status")
+            ?: "状态待确认"
+    }
     val models = laundryDeviceModels(data) ?: return "请在原页面查看设备状态"
     if (models.isEmpty()) return "请在原页面查看设备状态"
     return aggregateStatus(models) ?: "状态待确认"

@@ -68,11 +68,11 @@ half4 main(float2 pixel) {
     float3 sky = mix(float3(0.85, 0.94, 1.0), float3(0.076, 0.16, 0.25), night);
     float3 ink = mix(float3(0.22, 0.51, 0.77), float3(0.03, 0.08, 0.16), night);
     float3 light = mix(float3(1.0), float3(0.60, 0.82, 1.0), night);
-    float3 base = mix(src, sky, 0.26 + 0.085 * night);
+    float3 base = mix(src, sky, 0.16 + 0.075 * night);
     float2 lamp = normalize(float2(-0.56 + selection.z * 0.32, -0.83));
     float shine = glint(n, lamp);
     float falloff = exp(-abs(d - 4.1) * 0.39);
-    base = mix(base, ink, 0.20 * falloff + 0.04 * max(y, 0.0));
+    base = mix(base, ink, 0.16 * falloff + 0.03 * max(y, 0.0));
     base = mix(base, light, (0.055 + 0.21 * edgeRoll) * shine * (1.0 - 0.48 * night));
     base = mix(base, light, (1.0 - smoothstep(0.7, 1.55, d)) * (0.32 + 0.62 * shine));
     base += float3(0.05,0.08,0.10) * pow(max(0.0, -y), 4.0) * (1.0 - 0.64 * night);
@@ -82,11 +82,11 @@ half4 main(float2 pixel) {
     float2 q = local / max(bounds, float2(0.001));
     float focus = exp(-1.35 * dot(q - float2(0.18, 0.35), q - float2(0.18, 0.35)));
     float3 blue = mix(float3(0.38,0.72,1.0), float3(0.17,0.50,0.84), night);
-    float3 chip = mix(base, blue, 0.23 + focus * 0.33 + motion * 0.12);
+    float3 chip = mix(base, blue, 0.17 + focus * 0.28 + motion * 0.10);
     chip = mix(chip, light, (0.08 + 0.43 * max(-q.y, 0.0)) * (1.0 - 0.62 * night));
     float sweep = exp(-2.6 * pow(abs(q.y + 0.6 + q.x * 0.34), 2.0) - 0.85 * q.x * q.x);
     chip = mix(chip, light, sweep * (0.27 + motion * 0.33) * (1.0 - 0.55 * night));
-    float shadow = (1.0 - inside) * exp(-abs(inset) * 0.42) * (0.19 + 0.12 * bn.y);
+    float shadow = (1.0 - inside) * exp(-abs(inset) * 0.42) * (0.15 + 0.10 * bn.y);
     base = mix(base, ink, shadow);
     base = mix(base, chip, inside);
     float rim = glint(bn, lamp);

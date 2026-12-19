@@ -10,7 +10,6 @@ object HomeworkRequestOptions {
     data class Parsed(
         val catalog: Boolean,
         val full: Boolean,
-        val inbox: Set<String>?,
         val selected: Set<String>?,
         val scope: ScopeSeed?,
     )
@@ -19,24 +18,15 @@ object HomeworkRequestOptions {
     fun parse(raw: String?, normalize: UnaryOperator<String>): Parsed {
         var catalog = false
         var full = false
-        var inbox: Set<String>? = null
         var selected: Set<String>? = null
 
         // Old callers could see the earlier flags/sets even if a later part was malformed.
-        fun state(scope: ScopeSeed? = null) = Parsed(catalog, full, inbox, selected, scope)
+        fun state(scope: ScopeSeed? = null) = Parsed(catalog, full, selected, scope)
         if (raw == null || raw.length > 48_000) return state()
         return try {
             val input = JSONObject(raw)
             catalog = input.optBoolean("catalog")
             full = input.optBoolean("full")
-            input.optJSONArray("inboxCourses")?.let { hints ->
-                val set = HashSet<String>()
-                inbox = set
-                for (index in 0 until minOf(hints.length(), 20)) {
-                    val name = hints.optString(index)
-                    if (name.isNotEmpty() && name.length <= 170) set.add(normalize.apply(name))
-                }
-            }
             val choices = input.optJSONArray("selected")
             if (choices != null && choices.length() <= 512) {
                 val set = HashSet<String>()

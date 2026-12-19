@@ -15,6 +15,9 @@
 |Kotlin 历史及数据库|同一源码根目录的 data/local/（CampusStore、CampusEncryptedStore、AccountHistory）；保留 Room 版本升级和既有表。|
 |普通资源、官方读页与本地电量备用|app/src/main/assets/（静态数据、官方脚本、当前备用页）、app/src/debug/assets/（备用控制器）。普通 APK 未打包历史脚本。|
 |包变体、设备专项|app/build.gradle（debug、perf 性能验证、developerOnly、nativeProof）、app/src/developerOnly、app/src/nativeProof；R8 规则 `app/proguard-rules.pro`、基线 `app/src/main/baseline-prof.txt`；本机路径在 local.properties，不属于技术文稿，勿搬动。|
+|后端与工具|server/ 是后端唯一维护源；工程总自检仍从根目录 verify.py；零散验证不应加到产品入口。|
+|当前测试与历史对照|tests/*.test.js 为日常 JS 回归，tests/fixtures/ 为有用样本，tests/compat-shell-archive/ 为历史模板和电量对照。Android 单测在 app/src/testDebug，隔离仪表测试在 app/src/androidTest。|
+|规范与接手|根目录 `README.md`、`开发规范.md`、`CHANGELOG.md`；[后端交接](../server/README.md)、[JS 分流及验证](KOTLIN_07_NATIVE_BOUNDARY.md)、[文档索引](README.md)。|
 
 历史结构第一批按职责移动 7 个首页、10 个洗衣、3 个本地存储文件。搬移前后逐文件核对 SHA-256；包名、源文件内容、Gradle 模块和数据库结构均未改变。历史报告中这些文件的旧根目录指编写当时的位置，同名文件可按本表查找。
 
@@ -23,9 +26,11 @@
 
 ## 目录第三批 · 文稿与历史对照
 
+馆藏、空调、课表和小组件的旧壳材料归入 [历史归档](../tests/compat-shell-archive/README.md) 下的四个子目录，9 个文件内容和原字节不变；运行业务、包名和 Gradle 模块不变。以前的目录名只作为旧提交路径，不再作为运行入口；历史记录见 CHANGELOG，现行文档见 [技术文档索引](README.md)。
 
 构建产物、Gradle/IDE 缓存、已知回退包以及本机配置不并入源码，也不做全盘清理。调试包的可取位置是 app/build/outputs/apk/debug/app-debug.apk；设备测试只在独立验证配置下运行。
 
 
 本次仅清理 3 个已核实的临时产物（32,247,774 字节）：app/build/audit-power-proof/ 下两份对签名时拉取的独立测试 APK，以及 server/__pycache__/campus_service.cpython-313.pyc。后者可能随自检重新生成。未删除普通 Debug APK、B37 对比用回退包、草稿、工具、配置、缓存目录或旧 Kotlin 用户数据。
 
+验收：移动前后 9 个文件 SHA-256 一致；9 项定向、117 项 JS 和 1431 项 JVM 全过，verify.py 与普通 Debug/测试 APK 编译通过，47 个相对文档链接有效。普通 APK SHA-256 与整理前一致，仍是 24 个 JS（16 个官方文件原字节、8 个本地）；无历史测试归档入包。未安装、发布或访问生产。

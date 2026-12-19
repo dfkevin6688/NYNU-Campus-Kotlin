@@ -4,7 +4,7 @@
     <shortcut
         android:shortcutId="water"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher_install"
+        android:icon="@drawable/ic_shortcut_water"
         android:shortcutShortLabel="@string/shortcut_water"
         android:shortcutLongLabel="@string/shortcut_water">
         <intent
@@ -18,7 +18,7 @@
     <shortcut
         android:shortcutId="library"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher_install"
+        android:icon="@drawable/ic_shortcut_library"
         android:shortcutShortLabel="@string/shortcut_library"
         android:shortcutLongLabel="@string/shortcut_library">
         <intent
@@ -32,7 +32,7 @@
     <shortcut
         android:shortcutId="ac"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher_install"
+        android:icon="@drawable/ic_shortcut_ac"
         android:shortcutShortLabel="@string/shortcut_ac"
         android:shortcutLongLabel="@string/shortcut_ac">
         <intent

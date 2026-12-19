@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.catch
@@ -73,8 +74,17 @@ internal object HomeLayout {
         }
         return sizes.map { (w, h) -> HomeItem(tile, w, h) }
     }
-    val defaults = listOf(Tile.Agenda, Tile.Power, Tile.Laundry, Tile.Water, Tile.Grades, Tile.Cats, Tile.More)
-        .map { choices(it).first() }
+    // 新安装默认布局（4 行）：今日安排 4x1；左上 宿舍电量 2x2，右上 咪咪/图书馆 1x1；
+    // 右下 今日接水 2x2，左下 洗衣机/成绩 1x1。
+    val defaults = listOf(
+        HomeItem(Tile.Agenda, 4, 1),
+        HomeItem(Tile.Power, 2, 2),
+        HomeItem(Tile.Cats, 1, 1),
+        HomeItem(Tile.Library, 1, 1),
+        HomeItem(Tile.Water, 2, 2),
+        HomeItem(Tile.Laundry, 1, 1),
+        HomeItem(Tile.Grades, 1, 1),
+    )
 
     fun swap(items: List<HomeItem>, from: Int, to: Int): List<HomeItem> {
         if (from !in items.indices || to !in items.indices || from == to) return items
@@ -117,11 +127,18 @@ internal object HomeLayout {
 
     fun rows(items: List<HomeItem>): List<List<HomeItem>> =
         items.zip(slots(items)).groupBy({ it.second.row }, { it.first }).values.toList()
+
+    /** 随机首页背景：从全部校园风景里挑一张，且不与当前背景重复。 */
+    fun randomScene(previous: Scene, random: kotlin.random.Random = kotlin.random.Random.Default): Scene {
+        val pool = Scene.entries.filter { it != previous }
+        return if (pool.isEmpty()) previous else pool.random(random)
+    }
 }
 
 internal class HomePreferences(private val context: Context) {
     private val sceneKey = stringPreferencesKey("home_scene")
     private val layoutKey = stringPreferencesKey("home_layout")
+    private val randomKey = booleanPreferencesKey("home_random_scene")
 
     private fun decode(pref: Preferences): Desktop =
         Desktop(Scene.restore(pref[sceneKey]), HomeLayout.decode(pref[layoutKey]))
@@ -129,9 +146,20 @@ internal class HomePreferences(private val context: Context) {
     val desktop = context.campusPrefs.data.map(::decode)
         .catch { if (it is IOException) emit(Desktop()) else throw it }
 
+    /** 是否开启「每次打开随机首页背景」。 */
+    val randomEnabled = context.campusPrefs.data.map { it[randomKey] ?: false }
+        .catch { if (it is IOException) emit(false) else throw it }
+
     /** Startup read of the same DataStore that already supplies [ScheduleStore.isWeekly]. */
     suspend fun load(): Desktop = try {
-        decode(context.campusPrefs.data.first())
+        val pref = context.campusPrefs.data.first()
+        val saved = decode(pref)
+        if (pref[randomKey] == true) {
+            // 每次启动 App 换一张新的随机校园风景，并写回当前背景，首页/编辑器/关闭后保持一致。
+            val next = saved.copy(scene = HomeLayout.randomScene(saved.scene))
+            runCatching { context.campusPrefs.edit { it[sceneKey] = next.scene.name } }
+            next
+        } else saved
     } catch (e: IOException) {
         Desktop()
     }
@@ -140,6 +168,14 @@ internal class HomePreferences(private val context: Context) {
         context.campusPrefs.edit {
             it[sceneKey] = value.scene.name
             it[layoutKey] = HomeLayout.encode(value.items)
+        }
+    }
+
+    /** 开启时立即换一张随机背景；关闭后保留当前这张，可在首页自定义里重新选择。 */
+    suspend fun setRandomScene(enabled: Boolean) {
+        context.campusPrefs.edit { pref ->
+            pref[randomKey] = enabled
+            if (enabled) pref[sceneKey] = HomeLayout.randomScene(Scene.restore(pref[sceneKey])).name
         }
     }
 }

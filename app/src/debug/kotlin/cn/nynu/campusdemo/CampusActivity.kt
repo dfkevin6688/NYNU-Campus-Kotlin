@@ -18,6 +18,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 open class CampusActivity : ComponentActivity() {
+    companion object {
+        /** 个人页等 Compose 层从这里取更新宿主，避免依赖 LocalContext 的具体包装类型。 */
+        internal var lastAppUpdate by mutableStateOf<AppUpdateHost?>(null)
+    }
+
     private val vm: CampusViewModel by viewModels()
     private lateinit var gateway: SchoolGateway
     private lateinit var root: FrameLayout
@@ -27,6 +32,12 @@ open class CampusActivity : ComponentActivity() {
     internal fun taskSession(invalidated: () -> Unit) =
         LearningTaskSession(this, root, overlay, invalidated)
     internal lateinit var learning: LearningForeground
+        private set
+    /** 「我的 → 学习通账号」底部菜单的宿主（与独立账号窗口共用状态机，官方验证 WebView 挂在本 Activity 根布局）。 */
+    internal lateinit var learningAccount: CampusLearningAccount
+        private set
+    /** 「我的 → 关于」的更新检查入口，复用校园服务传输与系统安装器。 */
+    internal lateinit var appUpdate: AppUpdateHost
         private set
 
     private class ShortcutTap(val shortcut: CampusShortcut)
@@ -113,6 +124,9 @@ open class CampusActivity : ComponentActivity() {
             }
         }
         root.addView(overlay)
+        learningAccount = CampusLearningAccount(this, root, overlay)
+        appUpdate = AppUpdateHost(this)
+        lastAppUpdate = appUpdate
     }
 
     override fun onTrimMemory(level: Int) {
@@ -123,6 +137,9 @@ open class CampusActivity : ComponentActivity() {
     override fun onDestroy() {
         splashGate?.cancel()
         splashGate = null
+        if (::learningAccount.isInitialized) runCatching { learningAccount.close() }
+        if (::appUpdate.isInitialized) runCatching { appUpdate.close() }
+        lastAppUpdate = null
         if (::gateway.isInitialized) {
             gateway.close()
             vm.interrupted()

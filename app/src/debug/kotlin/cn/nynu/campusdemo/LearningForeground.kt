@@ -32,16 +32,6 @@ private class OfficialLearningReader(
 ) : LearningReader {
     private val vault = LearningVault(activity.applicationContext)
     private val links = NativeLearningLinks.handle(activity.applicationContext, scope)
-    override suspend fun inbox(known: Set<String>): JSONObject? {
-        val reader = LearningInbox(activity, root)
-        return try {
-            suspendCancellableCoroutine { next ->
-                reader.read({ result ->
-                    if (next.isActive) next.resume(runCatching { JSONObject(result) }.getOrNull())
-                }, known)
-            }
-        } finally { reader.close() }
-    }
 
     override suspend fun assignments(scope: String): JSONObject? {
         var reader: AccountSync? = null

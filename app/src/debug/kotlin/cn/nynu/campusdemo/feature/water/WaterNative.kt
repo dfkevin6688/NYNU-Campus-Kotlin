@@ -63,6 +63,8 @@ internal const val WATER_START_HINT = "请在饮水机上按「启动」，接�
 internal data class WaterNativeState(
     val stage: WaterStage = WaterStage.CHECKING,
     val busy: Boolean = false,
+    /** busy 来自进入页面/回到前台时的后台静默刷新：不显示加载动画，也不禁用界面操作。 */
+    val silent: Boolean = false,
     val message: String = "",
     val error: String = "",
     val phone: String = "",
@@ -96,7 +98,10 @@ internal data class WaterNativeState(
     val pointsDayLocked: Boolean = false,
     val pointsDeadline: Long = 0L,
     val billDetail: WaterBillDetail? = null,
-)
+) {
+    /** 界面可见的忙碌状态：静默刷新不算。 */
+    val working: Boolean get() = busy && !silent
+}
 
 /**
  * Native 慧生活798 (喝水) page state machine — the Kotlin replacement for `water.js`.
@@ -154,9 +159,10 @@ internal class WaterNativeController(
         onState(state)
     }
 
-    @Synchronized private fun busy(): Boolean = state.busy
+    /** 是否被用户可见的请求占用；静默刷新期间仍允许用户操作（任务在单线程队列中顺序执行）。 */
+    @Synchronized private fun busy(): Boolean = state.busy && !state.silent
 
-    private fun fail(message: String) = update { it.copy(busy = false, error = message, message = "") }
+    private fun fail(message: String) = update { it.copy(busy = false, silent = false, error = message, message = "") }
 
     fun close() {
         polling.stop()
@@ -178,13 +184,13 @@ internal class WaterNativeController(
     }
 
     private fun resolveSession() {
-        update { it.copy(stage = WaterStage.CHECKING, busy = true) }
+        update { it.copy(stage = WaterStage.CHECKING, busy = true, silent = true) }
         submit {
             if (token().isEmpty()) {
-                update { it.copy(stage = WaterStage.LOGIN, busy = false, phone = readPhone()) }
+                update { it.copy(stage = WaterStage.LOGIN, busy = false, silent = false, phone = readPhone()) }
                 refreshCaptchaInternal()
             } else {
-                update { it.copy(stage = WaterStage.READY, busy = true, favorites = loadFavorites()) }
+                update { it.copy(stage = WaterStage.READY, busy = true, silent = true, favorites = loadFavorites()) }
                 refreshHomeInternal()
             }
         }
@@ -204,7 +210,7 @@ internal class WaterNativeController(
         if (code.isEmpty()) { fail("请输入图形验证码"); return }
         if (busy()) return
         val seed = currentSeed
-        update { it.copy(busy = true, message = "正在发送…", error = "") }
+        update { it.copy(busy = true, silent = false, message = "正在发送…", error = "") }
         submit {
             val reply = callFlow.handle("sendCode", JSONObject().put("phone", target).put("captcha", code).put("seed", seed))
             if (reply.issue.isNotEmpty()) {
@@ -229,7 +235,7 @@ internal class WaterNativeController(
         if (target != state.sentPhone || target.isEmpty()) { fail("请先为当前手机号发送短信验证码"); return }
         if (!code.matches(Regex("\\d{6}"))) { fail("请输入 6 位短信验证码"); return }
         if (busy()) return
-        update { it.copy(busy = true, message = "正在登录…", error = "") }
+        update { it.copy(busy = true, silent = false, message = "正在登录…", error = "") }
         submit {
             val reply = callFlow.handle("login", JSONObject().put("phone", target).put("sms", code))
             if (reply.issue.isNotEmpty()) {
@@ -239,6 +245,7 @@ internal class WaterNativeController(
                 update {
                     it.copy(
                         busy = true,
+                        silent = false,
                         stage = WaterStage.READY,
                         phone = target,
                         sentPhone = "",
@@ -289,7 +296,7 @@ internal class WaterNativeController(
         if (busy() || state.authorized) return
         val did = state.did
         if (!did.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { fail("设备编号无效，请重新扫码"); return }
-        update { it.copy(busy = true, error = "", message = "正在授权这台饮水机…") }
+        update { it.copy(busy = true, silent = false, error = "", message = "正在授权这台饮水机…") }
         submit {
             val token = token()
             if (token.isEmpty()) { fail("请先登录慧生活"); return@submit }
@@ -469,7 +476,7 @@ internal class WaterNativeController(
     /** Bill detail from the existing `/bill/view-full` read mapping (`IlifeReadResponses.billDetail`). */
     fun openBill(id: String) {
         if (busy() || id.isEmpty()) return
-        update { it.copy(busy = true, error = "") }
+        update { it.copy(busy = true, silent = false, error = "") }
         submit {
             val token = token()
             if (token.isEmpty()) { fail("请先登录慧生活"); return@submit }
@@ -513,9 +520,16 @@ internal class WaterNativeController(
         update { it.copy(favorites = loadFavorites(), message = "已保存备注") }
     }
 
-    fun refreshHome() {
-        if (busy()) return
-        update { it.copy(busy = true, error = "") }
+    /**
+     * 刷新首页账单/今日消费/积分。silent=true 用于进入页面或回到前台：不显示加载动画；
+     * 手动刷新（silent=false）在静默刷新进行中点击时，转为可见刷新而不重复请求。
+     */
+    fun refreshHome(silent: Boolean = false) {
+        if (state.busy) {
+            if (!silent && state.silent) update { it.copy(silent = false) }
+            return
+        }
+        update { it.copy(busy = true, silent = silent, error = "") }
         submit { refreshHomeInternal() }
     }
 
@@ -614,7 +628,7 @@ internal class WaterNativeController(
         if (did.isEmpty() || busy()) return
         update {
             it.copy(
-                busy = true, error = "", message = "正在读取饮水机信息…",
+                busy = true, silent = false, error = "", message = "正在读取饮水机信息…",
                 did = did, deviceName = "", deviceAddress = "", cash = null, gift = null,
                 favorite = favoriteIds().contains(did), pourEnded = false, online = null, running = null, out = null,
                 authorized = false, measuredMl = null, estimatedLiters = null,
@@ -657,7 +671,7 @@ internal class WaterNativeController(
     private fun refreshHomeInternal() {
         val token = token()
         if (token.isEmpty()) {
-            update { it.copy(busy = false, stage = WaterStage.LOGIN) }
+            update { it.copy(busy = false, silent = false, stage = WaterStage.LOGIN) }
             refreshCaptchaInternal()
             return
         }
@@ -727,7 +741,7 @@ internal class WaterNativeController(
             resetDevice()
             update {
                 it.copy(
-                    busy = false, stage = WaterStage.LOGIN, phone = "", sentPhone = "",
+                    busy = false, silent = false, stage = WaterStage.LOGIN, phone = "", sentPhone = "",
                     bills = emptyList(), billsLoaded = false, todayCents = null, score = null,
                     message = "登录已过期，请重新登录", error = "",
                 )
@@ -738,7 +752,9 @@ internal class WaterNativeController(
         val pointsStatus = runCatching { callFlow.handle("points", JSONObject().put("action", "status")) }.getOrNull()?.data
         update {
             it.copy(
-                busy = false,
+                // 静默刷新结束时不覆盖期间用户新发起的可见请求（其 busy/silent 已被改写）。
+                busy = it.busy && !it.silent,
+                silent = false,
                 todayCents = today.takeIf { spendDate == LocalDate.now(clock.withZone(zone)) },
                 todayDay = spendDate,
                 bills = bills,

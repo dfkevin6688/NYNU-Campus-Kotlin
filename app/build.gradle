@@ -61,8 +61,8 @@ android {
             testInstrumentationRunner 'cn.nynu.campusdemo.DbAuditInstrumentation'
         }
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.1.1'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
@@ -198,6 +198,7 @@ dependencies {
     debugImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
     // U净/慧生活共用：本地图片二维码解码（无 CAMERA 权限；仅 debug 原生线）。
     debugImplementation 'com.google.zxing:core:3.5.3'
+    debugImplementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     testDebugImplementation 'com.google.zxing:core:3.5.3'
     debugImplementation 'com.squareup.okhttp3:okhttp:4.12.0'
     debugImplementation 'androidx.room:room-runtime:2.8.4'
@@ -244,3 +245,10 @@ configurations.matching { it.name == 'kspRelease' }.configureEach {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+// These independent reference implementations are compiled inside the JVM parity tests.
+tasks.withType(Test).configureEach {
+    if (name == "testDebugUnitTest") {
+        inputs.files("src/testDebug/resources/historical-java/UpdateFileProvider.java", "src/testDebug/resources/historical-java/WidgetCourseAliases.java")
+            .withPropertyName("historicalJavaReferences").withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}

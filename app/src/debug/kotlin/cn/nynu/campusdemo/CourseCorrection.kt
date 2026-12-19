@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal fun CourseCorrection(
     term: String,
     code: String,
+    name: String,
     vm: CorrectionViewModel,
     onDismiss: () -> Unit,
 ) {
@@ -51,7 +52,12 @@ internal fun CourseCorrection(
         title = "考核方式有误",
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text("课程代码：$code")
+                if (name.isNotBlank()) {
+                    Text("课程：$name")
+                    Text("课程代码：$code")
+                } else {
+                    Text("课程代码：$code")
+                }
                 Text("学期：$term")
                 Spacer(Modifier.height(8.dp))
                 Text("提交后需审核，审核通过后生效。")
@@ -83,7 +89,7 @@ internal fun CourseCorrection(
             TextButton(
                 enabled = method != null && !state.busy,
                 onClick = {
-                    method?.let { vm.submit(term, code, it) }
+                    method?.let { vm.submit(term, code, it, name) }
                 },
             ) {
                 Text(

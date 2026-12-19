@@ -35,6 +35,9 @@ internal class PowerNativeFlow(
     private val ledgerDispatch: PowerLedgerDispatch = PowerLedgerDispatch { work, done -> done(work()) },
     private val clock: () -> Long = System::currentTimeMillis,
     private val publish: (PowerNativeState) -> Unit = {},
+    /** Persistent timestamp of the last automatic entry refresh; null keeps legacy/test behaviour. */
+    private val entryRefreshLast: (() -> Long)? = null,
+    private val entryRefreshMark: ((Long) -> Unit)? = null,
 ) {
     @Volatile
     var state: PowerNativeState = PowerNativeState()
@@ -101,7 +104,15 @@ internal class PowerNativeFlow(
             }
             return PowerActionResult.OK
         }
-        return checkAuthorizationLocked(entryRefresh)
+        return checkAuthorizationLocked(entryRefresh && entryRefreshDue())
+    }
+
+    /** Auto entry refresh is due only when the cached reading and the last auto attempt are both
+     *  older than 30 minutes (a failed attempt also suppresses retries for the next 30 minutes). */
+    private fun entryRefreshDue(): Boolean {
+        val last = entryRefreshLast ?: return true
+        val latest = maxOf(last(), state.ledger?.last?.at ?: 0L)
+        return latest <= 0L || clock() - latest >= 30 * 60 * 1000L
     }
 
     /** 重新向官方确认授权（登录失败后重试、从官方登录页返回）。进行中/选择器打开时拒绝。 */
@@ -155,6 +166,7 @@ internal class PowerNativeFlow(
         val operation = Pending.Refresh(ticket, binding, entryRefresh)
         pending = operation
         update(current.copy(readingBusy = true, issue = null))
+        if (entryRefresh) entryRefreshMark?.invoke(clock())
         val started = attempt { gateway.read(ticket, request) { reply -> onReply(ticket, reply) } }
         if (!started && pending === operation) {
             pending = null

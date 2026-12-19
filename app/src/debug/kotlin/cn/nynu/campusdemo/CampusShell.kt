@@ -68,6 +68,22 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
         if (signedIn && !wasSignedIn && context.services().getString("statsPrompted", null) == null) askStats = true
         wasSignedIn = signedIn
     }
+    // Native telemetry: the legacy services.js uploader is not loaded by native pages.
+    LaunchedEffect(state.login) {
+        if (state.login == LoginState.SignedIn && context.services().getString("stats", null) == "true")
+            NativeStats.record(context, "open", "app")
+    }
+    LaunchedEffect(state.login, target) {
+        if (state.login == LoginState.SignedIn && context.services().getString("stats", null) == "true") {
+            when (target) {
+                Destination.Home -> NativeStats.record(context, "module", "home")
+                Destination.Schedule -> NativeStats.record(context, "module", "grid")
+                Destination.Tasks -> NativeStats.record(context, "module", "tasks")
+                Destination.Me -> NativeStats.record(context, "module", "profile")
+                else -> Unit
+            }
+        }
+    }
     // Minute ticker only wakes while the shell is actually resumed; stopped (background) shells stay idle.
     val now = rememberResumedNow(alignToMinute = true)
     val color = MaterialTheme.colorScheme
@@ -171,6 +187,7 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
         confirmButton = {
             TextButton({
                 context.services().edit().putString("stats", "true").putString("statsPrompted", "true").apply()
+                NativeStats.record(context, "open", "app")
                 askStats = false
             }) { Text("同意并开启") }
         },

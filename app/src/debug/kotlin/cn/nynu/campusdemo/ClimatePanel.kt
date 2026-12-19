@@ -118,14 +118,15 @@ internal fun ClimatePanel(state: Climate, message: String, edit: ((Climate) -> C
     val dark = colors.surface.luminance() < .45f
     var choice by rememberSaveable { mutableStateOf<ClimateChoice?>(null) }
 
+    // 一屏占满、不可上下滑动：各区块按权重填满剩余高度，不再使用整页 scroll。
     Column(
-        Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.widthIn(max = 580.dp).fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ClimateHero(state, message, dark, edit)
+        ClimateHero(state, message, dark, edit, Modifier.weight(1.65f))
 
-        ClimateControlCard("运行模式") {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
+        ClimateControlCard("运行模式", Modifier.weight(.72f)) {
+            Row(Modifier.fillMaxWidth().weight(1f).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 choices.forEach { (mode, icon) ->
                     val selected = mode == state.mode
@@ -145,15 +146,15 @@ internal fun ClimatePanel(state: Climate, message: String, edit: ((Climate) -> C
         val labels = listOf(fans.labelOf(state.fan), displayOpts.labelOf(state.displayTemp),
             swingVOpts.labelOf(state.swingV), swingHOpts.labelOf(state.swingH))
         ClimateChoice.entries.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().weight(.52f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { entry ->
                     ClimateSetting(entry, labels[entry.ordinal], Modifier.weight(1f).fillMaxHeight()) { choice = entry }
                 }
             }
         }
 
-        ClimateControlCard("更多功能") {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        ClimateControlCard("更多功能", Modifier.weight(.72f)) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 switches.forEach { (bit, label, icon) ->
                     val on = state.options and bit != 0
                     ClimateTile(
@@ -186,14 +187,15 @@ internal fun ClimatePanel(state: Climate, message: String, edit: ((Climate) -> C
 }
 
 @Composable
-private fun ClimateHero(state: Climate, message: String, dark: Boolean, edit: ((Climate) -> Climate) -> Unit) {
+private fun ClimateHero(state: Climate, message: String, dark: Boolean, edit: ((Climate) -> Climate) -> Unit,
+                        modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val look = climateLook(state.mode, state.power, dark)
     val buttonColors = IconButtonDefaults.filledIconButtonColors(containerColor = look.button, contentColor = look.ink)
     val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Brush.verticalGradient(listOf(look.start, look.end)))
-            .border(1.dp, look.ink.copy(alpha = .1f), shape).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier.fillMaxWidth().clip(shape).background(Brush.verticalGradient(listOf(look.start, look.end)))
+            .border(1.dp, look.ink.copy(alpha = .1f), shape).padding(horizontal = 18.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -215,9 +217,9 @@ private fun ClimateHero(state: Climate, message: String, dark: Boolean, edit: ((
         }
 
         WallClimateIllustration(state.mode, state.power, dark, look.ink,
-            Modifier.fillMaxWidth().height(96.dp))
+            Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp))
         Row(
-            Modifier.fillMaxWidth().padding(top = 3.dp),
+            Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -243,7 +245,7 @@ private fun ClimateHero(state: Climate, message: String, dark: Boolean, edit: ((
                 modifier = Modifier.size(56.dp).semantics { contentDescription = "升高设定温度" },
             ) { Mark("M5 12H19M12 5V19", 24.dp) }
         }
-        Text("单向红外 · 仅显示遥控器设定", Modifier.padding(top = 12.dp),
+        Text("单向红外 · 仅显示遥控器设定", Modifier.padding(top = 8.dp),
             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         if (message.isNotBlank()) {
             Text(message, Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -254,13 +256,13 @@ private fun ClimateHero(state: Climate, message: String, dark: Boolean, edit: ((
 }
 
 @Composable
-private fun ClimateControlCard(label: String, content: @Composable ColumnScope.() -> Unit) {
+private fun ClimateControlCard(label: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.outlineVariant, shape)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.outlineVariant, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(label, Modifier.padding(start = 2.dp).semantics { heading() },
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.onSurface)

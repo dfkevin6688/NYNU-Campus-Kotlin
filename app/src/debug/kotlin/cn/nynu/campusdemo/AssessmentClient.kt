@@ -40,9 +40,9 @@ private fun assessmentRequest(app: Application, term: String, proposal: JSONObje
     } finally { connection.disconnect() }
 }
 
-internal suspend fun postCorrection(app: Application, term: String, code: String, method: String) =
+internal suspend fun postCorrection(app: Application, term: String, code: String, method: String, name: String = "") =
     withContext(Dispatchers.IO) {
-        val proposal = assessmentProposal(term, code, method) ?: return@withContext false
+        val proposal = assessmentProposal(term, code, method, name) ?: return@withContext false
         assessmentRequest(app, term, proposal)?.opt("accepted") == true
     }
 

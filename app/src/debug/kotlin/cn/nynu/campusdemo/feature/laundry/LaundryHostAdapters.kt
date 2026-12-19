@@ -6,6 +6,7 @@ import cn.nynu.campusdemo.HostLaundryReadUi
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -256,8 +257,39 @@ internal class UjingReadGateway(
         read(sink) { token ->
             val args = JSONObject().put("storeId", storeId).put("name", name)
             if (deviceTypeId > 0) args.put("deviceTypeId", deviceTypeId)
-            reader.hostQuery("storeAvailability", args, token)
+            val reply = reader.hostQuery("storeAvailability", args, token)
+            // Some scanned washers are no longer in U净's room index: reserve returns 1614 and
+            // store-info returns 500. Their saved QR still resolves single-machine status.
+            if (reply is LaundryReadReply.Failed && deviceTypeId == 0) {
+                val qr = favoriteWasherQrForStore(storeId)
+                if (qr != null) {
+                    val scan = UjingApi.scan(token, qr)
+                    val payload = scan.optJSONObject("data")?.optJSONObject("result")
+                    if (UjingApi.succeeded(scan) && payload != null) {
+                        val found = payload.optString("orderId")
+                        val hasOrder = found.matches(Regex("[0-9]{1,32}")) && !found.matches(Regex("0+"))
+                        val data = JSONObject().put("deviceId", payload.optString("deviceId"))
+                            .put("hasOrder", hasOrder)
+                            .put("createOrderEnabled", payload.opt("createOrderEnabled"))
+                            .put("reason", payload.optString("reason"))
+                        return@read LaundryReadReply.Ok(data)
+                    }
+                }
+            }
+            reply
         }
+
+    private fun favoriteWasherQrForStore(storeId: String): String? {
+        val raw = try { favorites?.read()?.washers } catch (_: Exception) { null } ?: return null
+        val rows = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        for (i in 0 until minOf(rows.length(), 500)) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optString("storeId") != storeId) continue
+            val qr = row.optString("qrCode")
+            if (qr.isNotBlank() && qr.length <= 2048 && qr.none(Char::isISOControl)) return qr
+        }
+        return null
+    }
 
     private fun read(sink: LaundryReadSink, request: (String) -> LaundryReadReply): Boolean {
         val work = Runnable {

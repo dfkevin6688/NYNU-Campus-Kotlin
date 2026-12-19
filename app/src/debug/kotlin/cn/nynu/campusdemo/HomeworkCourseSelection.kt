@@ -30,23 +30,6 @@ internal object HomeworkCourseSelection {
         }
     }
 
-    @JvmStatic fun selectInboxCourses(
-        candidates: JSONArray, requested: Set<String>, idOf: Function<JSONObject, String>
-    ): JSONArray {
-        val matches = linkedMapOf<String, Pair<String, JSONObject>>()
-        val ambiguous = HashSet<String>()
-        for (i in 0 until candidates.length()) {
-            val item = candidates.getJSONObject(i)
-            val name = normalizeCourseName(item.optString("name"))
-            if (name !in requested) continue
-            val id = idOf.apply(item)
-            if (!LEARNING_ID.matches(id)) continue
-            val prior = matches.putIfAbsent(name, id to item)
-            if (prior != null && prior.first != id) ambiguous.add(name)
-        }
-        return JSONArray(matches.filterKeys { it !in ambiguous }.values.map { it.second })
-    }
-
     internal data class Selection(val courses: JSONArray, val skipped: JSONArray? = null)
 
     @JvmStatic fun selectHomeworkCourses(
