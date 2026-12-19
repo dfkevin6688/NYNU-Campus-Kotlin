@@ -1,6 +1,6 @@
-# Kotlin 0.7 工程入口
+# Kotlin 原生工程入口（原 0.7 内部线）
 
-这是 `main`（**0.1.0 / 1，2026-12-18 定版**）的目录图：纯 Kotlin + Jetpack Compose 原生线，运行时无 `.java` 源码，源码目录统一为 `app/src/<sourceSet>/kotlin` 与 `native-shared/src/main/kotlin`（原 `java` 目录已全部改名）。0.7 不兼容 0.6.x / Legacy 旧版本，旧 Java 正式工程与旧 WebView 页面不在本树。先看 [技术文档索引](README.md)。包名、组件全名与 Android 资源名称不随目录整理而变。
+这是 `main`（当前公开版本 `0.1.1 / 2`；首个公开版本 `0.1.0 / 1`，2026-12-18；`0.7.0 / 57` 仅为未上线内部开发版本）的目录图：纯 Kotlin + Jetpack Compose 原生线，运行时无 `.java` 源码，源码目录统一为 `app/src/<sourceSet>/kotlin` 与 `native-shared/src/main/kotlin`（原 `java` 目录已全部改名）。当前 Kotlin 原生线不兼容 0.6.x / Legacy 旧版本，旧 Java 正式工程与旧 WebView 页面不在本树。先看 [技术文档索引](README.md)。包名、组件全名与 Android 资源名称不随目录整理而变。
 
 |要改什么|从哪里开始|
 |--|--|
