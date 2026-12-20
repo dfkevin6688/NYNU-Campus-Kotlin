@@ -93,6 +93,19 @@ internal class NativeCatNotes(private val read: () -> String?, private val commi
         persist(next)
     }.getOrNull()
 
+    /** With the store gate held: a gallery seen-write may advance the revision, not the desired follow state. */
+    fun toggleDetailFollow(expected: String, id: String, before: Boolean): Pair<JSONObject?, Boolean> {
+        toggleRenderedFollow(expected, id, before)?.let { return it to true }
+        val latest = handle("load", "", "") ?: return null to false
+        val revision = latest.optString("revision")
+        val follows = latest.optJSONArray("follows") ?: return latest to false
+        if (revision == expected || (0 until follows.length()).any { follows.optString(it) == id } != before) {
+            return latest to false
+        }
+        val updated = toggleRenderedFollow(revision, id, before)
+        return if (updated == null) latest to false else updated to true
+    }
+
     private fun nextFollow(live: Snapshot, id: String, followed: Boolean): Snapshot? {
         if (followed && live.follows.size >= MAX_ROWS) return null
         return live.copy(revision = live.revision + 1,

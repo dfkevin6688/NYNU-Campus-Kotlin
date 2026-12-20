@@ -59,6 +59,14 @@ internal class MimiNativeSession(
     private var seed = ""
     private var catalogue: JSONObject? = null
     private var catNotes: JSONObject? = null
+    private val followsInFlight = mutableSetOf<String>()
+    private var followFeedback: Pair<String, String>? = null
+
+    private fun adoptNotes(next: JSONObject) {
+        val revision = next.optString("revision").toLongOrNull() ?: return
+        val current = catNotes?.optString("revision")?.toLongOrNull() ?: -1
+        if (revision >= current) catNotes = next
+    }
     private val directoryMemo = MimiDirectoryMemo()
     private val initialNotes = emptyNotes()
     private var lastPanelCatalogue: JSONObject? = null
@@ -332,7 +340,7 @@ internal class MimiNativeSession(
                 }
                 if (!current()) return@launch
                 galleryBusy = false
-                saved?.second?.let { catNotes = it }
+                saved?.second?.let(::adoptNotes)
                 projectAlbum(accepted.copy(lease = saved?.first), false)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
@@ -389,7 +397,7 @@ internal class MimiNativeSession(
     }
 
     private fun toPanelCat(row: CatSummary): MimiPanelCat = MimiPanelCat(row.id, row.name, row.status,
-        catalogueRow(row.id)?.optString("description").orEmpty(), photoKey = row.photoKey)
+        catalogueRow(row.id)?.optString("description").orEmpty(), photoKey = row.photoKey, aliases = row.aliases)
     private fun toPanelCat(id: String?): MimiPanelCat? = rows.firstOrNull { it.id == id }?.let(::toPanelCat)
 
     private fun project() {
@@ -434,8 +442,26 @@ internal class MimiNativeSession(
             .put("album",row.id).put("visit",selectedVisit).put("key",row.photoKey).put("body",body)
             .put("text","$status · ${frame?.album?.total ?: row.count} 张照片").put("controls",controls)
             .put("follow",detailControl(if (row.followed) "cat-local-follow-native-true" else "cat-local-follow-native-false",
-                if (row.followed) "取消关注" else "关注").put("before",row.followed))
+                if (row.followed) "取消关注" else "关注").put("before",row.followed)
+                .put("busy", row.id in followsInFlight)
+                .put("enabled", actionsReady() && catNotes != null)
+                .put("feedback", followFeedback?.takeIf { it.first == visit }?.second.orEmpty()))
             .put("foot",if (galleryBusy && (galleryLoadingMore || refreshing)) "正在加载照片…" else notice))
+    }
+
+    fun startUpload(id: String) {
+        if (!actionsReady()) return
+        if (!communityUploadAllowed) {
+            notice = "上传照片需先登录校园账号"
+            project()
+            return
+        }
+        val cat = toPanelCat(id)
+        if (cat == null) {
+            notice = "档案已更新，请重新选择猫咪"
+            return
+        }
+        openPanel(MimiNativePanelTarget.Upload(cat))
     }
 
     fun tap(rendered: String) {
@@ -447,19 +473,33 @@ internal class MimiNativeSession(
         } else rendered
         val cat = toPanelCat(selectedCat)
         if (action.startsWith("cat-local-follow-native-") && cat != null) {
+            val visit = selectedVisit ?: return
             val readyNotes = catNotes ?: return
             val before = rows.firstOrNull { it.id == cat.id }?.followed ?: return
-            if (action != "cat-local-follow-native-$before") return
+            if (action != "cat-local-follow-native-$before" || !followsInFlight.add(cat.id)) return
             val revision = readyNotes.optString("revision")
-            scope.launch {
-                val next = withContext(Dispatchers.IO) { storage.follow(cat.id,revision,before) ?: storage.notes() }
-                if (isActive() && next != null) { catNotes = next; project() }
-            }
-            return
-        }
-        if (action == "native-upload" && !communityUploadAllowed) {
-            notice = "上传照片需先登录校园账号"
+            followFeedback = null
             project()
+            scope.launch {
+                try {
+                    val (next, saved) = withContext(Dispatchers.IO) {
+                        if (!isActive() || selectedVisit != visit) return@withContext null to false
+                        storage.toggleFollowWithFreshNotes(cat.id, revision, before)
+                    }
+                    if (!isActive()) return@launch
+                    next?.let(::adoptNotes)
+                    if (selectedVisit == visit) {
+                        followFeedback = visit to when {
+                            !saved -> "没能保存关注，请重试"
+                            before -> "已取消关注"
+                            else -> "已加入我的关注"
+                        }
+                    }
+                } finally {
+                    followsInFlight.remove(cat.id)
+                    if (isActive()) project()
+                }
+            }
             return
         }
         when (action) {
@@ -468,7 +508,7 @@ internal class MimiNativeSession(
             "mine" -> openPanel(MimiNativePanelTarget.Submissions)
             "more" -> openPanel(MimiNativePanelTarget.More)
             "native-vote" -> cat?.let { openPanel(MimiNativePanelTarget.Vote(it)) }
-            "native-upload" -> cat?.let { openPanel(MimiNativePanelTarget.Upload(it)) }
+            "native-upload" -> cat?.let { startUpload(it.id) }
             "native-note" -> cat?.let { openPanel(MimiNativePanelTarget.Note(it)) }
             "native-appeal" -> cat?.let { openPanel(MimiNativePanelTarget.Appeal(it)) }
             "native-admin" -> cat?.let { openPanel(MimiNativePanelTarget.AdminMenu(it)) }
@@ -614,7 +654,7 @@ internal class MimiNativeSession(
     }
 
     fun viewerFeature(selection: PublicAlbumSelection, feature: MimiViewerFeature): Boolean {
-        if (!ownsPhoto(selection)) return false
+        val photo = capture(selection) ?: return false
         val cat = toPanelCat(selection.album) ?: return false
         val target = when (feature) {
             MimiViewerFeature.Tag -> {
@@ -624,7 +664,9 @@ internal class MimiNativeSession(
                 }.toSet())
             }
             MimiViewerFeature.Appeal -> MimiNativePanelTarget.Appeal(cat,selection.photoId)
-            MimiViewerFeature.Admin -> if (isAdmin) MimiNativePanelTarget.AdminPhoto(selection.photoId,selection.album)
+            MimiViewerFeature.Admin -> if (isAdmin) MimiNativePanelTarget.AdminPhoto(
+                selection.photoId, selection.album, photo.thumbnail.substringBefore('|'),
+            )
                 else return false
         }
         openPanel(target)

@@ -6,7 +6,9 @@ internal data class CataloguePage(
     val rows: List<JSONObject>,
     val total: Int,
     val page: Int,
-    val more: Boolean
+    val more: Boolean,
+    // Set only when the holdings endpoint supplies a consistent total throughout this read.
+    val confirmedHoldingsTotal: Int? = null,
 )
 
 internal fun searchPage(reply: JSONObject, page: Int, previous: CataloguePage?) =
@@ -42,5 +44,7 @@ private fun parsePage(reply: JSONObject, page: Int, previous: CataloguePage?, se
         val unknown = reported == 0 || (count == null && prior != null && prior.total <= prior.rows.size)
         batch.size >= 10 && (unknown || rows.size < reported)
     } else rows.size < reported
-    return CataloguePage(rows, maxOf(rows.size, reported), page, hasMore)
+    val shelfTotal = if (search) null else if (prior == null) count
+        else prior.confirmedHoldingsTotal?.takeIf { count == null || count == it }
+    return CataloguePage(rows, maxOf(rows.size, reported), page, hasMore, shelfTotal)
 }

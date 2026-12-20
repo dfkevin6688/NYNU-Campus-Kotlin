@@ -1,6 +1,11 @@
 package cn.nynu.campusdemo
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
@@ -82,9 +87,15 @@ private data class PanelPhotoIdentity(val cats: Set<String>, val unknown: Boolea
 
 @Composable
 internal fun PanelAdminPhoto(target: MimiNativePanelTarget.AdminPhoto, cats: List<MimiPanelCat>, state: PanelWork,
-    request: MimiPanelRequest, open: (MimiNativePanelTarget) -> Unit, changed: (MimiPanelReceipt) -> Unit) {
+    request: MimiPanelRequest, open: (MimiNativePanelTarget) -> Unit, changed: (MimiPanelReceipt) -> Unit,
+    loadPublicPhoto: suspend (String) -> ImageBitmap?,
+) {
     val id = target.photoId
+    val albumCat = cats.firstOrNull { it.id == target.album }
+    val albumLabel = albumCat?.name.orEmpty()
+    var baseline by remember { mutableStateOf<PanelPhotoIdentity?>(null) }
     var snapshot by remember { mutableStateOf<PanelPhotoIdentity?>(null) }
+    var destructiveExpanded by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
     var confirmedDelete by remember { mutableStateOf(false) }
     var deletion by remember { mutableStateOf<Boolean?>(null) } // true means only this album
@@ -94,43 +105,91 @@ internal fun PanelAdminPhoto(target: MimiNativePanelTarget.AdminPhoto, cats: Lis
         val ids = result.mimiStrings("cat_ids")
         val version = result.mimiStr("version")
         check(panelVersion.matches(version) && ids.size in 1..8 && ids.all(panelCatId::matches)) { "照片关联读取不完整。" }
-        snapshot = PanelPhotoIdentity(ids.toSet(), result.optBoolean("unknown_cats"), version)
+        val fresh = PanelPhotoIdentity(ids.toSet(), result.optBoolean("unknown_cats"), version)
+        baseline = fresh
+        snapshot = fresh
         attempted = false
     }
     LaunchedEffect(Unit) { read() }
     PanelForm {
         if (!confirmedDelete) {
-            PanelHeading("编辑猫咪关联")
-            val current = snapshot
-            if (current != null) {
-                val known = remember(cats, current.cats) { (cats + current.cats.filter { id -> cats.none { it.id == id } }
-                    .map { MimiPanelCat(it, it) }).distinctBy { it.id } }
-                PanelCatChoices(known, current.cats, !state.busy && !attempted) { snapshot = current.copy(cats = it) }
-                PanelToggle("还有猫咪待确认", current.unknown, !state.busy && !attempted) { snapshot = current.copy(unknown = it) }
-                PanelButton("保存关联", {
-                    state.run {
-                        attempted = true
-                        val result = request.execute("catManageIdentities", JSONObject().put("photo_id", id)
-                            .put("cat_ids", JSONArray(current.cats.toList())).put("unknown_cats", current.unknown)
-                            .put("version", current.version))
-                        check(!result.optBoolean("conflict") && result.mimiStrings("cat_ids").toSet() == current.cats) {
-                            "关联已变更或未确认。重新读取后再确认修改。"
-                        }
-                        state.message = "照片关联已更新。"
-                        changed(MimiPanelReceipt("", "关联", state.message, catId = target.album.orEmpty(), photoId = id))
+            MimiCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (target.thumbnail.isNotBlank()) {
+                        PanelPhoto(PanelDisplayImage(target.thumbnail, "当前照片"),
+                            Modifier.size(72.dp), loadPublicPhoto, fit = true)
                     }
-                }, !state.busy && !attempted && current.cats.isNotEmpty())
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        PanelHeading("当前照片")
+                        if (albumLabel.isNotBlank()) PanelHint("来自 $albumLabel 的相册")
+                        else PanelHint("查看这张照片的猫咪关联及管理操作")
+                    }
+                }
             }
-            PanelButton("重新读取关联", { read() }, !state.busy, true)
-            val albumCat = cats.firstOrNull { it.id == target.album }
-            if (albumCat != null && panelPhotoId.matches(id)) {
-                PanelButton("设为当前档案封面", {
-                    open(MimiNativePanelTarget.AdminCover(albumCat, source = id))
-                }, !state.busy && !attempted, true)
+
+            val current = snapshot
+            MimiCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) { PanelHeading("猫咪关联") }
+                    TextButton(onClick = { read() }, enabled = !state.busy,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("重新读取") }
+                }
+                if (current == null) {
+                    PanelHint(if (state.busy) "正在读取关联…" else "暂未读取到关联，可重新读取。")
+                } else {
+                    val known = remember(cats, current.cats) {
+                        (cats + current.cats.filter { id -> cats.none { it.id == id } }
+                            .map { MimiPanelCat(it, it) }).distinctBy { it.id }
+                    }
+                    AdminPhotoCatChoices(known, baseline?.cats.orEmpty(), current.cats, !state.busy && !attempted) {
+                        snapshot = current.copy(cats = it)
+                    }
+                    HorizontalDivider()
+                    PanelToggle("还有猫咪待确认", current.unknown, !state.busy && !attempted) {
+                        snapshot = current.copy(unknown = it)
+                    }
+                    PanelButton("保存关联", {
+                        state.run {
+                            attempted = true
+                            val result = request.execute("catManageIdentities", JSONObject().put("photo_id", id)
+                                .put("cat_ids", JSONArray(current.cats.toList())).put("unknown_cats", current.unknown)
+                                .put("version", current.version))
+                            check(!result.optBoolean("conflict") && result.mimiStrings("cat_ids").toSet() == current.cats) {
+                                "关联已变更或未确认。重新读取后再确认修改。"
+                            }
+                            state.message = "照片关联已更新。"
+                            changed(MimiPanelReceipt("", "关联", state.message, catId = target.album.orEmpty(), photoId = id))
+                        }
+                    }, !state.busy && !attempted && current.cats.isNotEmpty() && current != baseline)
+                }
             }
-            if (panelCatId.matches(target.album.orEmpty()))
-                PanelButton("从当前相册移除", { deletion = true }, !state.busy && !attempted, true)
-            PanelButton("删除整张照片", { deletion = false }, !state.busy && !attempted && panelPhotoId.matches(id), true)
+            val usable = !state.busy && !attempted && panelPhotoId.matches(id)
+            if (albumCat != null || panelCatId.matches(target.album.orEmpty())) MimiCard {
+                PanelHeading("当前相册")
+                if (albumCat != null && panelPhotoId.matches(id)) {
+                    AdminPhotoAction("设为档案封面", "只更新当前猫咪的头像", usable) {
+                        open(MimiNativePanelTarget.AdminCover(albumCat, source = id))
+                    }
+                }
+                if (panelCatId.matches(target.album.orEmpty())) {
+                    HorizontalDivider()
+                    AdminPhotoAction("从当前相册移除", "保留照片及其他相册的关联", usable) { deletion = true }
+                }
+            }
+            MimiCard {
+                AdminPhotoAction(
+                    if (destructiveExpanded) "收起危险操作" else "危险操作",
+                    "整张删除会影响所有相册", !state.busy, danger = true,
+                ) { destructiveExpanded = !destructiveExpanded }
+                if (destructiveExpanded) {
+                    HorizontalDivider()
+                    AdminPhotoAction("删除整张照片", "同时删除原图，无法通过本页恢复", usable, danger = true) {
+                        deletion = false
+                    }
+                }
+            }
         }
     }
     deletion?.let { scoped ->
@@ -151,6 +210,55 @@ internal fun PanelAdminPhoto(target: MimiNativePanelTarget.AdminPhoto, cats: Lis
                     changed(MimiPanelReceipt("", "照片删除", state.message, catId = target.album.orEmpty(), photoId = id))
                 }
             })
+    }
+}
+
+@Composable
+private fun AdminPhotoCatChoices(
+    cats: List<MimiPanelCat>, initial: Set<String>, selected: Set<String>, enabled: Boolean,
+    update: (Set<String>) -> Unit,
+) {
+    var search by remember { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(search, { search = it.take(60) }, Modifier.fillMaxWidth(), enabled = enabled,
+        label = { Text("搜索猫咪") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+    Text("已选 ${selected.size} / 8 只", style = MaterialTheme.typography.labelLarge,
+        color = colors.primary, fontWeight = FontWeight.SemiBold)
+    val display = remember(cats, search, initial) {
+        val key = search.trim()
+        cats.asSequence().filter { panelCatId.matches(it.id) && !it.id.startsWith("cat-multi") }
+            .filter { it.name.contains(key, ignoreCase = true) }
+            .distinctBy { it.id }.sortedBy { it.id !in initial }.toList()
+    }
+    if (display.isEmpty()) PanelHint("没有匹配的猫咪。")
+    else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 208.dp)) {
+        items(display, key = { it.id }) { cat ->
+            val picked = cat.id in selected
+            Surface(color = if (picked) colors.primaryContainer.copy(alpha = .42f) else colors.surface.copy(alpha = 0f),
+                shape = RoundedCornerShape(12.dp)) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    PanelToggle(cat.name, picked, enabled && (picked || selected.size < 8)) { add ->
+                        update(if (add) selected + cat.id else selected - cat.id)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminPhotoAction(title: String, detail: String, enabled: Boolean, danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = if (danger) colors.error else colors.primary),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            PanelHint(detail)
+        }
+        Mark("M9 5L16 12L9 19", 16.dp)
     }
 }
 

@@ -82,14 +82,13 @@ internal fun ServiceMimiPanel(
     }
     val images = remember(host) { MimiThumbnails() }
     DisposableEffect(images) { onDispose { images.close() } }
-    CompositionLocalProvider(LocalMimiImages provides images) {
+    CompositionLocalProvider(LocalMimiImages provides images, LocalMimiThumbnailRequest provides { url ->
+        if (host.isActive()) mimi?.thumbnails?.queue(JSONArray().put(url).toString())
+    }) {
         Surface(Modifier.fillMaxSize().background(CampusServiceBackground()),
             color = androidx.compose.ui.graphics.Color.Transparent) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    CompositionLocalProvider(LocalMimiThumbnailRequest provides { url ->
-                        if (host.isActive()) mimi?.thumbnails?.queue(JSONArray().put(url).toString())
-                    }) {
                     NativeCats(host.data,host.album,host::tap,host::openAlbum,host::requestPage,{ false },
                         { selection, raw ->
                             val frame = host.album
@@ -101,8 +100,7 @@ internal fun ServiceMimiPanel(
                         },
                         host.rows, deferredActions = host.actionsReady(), starting = host.starting,
                         onBack = onBack, onRefreshLocal = host::refresh, viewerActions = viewer,
-                        refreshing = host.refreshing)
-                    }
+                        refreshing = host.refreshing, onUpload = host::startUpload)
                 }
                 if (host.notice.isNotBlank() && host.album == null) {
                     Text(host.notice, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).navigationBarsPadding(),

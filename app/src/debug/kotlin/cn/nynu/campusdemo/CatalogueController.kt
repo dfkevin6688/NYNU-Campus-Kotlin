@@ -26,7 +26,8 @@ internal data class CatalogueState(
     val holdings: CataloguePage? = null,
     val groups: List<ShelfGroup> = emptyList(),
     val loadingCopies: Boolean = false,
-    val copiesError: Boolean = false
+    val copiesError: Boolean = false,
+    val confirmedStock: Map<String, Int> = emptyMap(),
 )
 
 internal enum class CatalogueAccess(val privateLinks: Boolean) {
@@ -124,7 +125,8 @@ internal class CatalogueController(
         searchJob?.cancel()
         revision++
         current = current.copy(query = query, locationName = locationName,
-            results = if (same) current.results else null, cached = same && current.results != null)
+            results = if (same) current.results else null, cached = same && current.results != null,
+            confirmedStock = emptyMap())
         load(null)
     }
 
@@ -244,7 +246,17 @@ internal class CatalogueController(
                 val response = fetch("items", request)
                 if (version != selection) return@launch
                 val result = shelfPage(response, page, previous)
-                current = current.copy(holdings = result, groups = groupShelves(JSONArray(result.rows)),
+                val groups = groupShelves(JSONArray(result.rows))
+                val state = current
+                // The detail endpoint is unfiltered. Never replace a location-filtered result
+                // with an all-location count, nor publish a partial holdings page as a total.
+                val stock = if (state.query.location.isBlank() && !state.pending && !result.more &&
+                    result.confirmedHoldingsTotal == result.rows.size &&
+                    groups.none { g -> g.copies.any { it.kind == "other" && it.label == "状态待确认" } } &&
+                    state.results?.rows?.any { it.optString("recordId") == id } == true
+                ) state.confirmedStock + (id to groups.sumOf { it.available })
+                else state.confirmedStock
+                current = state.copy(holdings = result, groups = groups, confirmedStock = stock,
                     loadingCopies = false)
             } catch (e: CancellationException) {
                 throw e

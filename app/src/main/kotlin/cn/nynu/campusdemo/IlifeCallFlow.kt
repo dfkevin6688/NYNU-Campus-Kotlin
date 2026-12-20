@@ -36,7 +36,7 @@ internal class IlifeCallFlow(
                 "sendCode" -> {
                     val reply = gateway.sendCode(
                         args.optString("phone"), args.optString("captcha"), args.optString("seed"))
-                    issue = CampusServiceMessages.water(reply.optInt("code", -999), reply.optString("msg"))
+                    issue = authIssue(reply, "发送短信")
                 }
                 "login" -> {
                     val target = args.optString("phone")
@@ -57,7 +57,7 @@ internal class IlifeCallFlow(
                             data.put("loggedIn", true).put("phone", target).put("uid", uid)
                         }
                     } else {
-                        issue = CampusServiceMessages.water(code, reply.optString("msg"))
+                        issue = authIssue(reply, "登录")
                     }
                 }
                 "logout" -> {
@@ -116,6 +116,14 @@ internal class IlifeCallFlow(
             issue = "网络异常，请稍后重试"
         }
         return Reply(data, issue)
+    }
+
+    private fun authIssue(reply: JSONObject, action: String): String {
+        val code = reply.optInt("code", -999)
+        val message = reply.optString("msg")
+        // A sign-in response does not establish any previous dispensing/settlement state.
+        if (code != 0 && (code == -2 || "结算" in message)) return "${action}暂未成功，请稍后重试（$code）"
+        return CampusServiceMessages.water(code, message)
     }
 
     companion object {

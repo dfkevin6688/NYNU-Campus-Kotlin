@@ -473,8 +473,13 @@ private fun LoanCard(
     submitting: Boolean,
     onToggle: () -> Unit,
 ) {
+    val confirmedDue = outcome
+        ?.takeIf { it.status == LibraryRenewStatus.Confirmed && it.dueDate.isNotBlank() }
+        ?.dueDate
+    val raw = confirmedDue ?: loan.dueDate
+    val due = remember(raw, today) { libraryDue(raw, today) }
     ReadingCard {
-        Row(
+        Column(
             Modifier.fillMaxWidth()
                 .then(
                     if (selectable) {
@@ -489,69 +494,92 @@ private fun LoanCard(
                     }
                 )
                 .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            ClothCover(loan.title, Modifier.size(66.dp, 96.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(loan.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ClothCover(loan.title, Modifier.size(56.dp, 80.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(loan.title, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    if (selectable) {
-                        Spacer(Modifier.width(6.dp))
-                        Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
+                    val facts = listOfNotNull(loan.renewabilityLabel, loan.renewCountLabel).joinToString(" · ")
+                    if (facts.isNotBlank()) {
+                        Text(facts, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                val confirmedDue = outcome
-                    ?.takeIf { it.status == LibraryRenewStatus.Confirmed && it.dueDate.isNotBlank() }
-                    ?.dueDate
-                val raw = confirmedDue ?: loan.dueDate
-                val due = remember(raw, today) { libraryDue(raw, today) }
-                val dark = isSystemInDarkTheme()
-                val dueColor = when {
-                    due.days == null -> MaterialTheme.colorScheme.onSurface
-                    due.days < 0 -> if (dark) Color(0xFFFFB1AE) else Color(0xFFAD4449)
-                    due.days <= 3 -> if (dark) Color(0xFFFFC480) else Color(0xFF9B500D)
-                    else -> MaterialTheme.colorScheme.primary
+                if (selectable) {
+                    Spacer(Modifier.width(6.dp))
+                    Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
                 }
-                Text(if (confirmedDue != null) "新到期：${due.label}" else "到期：${due.label}",
-                    style = MaterialTheme.typography.bodyLarge, color = dueColor, fontWeight = FontWeight.Bold)
-                val facts = listOfNotNull(loan.renewabilityLabel, loan.renewCountLabel).joinToString(" · ")
-                Text(facts, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (due.remaining != null || (selectable && quickRenew)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(due.remaining.orEmpty(), Modifier.weight(1f), color = dueColor,
-                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        if (selectable && quickRenew) {
-                            TextButton(onClick = onRenew, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text("续借")
-                            }
-                        }
-                    }
+            }
+            LoanDuePanel(due, updated = confirmedDue != null)
+            if (selectable && quickRenew) {
+                TextButton(onClick = onRenew, enabled = enabled,
+                    modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                    Text("续借")
                 }
-                if (outcome != null) {
+            }
+            if (outcome != null) {
+                Text(
+                    renewOutcomeLabel(outcome),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = when (outcome.status) {
+                        LibraryRenewStatus.Confirmed -> MaterialTheme.colorScheme.primary
+                        LibraryRenewStatus.Failed -> MaterialTheme.colorScheme.error
+                        LibraryRenewStatus.Unknown -> MaterialTheme.colorScheme.tertiary
+                    },
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            if (submitting) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        renewOutcomeLabel(outcome),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = when (outcome.status) {
-                            LibraryRenewStatus.Confirmed -> MaterialTheme.colorScheme.primary
-                            LibraryRenewStatus.Failed -> MaterialTheme.colorScheme.error
-                            LibraryRenewStatus.Unknown -> MaterialTheme.colorScheme.tertiary
-                        },
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        "正在提交续借…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (submitting) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "正在提交续借…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoanDuePanel(due: LibraryDue, updated: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    val days = due.days
+    val (container, ink) = when {
+        days == null -> colors.surfaceVariant to colors.onSurfaceVariant
+        days < 0L -> colors.errorContainer to colors.onErrorContainer
+        days <= 3L -> if (dark) Color(0xFF4B3018) to Color(0xFFFFC480)
+            else Color(0xFFFFEDDB) to Color(0xFF84450D)
+        else -> colors.primaryContainer to colors.onPrimaryContainer
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = container,
+        contentColor = ink,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(if (updated) "续借后到期日期" else "到期日期",
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(due.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.CenterVertically))
+                due.remaining?.let { remaining ->
+                    Text(remaining, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.align(Alignment.CenterVertically))
                 }
             }
         }

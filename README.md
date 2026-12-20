@@ -1,8 +1,8 @@
 # 南师一览
 
-> **本仓库是 0.1.1 Kotlin + Jetpack Compose 原生版（新仓库：NYNU-Campus-Kotlin）。** 旧仓库 [NYNU-Campus](https://github.com/dfkevin6688/NYNU-Campus)（Java/WebView 0.6.x 线）已停止维护并归档，仅作历史存档。
+> **本仓库是 0.1.2 Kotlin + Jetpack Compose 原生版（新仓库：NYNU-Campus-Kotlin）。** 旧仓库 [NYNU-Campus](https://github.com/dfkevin6688/NYNU-Campus)（Java/WebView 0.6.x 线）已停止维护并归档，仅作历史存档。
 
-**当前版本：0.1.1（versionCode 2）· Kotlin 原生版。** [源码目录](docs/KOTLIN_PROJECT_LAYOUT.md) · [技术文档索引](docs/README.md) · [JS 去留及验证](docs/KOTLIN_07_NATIVE_BOUNDARY.md)
+**当前版本：0.1.2（versionCode 3）· Kotlin 原生版。** [源码目录](docs/KOTLIN_PROJECT_LAYOUT.md) · [技术文档索引](docs/README.md) · [JS 去留及验证](docs/KOTLIN_07_NATIVE_BOUNDARY.md)
 
 > **0.1.0 是 Kotlin + Jetpack Compose 原生版本线的首个公开版本（2026-12-18）。** 此前的 0.7.0（versionCode 57）仅为内部开发版本，从未上线或对外发布；对外版本号从 0.1.0 重新起算。运行时已无 Java 源码；旧 WebView 本地业务页基本退役，仅保留官方登录/读取适配与电费原生失败回退等最小旧壳资产。旧 0.6.x Java/WebView 正式版线不再合并。**当前 Kotlin 原生线不兼容 0.6.x 旧版**（含旧包数据、旧本机偏好/缓存、旧设备身份与旧模块行为），升级请按全新安装处理：不提供旧版数据迁移，不承诺覆盖安装保留数据。详见[版本与兼容性](#版本与兼容性)。
 
@@ -97,7 +97,7 @@
 
 ## 版本与兼容性
 
-当前版本为 **0.1.1**（`versionCode 2`，`versionName 0.1.1`），最低支持 Android 8.0（API 26），targetSdk 34。当前 Kotlin 原生线（原内部 0.7 开发线）自 0.1.0 起对外发布，0.7.0 从未上线：
+当前版本为 **0.1.2**（`versionCode 3`，`versionName 0.1.2`），最低支持 Android 8.0（API 26），targetSdk 34。当前 Kotlin 原生线（原内部 0.7 开发线）自 0.1.0 起对外发布，0.7.0 从未上线：
 
 - **运行时只含 Kotlin**：应用 main/debug 源码目录已无 `.java` 文件（仅 `app/src/testDebug/resources/historical-java/` 保留两份历史测试对照夹具）；源码目录已统一为 `app/src/<sourceSet>/kotlin` 与 `native-shared/src/main/kotlin`。
 - **旧线退役**：旧 Java `MainActivity`、`src/compat`、Legacy/Release 旧构建变体已从本工作树退役；旧本地业务页面（`app.js`/`cats*.js`/`ujing.js`/`water.js` 等）已移出普通原生路径，普通路径不加载旧页。仅保留官方登录/读取所需脚本，以及电费原生初始化失败回退所需的 `index.html`/`power-page.js`/`power-fallback-*` 等最小旧壳资产。U净旧收藏的隐藏 WebView 迁移与 `LegacyDevPreferenceSchema` 旧 `.dev` 偏好扫描已删除；**Room 1→5 迁移保留**（仅用于原 0.7 内部开发线的旧库 schema 升级，如实机 dev 的 v4 库；不导入 0.6.x/Legacy 数据）。旧 0.6.x 发布记录仅保留在历史文档与旧维护工程中，不再随当前原生线提供。

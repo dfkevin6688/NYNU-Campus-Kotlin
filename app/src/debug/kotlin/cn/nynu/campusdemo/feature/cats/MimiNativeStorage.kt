@@ -56,9 +56,9 @@ internal class MimiNativeStorage(
     }
 
     fun notes(): JSONObject? = checked(null) { notes?.handle("load", "", "") }
-    fun follow(id: String, displayedRevision: String, before: Boolean): JSONObject? = checked(null) {
-        notes?.toggleRenderedFollow(displayedRevision, id, before)
-    }
+    fun toggleFollowWithFreshNotes(id: String, displayedRevision: String, before: Boolean): Pair<JSONObject?, Boolean> =
+        checked(null to false) { notes?.toggleDetailFollow(displayedRevision, id, before) ?: (null to false) }
+
     fun seen(id: String, total: Long): JSONObject? = checked(null) {
         val store = notes ?: return@checked null
         val now = store.handle("load", "", "") ?: return@checked null

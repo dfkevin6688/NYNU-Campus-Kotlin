@@ -149,25 +149,6 @@ internal fun PanelSubmissions(
     }
 }
 
-@Composable
-internal fun PanelCatChoices(cats: List<MimiPanelCat>, selected: Set<String>, allowed: Boolean, update: (Set<String>) -> Unit) {
-    var search by remember { mutableStateOf("") }
-    PanelField(search, "搜索猫咪", 60, allowed) { search = it }
-    PanelHint("已选 " + selected.size + " / 8 只")
-    val display = remember(cats, selected, search) {
-        cats.filter { !it.id.startsWith("cat-multi") && panelCatId.matches(it.id) }
-            .filter { it.name.contains(search.trim(), ignoreCase = true) || it.id in selected }
-            .distinctBy { it.id }.sortedBy { it.id !in selected }
-    }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 230.dp)) {
-        items(display, key = { it.id }) { cat ->
-            PanelToggle(cat.name, cat.id in selected, allowed && (cat.id in selected || selected.size < 8)) { add ->
-                update(if (add) selected + cat.id else selected - cat.id)
-            }
-        }
-    }
-}
-
 internal suspend fun panelCompressUpload(data: String): String? = withContext(Dispatchers.Default) {
     val original = decodePanelBitmap(data, 2048) ?: return@withContext null
     var frame = original
@@ -207,30 +188,42 @@ internal fun PanelUpload(
     var selected by remember { mutableStateOf(setOf(cat.id)) }
     var unknown by remember { mutableStateOf(false) }
     var region by remember { mutableStateOf("东区") }
-    var allowed by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
-    val choose = rememberPanelPicker(state, pickPhoto) { photo = it; attempted = false; allowed = false }
+    val choose = rememberPanelPicker(state, pickPhoto) { photo = it; attempted = false; state.message = "" }
     val known = remember(cats, cat) { (cats + cat).distinctBy { it.id } }
+    var choosingCats by remember { mutableStateOf(false) }
+    if (choosingCats) {
+        MimiCatPicker(known, selected, { choosingCats = false }) {
+            selected = it
+            choosingCats = false
+        }
+    }
+    val hint = mimiUploadHint(photo.isNotBlank(), multiple, selected.size, unknown)
     PanelForm {
-        PanelHint("当前档案：" + cat.name)
         if (sent) {
             PanelButton("查看我的投稿", { open(MimiNativePanelTarget.Submissions) }, secondary = true)
         } else {
-            if (photo.isNotBlank()) PanelPhoto(PanelDisplayImage(photo, "已选照片"), Modifier.fillMaxWidth().height(172.dp),
-                loadPublicPhoto, fit = true)
-            PanelButton(if (photo.isBlank()) "选择照片" else "重新选择照片", choose, !state.busy, secondary = photo.isNotBlank())
-            PanelSelect("照片里有几只猫？", if (multiple) "multiple" else "single",
-                linkedMapOf("single" to "单只", "multiple" to "多只"), !state.busy) { multiple = it == "multiple" }
-            if (multiple) {
-                PanelCatChoices(known, selected, !state.busy) { selected = it }
-                PanelToggle("还有猫咪待确认", unknown, !state.busy) { unknown = it }
+            UploadPhotoTile(photo, choose, !state.busy, loadPublicPhoto)
+            MimiCard {
+                UploadOptions("照片里的猫咪", listOf("单只", "多只"), if (multiple) "多只" else "单只", !state.busy) {
+                    multiple = it == "多只"
+                }
+                if (multiple) {
+                    UploadCatSummary(known, selected, !state.busy) { choosingCats = true }
+                    PanelToggle("还有猫咪待确认", unknown, !state.busy) { unknown = it }
+                } else {
+                    UploadCatLabel(cat)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                UploadOptions("拍摄区域", panelRegions, region, !state.busy) { region = it }
             }
-            PanelSelect("拍摄区域", region, panelRegions.associateWith { it }, !state.busy) { region = it }
-            PanelToggle("授权照片用于档案和识别训练", allowed, !state.busy) { allowed = it }
-            PanelHint(if (target.direct) "确认发布后照片立即公开。" else "通过公审后公开展示。")
-            if (attempted) PanelHint("提交结果未确认。先打开我的投稿核对，避免重复提交。")
-            if (attempted) PanelButton("查看我的投稿", { open(MimiNativePanelTarget.Submissions) }, !state.busy, true)
+            if (attempted && !state.busy) {
+                PanelHint("提交结果未确认，请先核对投稿记录，避免重复提交。")
+                PanelButton("查看我的投稿", { open(MimiNativePanelTarget.Submissions) }, secondary = true)
+            } else if (hint != null && photo.isNotBlank() && !state.busy) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             PanelButton(if (target.direct) "直接发布" else "提交公审", {
                 val selection = selected
                 val current = photo
@@ -250,8 +243,7 @@ internal fun PanelUpload(
                     changed(MimiPanelReceipt(primary.name, "照片投稿", message, catId = primary.id, photoId = id, publicChanged = status == "approved"))
                     state.message = message
                 }
-            }, !state.busy && !attempted && allowed && photo.isNotBlank() &&
-                (!multiple || selected.size >= 2 || selected.size == 1 && unknown))
+            }, !state.busy && !attempted && hint == null)
         }
     }
 }

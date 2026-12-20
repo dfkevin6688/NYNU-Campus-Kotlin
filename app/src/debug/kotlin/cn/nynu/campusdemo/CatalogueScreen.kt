@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -147,9 +148,11 @@ internal fun CatalogueScreen(controller: CatalogueController) {
             }
             items(result.rows.size) { i ->
                 val row = result.rows[i]
+                val verifiedStock = state.confirmedStock[row.optString("recordId")]
                 val item = JSONObject().put("title", row.optString("title", "")).put("author", row.optString("author",""))
                     .put("publisher", row.optString("publisher","")).put("year", row.optString("publishYear",""))
-                    .put("stock", row.opt("onShelfCountI")).put("action", "open")
+                    .put("stock", verifiedStock ?: row.opt("onShelfCountI")).put("stockSnapshot", verifiedStock == null)
+                    .put("action", "open")
                     .put("cover", row.optString("duxiuImageUrl", ""))
                 BookRow(item) { controller.open(row) }
             }
@@ -264,7 +267,15 @@ private fun BookDetail(book: JSONObject, state: CatalogueState, more: () -> Unit
                 }
                 Text("在架可借 ${group.available} 册 · 已借出 ${group.loaned} 册")
                 TextButton({ expanded = !expanded }) { Text(if (expanded) "收起" else "查看 ${group.copies.size} 册状态") }
-                if (expanded) group.copies.forEach { Text(listOf(it.label, it.note).joinToString(" ").trim()) }
+                if (expanded) {
+                    val orderedCopies = remember(group) { group.copiesAvailableFirst() }
+                    Column(Modifier.fillMaxWidth()) {
+                        orderedCopies.forEachIndexed { index, copy ->
+                            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                            CatalogueCopyStatus(copy)
+                        }
+                    }
+                }
             }
         }
         if (state.loadingCopies) item { LinearProgressIndicator() }
@@ -282,5 +293,39 @@ private fun BookDetail(book: JSONObject, state: CatalogueState, more: () -> Unit
                 if (summary.isNotBlank()) Text(summary)
             }
         }
+    }
+}
+
+
+@Composable
+private fun CatalogueCopyStatus(copy: ShelfCopy) {
+    val colors = MaterialTheme.colorScheme
+    val due = copy.dueDate
+    val status: @Composable () -> Unit = {
+        Surface(shape = RoundedCornerShape(8.dp),
+            color = if (copy.kind == "available") colors.primaryContainer else colors.surfaceContainer,
+            contentColor = if (copy.kind == "available") colors.onPrimaryContainer else colors.onSurfaceVariant) {
+            Text(copy.label, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start),
+            verticalArrangement = Arrangement.spacedBy(3.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            status()
+            if (due != null) {
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append("应还日期 ")
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold))
+                        append(due)
+                        pop()
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        if (due == null && copy.note.isNotBlank()) Text(copy.note, style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant)
     }
 }

@@ -7,7 +7,10 @@ internal data class ShelfCopy(
     val kind: String,
     val label: String,
     val note: String
-)
+) {
+    /** Use the catalogue date verbatim; this is a holding, not the viewer's own loan. */
+    val dueDate: String? get() = if (kind == "loaned") dueRe.find(note)?.groupValues?.get(1) else null
+}
 
 internal data class ShelfGroup(
     val location: String,
@@ -16,6 +19,12 @@ internal data class ShelfGroup(
 ) {
     val available: Int get() = copies.count { it.kind == "available" }
     val loaned: Int get() = copies.count { it.kind == "loaned" }
+
+    /** Show borrowable copies first; preserve the catalogue order within both groups. */
+    fun copiesAvailableFirst(): List<ShelfCopy> {
+        val (onShelf, remaining) = copies.partition { it.kind == "available" }
+        return onShelf + remaining
+    }
 }
 
 private class MutableShelfGroup(

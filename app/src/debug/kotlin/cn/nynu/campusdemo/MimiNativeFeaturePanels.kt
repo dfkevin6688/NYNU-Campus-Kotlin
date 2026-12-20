@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
@@ -73,7 +74,7 @@ internal fun MimiNativeFeaturePanel(
                 is MimiNativePanelTarget.Tag -> PanelTag(current, cats, state, request, onChanged)
                 is MimiNativePanelTarget.AdminMenu -> PanelAdminMenu(current.cat, open)
                 is MimiNativePanelTarget.AdminCat -> PanelAdminCat(current.cat, state, request, onChanged)
-                is MimiNativePanelTarget.AdminPhoto -> PanelAdminPhoto(current, cats, state, request, open, onChanged)
+                is MimiNativePanelTarget.AdminPhoto -> PanelAdminPhoto(current, cats, state, request, open, onChanged, loadPublicPhoto)
                 is MimiNativePanelTarget.AdminCover -> PanelAdminCover(current, state, request, pickPhoto, onChanged, loadPublicPhoto)
             }
         }
@@ -84,10 +85,13 @@ internal fun MimiNativeFeaturePanel(
         BackHandler { leave() }
         Column(Modifier.fillMaxSize().background(MimiBackground()).safeDrawingPadding().imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            Row(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                MimiPill("返回", back = true, enabled = !state.busy || state.silent, onClick = leave)
-                Text(current.label(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                FilledTonalIconButton(onClick = leave, enabled = !state.busy || state.silent,
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = "返回" }) {
+                    Mark(mimiBackIcon, 21.dp, MaterialTheme.colorScheme.primary)
+                }
+                Text(current.label(), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
             }
             Column(Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
@@ -101,7 +105,7 @@ internal fun MimiNativeFeaturePanel(
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(current.label(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                        Text(current.label(), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold)
                         TextButton(onClick = leave, enabled = !state.busy || state.silent, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(if (current == target) "关闭" else "返回")

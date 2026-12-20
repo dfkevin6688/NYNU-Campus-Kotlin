@@ -191,16 +191,12 @@ internal fun CatServicePage(
                     val metadata = remember(page.optString("text"), album?.total) {
                         parseDetailMetadata(page.optString("text"), album?.total)
                     }
-                    MimiDetailHero(title, coverKey, metadata, classified, page.optJSONObject("follow"), action,
+                    MimiDetailHero(albumId, title, coverKey, metadata, classified, page.optString("body"), page.optJSONObject("follow"), action,
                         onCover = when {
                             localCover != null -> { { viewing = localCover } }
                             cover != null -> { { action(cover.getString("action")) } }
                             else -> null
                         })
-                }
-                item(key = "mimi-detail-intro") {
-                    MimiDetailIntroduction(page.optString("body"),
-                        classified.menu.firstOrNull { it.optString("text") == "建议修改" }, action)
                 }
                 val extra = classified.extra + if (onBack == null) classified.menu.filter { it.optString("text") != "建议修改" } else emptyList()
                 if (extra.isNotEmpty()) item(key = "mimi-detail-extra") {
@@ -271,13 +267,14 @@ internal fun CatServicePage(
                             Text(
                                 if (isDetail) "照片" else "公开相册",
                                 Modifier.weight(1f),
+                                color = colors.onSurface,
                                 style = if (isDetail) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                             if (photoCount > 0 || album?.total != null) {
                                 Text(
                                     formatAlbumCountLabel(photoCount, album?.total, compact = isDetail),
-                                    style = if (isDetail) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
+                                    style = if (isDetail) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
                             }
@@ -382,7 +379,9 @@ internal fun CatServicePage(
                             }
                         }
                     }
-                    if (isDetail) MimiCard(content) else CampusServiceCard(content = content)
+                    if (isDetail) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content)
+                    else CampusServiceCard(content = content)
                 }
             }
         }

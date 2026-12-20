@@ -72,7 +72,8 @@ internal fun BookRow(o: JSONObject, action: (String) -> Unit) {
                     )
                 }
                 if (stock >= 0) {
-                    val label = if (stock > 0) "在架 $stock 册" else "暂无在架图书"
+                    val label = if (o.optBoolean("stockSnapshot")) "检索时在架 $stock 册"
+                    else if (stock > 0) "在架 $stock 册" else "暂无在架图书"
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,

@@ -9,7 +9,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class MimiPanelCat(val id: String, val name: String, val status: String = "", val description: String = "", val photoKey: String = "")
+internal data class MimiPanelCat(val id: String, val name: String, val status: String = "", val description: String = "",
+    val photoKey: String = "", val aliases: String = "")
 
 internal data class MimiPanelReceipt(
     val catName: String, val kind: String, val message: String, val ticket: String = "",
@@ -31,7 +32,9 @@ internal sealed interface MimiNativePanelTarget {
     data class Tag(val photoId: String, val existingCats: Set<String> = emptySet()) : MimiNativePanelTarget
     data class AdminMenu(val cat: MimiPanelCat) : MimiNativePanelTarget
     data class AdminCat(val cat: MimiPanelCat?) : MimiNativePanelTarget
-    data class AdminPhoto(val photoId: String, val album: String? = null) : MimiNativePanelTarget
+    data class AdminPhoto(
+        val photoId: String, val album: String? = null, val thumbnail: String = "",
+    ) : MimiNativePanelTarget
     data class AdminCover(val cat: MimiPanelCat, val source: String? = null) : MimiNativePanelTarget
 }
 
@@ -54,6 +57,21 @@ internal val panelReasons = linkedMapOf(
     "duplicate" to "重复档案", "copyright" to "侵权或不想展示", "other" to "其他",
 )
 internal val panelReviewKinds = linkedMapOf("photo" to "照片认猫", "note" to "介绍修改", "appeal" to "信息纠错")
+
+internal fun mimiUploadCandidates(cats: List<MimiPanelCat>, query: String): List<MimiPanelCat> {
+    val term = query.trim()
+    return cats.filter { panelCatId.matches(it.id) && !it.id.startsWith("cat-multi") &&
+        (it.name.contains(term, ignoreCase = true) || it.aliases.contains(term, ignoreCase = true)) }
+        .distinctBy { it.id }
+}
+
+internal fun mimiUploadHint(photoChosen: Boolean, multiple: Boolean, count: Int, unknown: Boolean): String? =
+    when {
+        !photoChosen -> "请先选择照片"
+        multiple && count !in 1..8 -> "请选择 1 至 8 只猫咪"
+        multiple && count == 1 && !unknown -> "请再选一只猫，或勾选「还有猫咪待确认」"
+        else -> null
+    }
 
 internal fun mimiPanelUploadBody(
     current: MimiPanelCat, cats: List<MimiPanelCat>, selected: Set<String>, multiple: Boolean,

@@ -136,7 +136,7 @@ internal fun shouldSwipeDownToClose(totalDx: Float, totalDy: Float, thresholdPx:
 
 /** Formats the floating zoom badge label shown while zoomed in. */
 internal fun formatZoomBadge(scale: Float): String =
-    String.format(Locale.US, "%.1f× · 双击还原", clampViewerScale(scale))
+    String.format(Locale.US, "%.1f×", clampViewerScale(scale))
 
 private data class BrowseFrame(
     val selection: PublicAlbumSelection? = null,
