@@ -172,11 +172,12 @@ internal fun ProfilePage(
                     Rule()
                     OptionRow(feedback, copper, "意见反馈") { route("feedback") }
                     Rule()
+                    // message 优先：检查/下载中与安装失败都必须能看到原因，
+                    // 否则 available 恒为 true 会把失败提示永久遮蔽（0.1.2 修正）。
                     val updateValue = when {
                         updater == null -> "暂不可用"
-                        updater.busy -> "检查中…"
-                        updater.available -> "发现 ${updater.targetVersion}"
                         updater.message.isNotBlank() -> updater.message
+                        updater.available -> "发现 ${updater.targetVersion}"
                         else -> "点击检查最新版本"
                     }
                     OptionRow(Glyph.arrow, lakeBlue, "检查更新", updateValue, wideValue = true,

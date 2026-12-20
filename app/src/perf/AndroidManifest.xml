@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <!-- 应用内更新需要 REQUEST_INSTALL_PACKAGES：main 清单已声明，这里不再用 tools:node="remove" 去掉。
+         去掉后 canRequestPackageInstalls() 恒为 false，「下载并安装」必然失败（0.1.2 修正）。 -->
     <application>
         <activity android:name=".ToolsActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
