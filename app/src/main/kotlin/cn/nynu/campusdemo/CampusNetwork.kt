@@ -41,14 +41,6 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
 
     fun configured() = origin != null
 
-    private fun clientChannel(packageName: String): String = when {
-        packageName.endsWith(".dev.auditproof") -> "auditproof"
-        packageName.endsWith(".dev") -> "dev"
-        packageName.endsWith(".mimicandidate") -> "mimicandidate"
-        packageName.endsWith(".nativepreview") -> "nativepreview"
-        else -> "release"
-    }
-
     @Throws(PackageManager.NameNotFoundException::class)
     private fun installed(flags: Int): PackageInfo =
         host.packageManager.getPackageInfo(host.packageName, flags)
@@ -152,9 +144,10 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
         payload: JSONObject = JSONObject(),
         active: () -> Boolean,
         complete: (MimiNativeReply) -> Unit,
+        calls: CallScope? = null,
     ): Boolean {
         val base = origin ?: return false
-        fun current() = !closed && active()
+        fun current() = !closed && active() && calls?.isCancelled() != true
         if (!current()) return false
         val staged = CampusNetworkContract.origin(host.getString(R.string.mimi_staging_origin))
         val protocol = if (staged == base) MimiNativeProtocol.StagedV2 else MimiNativeProtocol.LegacyV1
@@ -162,15 +155,10 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
         return try {
             pool.execute {
                 val clientPackage = host.packageName
-                val result = MimiNativeHttp.exchange(request, ::current) { path, accept ->
+                val result = MimiNativeHttp.exchange(request, ::current, calls) { path, accept ->
                     val target = base.resolve(base.path.removeSuffix("/") + path)
                     Http.openPlain("POST", target.toString(), 8_000, 20_000,
-                        mapOf(
-                            "X-NYNU-Version" to versionCode(installed(0)).toString(),
-                            "X-NYNU-Package" to clientPackage,
-                            "X-NYNU-Channel" to clientChannel(clientPackage),
-                            "Accept" to accept,
-                        ))
+                        ClientHeaders.headers(clientPackage, versionCode(installed(0)), mapOf("Accept" to accept)))
                 }
                 if (result != null && current()) complete(result)
             }
@@ -211,7 +199,7 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
                     if (active()) complete(null, "upgrade_required")
                 } catch (e: Exception) {
                     android.util.Log.e("CampusNetwork", "request $operation failed", e)
-                    if (active()) complete(null, "服务暂不可用：${e.javaClass.simpleName}")
+                    if (active()) complete(null, RequestFailures.message(e))
                 }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
@@ -224,11 +212,7 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
         val root = checkNotNull(origin)
         val prefix = root.path.removeSuffix("/")
         return Http.open("GET", root.resolve(prefix + path).toString(), 8_000, 20_000,
-            mapOf(
-                "X-NYNU-Version" to versionCode(installed(0)).toString(),
-                "X-NYNU-Package" to host.packageName,
-                "X-NYNU-Channel" to clientChannel(host.packageName),
-            )) as HttpsURLConnection
+            ClientHeaders.headers(host.packageName, versionCode(installed(0)))) as HttpsURLConnection
     }
 
     private fun fetch(path: String, post: String?, stats: Boolean, generation: Int): JSONObject {

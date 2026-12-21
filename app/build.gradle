@@ -8,48 +8,7 @@ plugins {
 //   NYNU_KEYSTORE / NYNU_KEYSTORE_PASSWORD / NYNU_KEY_ALIAS
 // 未设置时只构建 debug 包，release 包不受影响。
 // Native-only worktree: the old Java/Legacy/Release maintenance variants are retired.
-def nativePreviewEnabled = providers.gradleProperty('nynuNativePreview').orNull == 'true'
-// An explicitly opted-in, unsigned, non-debuggable v2 proof; prevents prod/test package mix-ups.
-def mimiCandidateOrigin = providers.gradleProperty('nynuMimiCandidateOrigin').orElse('').get()
-if (mimiCandidateOrigin) {
-    if (!nativePreviewEnabled) {
-        throw new GradleException('nynuMimiCandidateOrigin requires -PnynuNativePreview=true')
-    }
-    def match = mimiCandidateOrigin =~ /^https:\/\/(127[.]0[.]0[.]1|localhost):([0-9]{1,5})\/nynu$/
-    if (!match.matches() || !(match.group(2).toInteger() in 1..65535)) {
-        throw new GradleException('nynuMimiCandidateOrigin requires a loopback HTTPS URL with a valid port and /nynu')
-    }
-    if (providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()) {
-        throw new GradleException('Do not combine a native v2 candidate with the Debug staging option')
-    }
-}
-
-// Package ID/config proof only. This is not a release or signing path.
-def formalProofValue = providers.gradleProperty('nynuFormalPackageProof').orNull
-def formalMimiV2Value = providers.gradleProperty('nynuFormalMimiV2').orNull
-def formalProofEnabled = formalProofValue == 'true'
-def formalMimiV2 = formalMimiV2Value == 'true'
-if ((formalProofValue != null && !(formalProofValue in ['true', 'false'])) ||
-        (formalMimiV2Value != null && !(formalMimiV2Value in ['true', 'false']))) {
-    throw new GradleException('Formal proof switches require literal true or false')
-}
-if (formalMimiV2Value != null && !formalProofEnabled) {
-    throw new GradleException('nynuFormalMimiV2 requires -PnynuFormalPackageProof=true')
-}
-if (formalProofEnabled) {
-    if (nativePreviewEnabled || mimiCandidateOrigin ||
-            ['nynuMimiStagingOrigin', 'nynuServiceOrigin', 'nynuDebuggable'].any { providers.gradleProperty(it).isPresent() }) {
-        throw new GradleException('Formal package proof cannot be combined with preview, staging, or Debug overrides')
-    }
-    if (project.properties.keySet().any { it.startsWith('android.injected.signing.') } ||
-            ['NYNU_KEYSTORE', 'NYNU_KEYSTORE_PASSWORD', 'NYNU_KEY_ALIAS', 'NYNU_KEY_PASSWORD'].any {
-                providers.environmentVariable(it).isPresent()
-            }) {
-        throw new GradleException('Formal package proof must remain unsigned; signing inputs are forbidden')
-    }
-}
-def formalProofOrigin = 'https://www.bananaandpotato.top/nynu'
-
+// 公开仓库仅保留主应用常规构建（debug / perf / release）。
 android {
     namespace = 'cn.nynu.campusdemo'
     compileSdk = 37
@@ -57,12 +16,9 @@ android {
     defaultConfig {
         applicationId 'cn.nynu.campus'
         minSdk 26
-        if (providers.gradleProperty('nynuAuditDbProof').orNull == 'true') {
-            testInstrumentationRunner 'cn.nynu.campusdemo.DbAuditInstrumentation'
-        }
         targetSdk 34
-        versionCode 3
-        versionName '0.1.2'
+        versionCode 4
+        versionName '0.2.0'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
@@ -96,48 +52,12 @@ android {
             resValue 'string', 'app_name', '南师一览'
             resValue 'string', 'mimi_staging_origin', ''
         }
-        if (formalProofEnabled) {
-            create('formalPackageProof') {
-                // Keep the real package ID, but no signature and no release version change.
-                versionNameSuffix(formalMimiV2 ? '-mimi-formal-proof-v2' : '-mimi-formal-proof-v1')
-                debuggable false
-                jniDebuggable false
-                minifyEnabled false
-                signingConfig = null
-                matchingFallbacks = ['debug']
-                resValue 'string', 'app_name', '南师一览·正式包配置验证'
-                resValue 'string', 'campus_service_origin', formalProofOrigin
-                resValue 'string', 'mimi_staging_origin', (formalMimiV2 ? formalProofOrigin : '')
-            }
-        }
-        if (nativePreviewEnabled) {
-            create('nativePreview') {
-                // Separate id and unsigned output: cannot replace any installed app.
-                applicationIdSuffix(mimiCandidateOrigin ? '.mimicandidate' : '.nativepreview')
-                versionNameSuffix(mimiCandidateOrigin ? '-mimi-v2-candidate' : '-native-preview')
-                debuggable false
-                jniDebuggable false
-                minifyEnabled false
-                signingConfig = null
-                matchingFallbacks = ['debug']
-                resValue 'string', 'app_name', (mimiCandidateOrigin ? '南师一览·咪咪 v2 验证' : '南师一览·离线打包验证')
-                // The ordinary preview still has no origin. Only the opt-in artifact selects v2.
-                resValue 'string', 'campus_service_origin', mimiCandidateOrigin
-                resValue 'string', 'mimi_staging_origin', mimiCandidateOrigin
-            }
-        }
         // Phase 2: the Legacy (old WebView UI) build variant is retired. Only the native Debug app
         // and the frozen release maintenance line remain until release switches to the native app.
         debug {
             // 测试包独立包名，可与正式版共存
-            applicationIdSuffix providers.gradleProperty('nynuAuditDbProof').orNull == 'true' ? '.dev.auditproof' : '.dev'
-            // Explicit debug opt-in only; both build properties must name the same HTTPS test service.
-            def mimiStaging = providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()
-            def serviceOrigin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
-            if (mimiStaging && mimiStaging != serviceOrigin) {
-                throw new GradleException('nynuMimiStagingOrigin must match the explicit HTTPS nynuServiceOrigin')
-            }
-            resValue 'string', 'mimi_staging_origin', mimiStaging
+            applicationIdSuffix '.dev'
+            resValue 'string', 'mimi_staging_origin', ''
             resValue 'string', 'app_name', '南师一览·原生开发'
         }
         // Release-grade performance verification: same native sources/assets as debug, but
@@ -158,36 +78,35 @@ android {
         }
     }
     sourceSets {
-        debug.kotlin.srcDir("src/developerOnly/kotlin")
-        maybeCreate('perf').setRoot('src/debug')
-        // Perf is release-grade: no developer preview activity / simulator routing in its manifest or sources.
-        perf.manifest.srcFile("src/perf/AndroidManifest.xml")
+        // Q2: 生产业务统一位于 src/main；src/debug 只保留开发专属覆盖
+        // 公开仓库仅使用主源码与共享兼容桩源码。
+        debug.kotlin.srcDir("src/perf/kotlin")
+        // Perf 与正式版共用 main 源码 / 资源 / 生产清单，仅追加性能验证所需的 SimulatorServiceRouting 与 .dev shortcuts。
         perf.kotlin.srcDir("src/perf/kotlin")
-        // Formal release uses the same native sources/manifest shape as perf, without the .dev suffix.
-        maybeCreate('release').setRoot('src/debug')
-        release.manifest.srcFile("src/perf/AndroidManifest.xml")
+        // Formal release 与 perf 同源码形状，无 .dev 后缀。
         release.kotlin.srcDir("src/perf/kotlin")
-        if (providers.gradleProperty('nynuAuditDbProof').orNull == 'true') {
-            androidTest.assets.srcDir('schemas')
-            androidTest.assets.srcDir(rootProject.file('tests/compat-shell-archive/b35-proof'))
-        }
-        if (formalProofEnabled) {
-            // Use the Kotlin native sources without linking the retired Java/Legacy implementation.
-            maybeCreate('formalPackageProof').setRoot('src/debug')
-            formalPackageProof.manifest.srcFile("src/nativeProof/AndroidManifest.xml")
-            formalPackageProof.kotlin.srcDir("src/nativeProof/kotlin")
-        }
-        if (nativePreviewEnabled) {
-            // Compile the same native host, Kotlin sources, assets, resources and manifest.
-            maybeCreate('nativePreview').setRoot('src/debug')
-            nativePreview.manifest.srcFile("src/nativeProof/AndroidManifest.xml")
-            nativePreview.kotlin.srcDir("src/nativeProof/kotlin")
+        // 校园地图：只有显式传 -PnynuCampusMapDir=<本机生成目录> 才并入真实 GIS 数据；
+        // 默认只用仓库自带的合成样例（assets/campus-map-sample），公开构建不依赖个人电脑路径。
+        if (providers.gradleProperty('nynuCampusMapDir').orNull) {
+            def mapDir = rootProject.file(providers.gradleProperty('nynuCampusMapDir').get())
+            if (!new File(mapDir, 'campus-map/manifest.json').isFile()) {
+                throw new GradleException('nynuCampusMapDir must contain campus-map/manifest.json (run scripts/campus-map/build_map_data.py first)')
+            }
+            // 高清扩展包不能跟着基础数据一起进 APK：extensions 必须输出到 app/campus-map-extensions（见 build_oblique_packs.py）
+            if (new File(mapDir, 'extensions').exists()) {
+                throw new GradleException('nynuCampusMapDir must not contain extensions/ (HD pack must stay out of the APK); rebuild with build_oblique_packs.py so the zip goes to app/campus-map-extensions')
+            }
+            debug.assets.srcDir(mapDir)
+            maybeCreate('perf').assets.srcDir(mapDir)
+            maybeCreate('release').assets.srcDir(mapDir)
         }
     }
 }
 
 dependencies {
     implementation project(':native-shared')
+    implementation project(':map-core')
+    implementation project(':core:designsystem')
     debugImplementation platform('androidx.compose:compose-bom:2026.09.00')
     debugImplementation 'androidx.activity:activity-compose:1.9.3'
     debugImplementation 'androidx.compose.material3:material3:1.5.0'
@@ -210,24 +129,7 @@ dependencies {
     testDebugImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'
 }
 
-if (formalProofEnabled) {
-    configurations.matching { it.name == 'formalPackageProofImplementation' }.configureEach {
-        extendsFrom(configurations.getByName('debugImplementation'))
-    }
-    configurations.matching { it.name == 'kspFormalPackageProof' }.configureEach {
-        extendsFrom(configurations.getByName('kspDebug'))
-    }
-}
 
-if (nativePreviewEnabled) {
-    // Reuse declared dependencies and processors without changing Debug or Release.
-    configurations.matching { it.name == 'nativePreviewImplementation' }.configureEach {
-        extendsFrom(configurations.getByName('debugImplementation'))
-    }
-    configurations.matching { it.name == 'kspNativePreview' }.configureEach {
-        extendsFrom(configurations.getByName('kspDebug'))
-    }
-}
 
 // The perf variant measures the release-grade R8 build with the same dependencies and Room KSP.
 configurations.matching { it.name == 'perfImplementation' }.configureEach {

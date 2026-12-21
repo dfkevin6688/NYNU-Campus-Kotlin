@@ -41,3 +41,11 @@ download-test/
 
 # Local signing materials (never commit)
 NYNU-Campus-签名/
+
+# 校园地图：本机由 GIS 快照生成的真实数据，不入公开仓库
+/app/campus-map-generated/
+/app/campus-map-extensions/
+/app/campus-map-eval/
+
+# local private collector resources (never publish)
+/local-private/

@@ -1,0 +1,64 @@
+package cn.nynu.campusdemo
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class PowerBalanceDaysTest {
+    private fun at(time: String) = Instant.parse(time).toEpochMilli()
+    private val now = at("2026-01-06T16:17:00Z")
+
+    @Test fun lastReadingPerCampusDayRetainsZeroButNeverFillsGaps() {
+        val first = PowerPoint(at("2025-12-31T16:00:00Z"), 8.5)
+        val last = PowerPoint(now, 0.0)
+        val window = powerBalanceDays(listOf(
+            first.copy(at = first.at - 1), first, last, PowerPoint(now - 1, 2.0), PowerPoint(now + 1, 4.0)
+        ), now, 7)
+        assertEquals(7, window.size)
+        assertEquals("2026-01-01", window.first().date.toString())
+        assertSame(first, window.first().reading)
+        assertSame(last, window.last().reading)
+        assertEquals(2, window.count { it.reading != null })
+    }
+
+    @Test fun monthWindowShowsOlderReadingsAndNeverInterpolatesRecharges() {
+        val point = PowerPoint(at("2025-12-16T17:11:00Z"), 6.0)
+        val topUp = PowerPoint(now, 60.0)
+        assertTrue(powerBalanceDays(listOf(point), now, 7).all { it.reading == null })
+        val month = powerBalanceDays(listOf(point, topUp), now, 30)
+        assertEquals(30, month.size)
+        assertEquals(listOf(point, topUp), month.mapNotNull { it.reading })
+    }
+
+    @Test fun lightBoundariesUseCampusTimeNotDeviceTime() {
+        assertTrue(dormLightsOn(at("2026-02-02T21:59:59Z")))
+        assertFalse(dormLightsOn(at("2026-02-02T22:00:00Z")))
+        assertFalse(dormLightsOn(at("2026-02-03T09:59:59Z")))
+        assertTrue(dormLightsOn(at("2026-02-03T10:00:00Z")))
+    }
+
+    @Test fun insufficientOrStaleSamplesCannotForecastEvenWhenRawMathCan() {
+        val earliest = PowerPoint(now - 48 * 3_600_000L, 42.0)
+        val latest = PowerPoint(now, 34.0)
+        val sparse = PowerLedgerView(PowerLedger(latest, listOf(earliest, latest)))
+        assertNotNull(sparse.stats.daysLeft)
+        assertNull(recentPowerUsage(sparse, now))
+
+        val view = PowerLedgerView(PowerLedger(latest, listOf(earliest, PowerPoint(now - 24 * 3_600_000L, 38.0), latest)))
+        val usage = requireNotNull(recentPowerUsage(view, now))
+        assertEquals(4.0, usage.daily, .001)
+        assertEquals(8.5, usage.daysLeft!!, .001)
+        assertNull(recentPowerUsage(view, now + 48 * 3_600_000L + 1))
+        assertNull(recentPowerUsage(view, now - 1))
+    }
+
+    @Test fun balanceIncreasesDoNotQualifyAsUsageIntervals() {
+        val first = PowerPoint(now - 72 * 3_600_000L, 5.0)
+        val second = PowerPoint(now - 48 * 3_600_000L, 25.0)
+        val third = PowerPoint(now - 24 * 3_600_000L, 12.0)
+        val latest = PowerPoint(now, 70.0)
+        val view = PowerLedgerView(PowerLedger(latest, listOf(first, second, third, latest)))
+        assertNotNull(view.stats.daysLeft)
+        assertNull(recentPowerUsage(view, now))
+    }
+}

@@ -195,22 +195,28 @@ internal object MimiNativeHttp {
     fun exchange(
         request: Request,
         active: () -> Boolean,
+        cancel: CallScope? = null,
         open: (String, String) -> HttpURLConnection,
     ): MimiNativeReply? {
-        if (!active()) return null
+        fun alive() = active() && cancel?.isCancelled() != true
+        if (!alive()) return null
         var connection: HttpURLConnection? = null
+        var unregister: (() -> Unit)? = null
         return try {
             val accepts = if (request.operation.media && request.protocol == MimiNativeProtocol.StagedV2)
                 "image/jpeg,image/webp,image/png,image/gif,application/json" else "application/json"
             connection = open(request.path, accepts)
-            if (!active()) return null
+            val opened = connection
+            // Page teardown disconnects the socket immediately instead of waiting for the read timeout.
+            unregister = cancel?.register { runCatching { opened.disconnect() } }
+            if (!alive()) return null
             connection.setRequestProperty("Content-Type", "application/json;charset=UTF-8")
             Http.writeBody(connection, request.body)
             val status = connection.responseCode
-            if (!active()) return null
+            if (!alive()) return null
             if (status !in 200..299) {
-                val errorBody = connection.errorStream?.use { readBounded(it, MAX_ERROR, active) }
-                if (!active()) null else responseFailure(request, status, errorBody)
+                val errorBody = connection.errorStream?.use { readBounded(it, MAX_ERROR) { alive() } }
+                if (!alive()) null else responseFailure(request, status, errorBody)
             } else {
                 val maximum = when {
                     !request.operation.media -> MAX_JSON
@@ -218,17 +224,20 @@ internal object MimiNativeHttp {
                     else -> MEDIA_JSON_LIMIT
                 }
                 if (connection.contentLengthLong > maximum) return badReply(request)
-                val payload = connection.inputStream.use { readBounded(it, maximum, active) }
-                if (!active()) null
+                val payload = connection.inputStream.use { readBounded(it, maximum) { alive() } }
+                if (!alive()) null
                 else if (payload == null) badReply(request)
                 else decode(request, status, connection.contentType, payload)
             }
-        } catch (_: Exception) {
-            if (!active()) null
+        } catch (e: Exception) {
+            // A deliberate page cancellation is not a network failure and must not create a
+            // failure/confirmation banner, especially for writes that never reached the server.
+            if (!alive()) null
             else if (request.mutation) unconfirmed()
-            else MimiNativeReply.Failure("unavailable", "服务暂不可用，请稍后重试")
+            else MimiNativeReply.Failure("unavailable", RequestFailures.message(e))
         } finally {
-            connection?.disconnect()
+            unregister?.invoke()
+            runCatching { connection?.disconnect() }
         }
     }
 

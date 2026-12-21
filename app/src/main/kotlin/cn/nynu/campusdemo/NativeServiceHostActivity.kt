@@ -485,7 +485,7 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
                         host.contentResolver, android.provider.Settings.Secure.ANDROID_ID))
                     if (body.toString().toByteArray(Charsets.UTF_8).size > 30000) return@execute
                     val connection = Http.open("POST", origin + "/v1/error-report", 8000, 12000,
-                        mapOf("X-NYNU-Version" to code.toString()))
+                        ClientHeaders.headers(host))
                     try {
                         Http.writeJson(connection, body.toString())
                         connection.responseCode

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -140,6 +141,14 @@ internal class LibrarySync @Throws(Exception::class) constructor(
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) callbacks.post { if (view === web) finish("network") }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view === web) {
+                    AccountSync.debug("library reader renderer gone crashed=" + detail.didCrash())
+                    finish("renderer")
+                }
+                return true
             }
         }
         attach(view)

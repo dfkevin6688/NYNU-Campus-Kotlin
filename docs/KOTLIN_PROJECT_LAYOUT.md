@@ -1,36 +1,45 @@
-# Kotlin 原生工程入口（原 0.7 内部线）
+# 工程目录与架构
 
-这是 `main`（当前公开版本 `0.1.1 / 2`；首个公开版本 `0.1.0 / 1`，2026-12-18；`0.7.0 / 57` 仅为未上线内部开发版本）的目录图：纯 Kotlin + Jetpack Compose 原生线，运行时无 `.java` 源码，源码目录统一为 `app/src/<sourceSet>/kotlin` 与 `native-shared/src/main/kotlin`（原 `java` 目录已全部改名）。当前 Kotlin 原生线不兼容 0.6.x / Legacy 旧版本，旧 Java 正式工程与旧 WebView 页面不在本树。先看 [技术文档索引](README.md)。包名、组件全名与 Android 资源名称不随目录整理而变。
+> 本仓库为南师一览 Android 主应用源码，仅包含主应用正常构建与运行的模块、构建文件及精选参考文档；不包含采集助手、服务端源码、部署工具或开发过程记录。
 
-|要改什么|从哪里开始|
-|--|--|
-|Android 入口、顶层导航|app/src/debug/kotlin/cn/nynu/campusdemo/ 的 CampusActivity、CampusShell、GlassNavigation；不要从旧 Java MainActivity 寻找。|
-|首页、首页小组件及排序|app/src/debug/kotlin/cn/nynu/campusdemo/feature/home/|
-|U净洗衣业务、收藏及设备列表|同一源码根目录的 feature/laundry/|
-|咪咪、学习、图书馆、电量、喝水、二维码|分别从 feature/cats、learning、library、power、water、qr 进入；跨页共用的启动、会话与宿主不要在功能下另造一套。|
-|课表网格、日期、样式与计划投影|debug 源码根目录的 feature/timetable/；跨课表/成绩/培养方案的 CourseCorrection 和同时托管登录、会话、首页状态的 ScheduleRepository 不按类名前缀搬到课表私有目录。|
-|教务学习|debug 下 feature/academic/：成绩、培养方案、空教室及结果、共享教务查询页面与仓库。|
-|校园轨迹|debug 下 feature/trajectory/：轨迹记录/页面、原生读取及官方页面读取边界。|
-|跨业务 Android 宿主|main 源码根目录的 host/：Activity 启动/界面生命周期、外部跳转、选择器回调、小组件事件及既有作用域工具。仅摆放通用宿主，不按 Host 前缀吸入实际业务。|
-|Kotlin 历史及数据库|同一源码根目录的 data/local/（CampusStore、CampusEncryptedStore、AccountHistory）；保留 Room 版本升级和既有表。|
-|普通资源、官方读页与本地电量备用|app/src/main/assets/（静态数据、官方脚本、当前备用页）、app/src/debug/assets/（备用控制器）。普通 APK 未打包历史脚本。|
-|包变体、设备专项|app/build.gradle（debug、perf 性能验证、developerOnly、nativeProof）、app/src/developerOnly、app/src/nativeProof；R8 规则 `app/proguard-rules.pro`、基线 `app/src/main/baseline-prof.txt`；本机路径在 local.properties，不属于技术文稿，勿搬动。|
-|后端与工具|server/ 是后端唯一维护源；工程总自检仍从根目录 verify.py；零散验证不应加到产品入口。|
-|当前测试与历史对照|tests/*.test.js 为日常 JS 回归，tests/fixtures/ 为有用样本，tests/compat-shell-archive/ 为历史模板和电量对照。Android 单测在 app/src/testDebug，隔离仪表测试在 app/src/androidTest。|
-|规范与接手|根目录 `README.md`、`开发规范.md`、`CHANGELOG.md`；[后端交接](../server/README.md)、[JS 分流及验证](KOTLIN_07_NATIVE_BOUNDARY.md)、[文档索引](README.md)。|
+## 模块与依赖
 
-历史结构第一批按职责移动 7 个首页、10 个洗衣、3 个本地存储文件。搬移前后逐文件核对 SHA-256；包名、源文件内容、Gradle 模块和数据库结构均未改变。历史报告中这些文件的旧根目录指编写当时的位置，同名文件可按本表查找。
+| 模块 | 路径 | 作用 |
+| --- | --- | --- |
+| 主应用 | `app/` | Android 应用（Kotlin + Jetpack Compose），页面、业务逻辑、网络/登录适配、本地数据库与资源 |
+| 共享原生逻辑 | `native-shared/` | 宿主通用逻辑、页面装配/恢复、更新文件 Provider、历史兼容辅助等，被主应用依赖 |
+| 地图核心 | `map-core/` | 校园地图解析/渲染/相机/手势/定位/导航/静态底图缓存等，被主应用依赖；依赖 `core:designsystem` |
+| 设计系统 | `core/designsystem/` | 主题、Mark/图标、服务界面公共组件，被主应用与 `map-core` 依赖 |
 
-第二批结构归位：课表 8、教务 9、轨迹 5、跨业务宿主 9，共 31 个文件保持原字节及 FQCN。两个结构批次合计 51 个。
+`settings.gradle` 仅包含 `:app`、`:native-shared`、`:map-core`、`:core:designsystem`。主应用包名 `cn.nynu.campus`，当前版本 `0.2.0`（`versionCode 4`）。
 
+## 主应用源码结构（`app/src/main/kotlin/cn/nynu/campusdemo/`）
 
-## 目录第三批 · 文稿与历史对照
+- `CampusActivity.kt`、`host/`：启动、宿主生命周期、页面切换与外部入口。
+- `data/local/`：Room/SQLCipher 本地数据库（`CampusStore` 等）、加密存储与迁移。
+- `common/`：HTTP、请求头、请求生命周期与公共工具。
+- `designsystem/`：应用内主题与部分界面适配（模块级组件在 `core/designsystem`）。
+- `feature/`：按功能划分的业务模块：
+  - `home/`：首页卡片、布局与快捷入口
+  - `timetable/`、`academic/`：课表、成绩、考试、培养方案、空教室与教务读取
+  - `cats/`：校园猫档案、照片墙、点赞/关注、公审与排行榜
+  - `library/`：图书馆检索、馆藏分布、个人借阅与 CAS/SSO 边界
+  - `map/`：校园地图界面、图层、定位、离线步行路线、室内平面与全景/航拍入口（底图/渲染核心在 `map-core`）
+  - `laundry/`、`water/`、`power/`、`learning/`、`trajectory/`、`qr/`：洗衣机、饮水、电费、学习通、行为轨迹与扫码
+  - `feedback/`：意见/课程反馈、建议与错误上报
+- `update/`、`widget/`：应用内更新与桌面小组件。
 
-馆藏、空调、课表和小组件的旧壳材料归入 [历史归档](../tests/compat-shell-archive/README.md) 下的四个子目录，9 个文件内容和原字节不变；运行业务、包名和 Gradle 模块不变。以前的目录名只作为旧提交路径，不再作为运行入口；历史记录见 CHANGELOG，现行文档见 [技术文档索引](README.md)。
+主应用资源在 `app/src/main/res` 与 `app/src/main/assets`；`app/src/main/assets/campus-map-sample/` 是合成样例地图（`demo=true`，仅用于演示与默认构建），真实地图不会进入本仓库。
 
-构建产物、Gradle/IDE 缓存、已知回退包以及本机配置不并入源码，也不做全盘清理。调试包的可取位置是 app/build/outputs/apk/debug/app-debug.apk；设备测试只在独立验证配置下运行。
+## 构建与资源边界
 
+- 正式/调试包默认使用合成样例地图；本机真实地图通过 `-PnynuCampusMapDir=<目录>` 显式注入，真实地图目录被 `.gitignore` 忽略。
+- 正式版默认隐藏暂不可用的在线高清实景下载入口；Debug 内部测试注入实现不包含在公开仓库中，公开构建产物不包含任何测试身份或模拟下载实现。
+- 公开仓库不包含服务端实现；应用通过可选的 `-PnynuServiceOrigin` 连接自有的兼容 HTTPS 服务，接口语义见[服务端接口总览](服务端接口总览.md)与[咪咪原生HTTP接口契约](咪咪原生HTTP接口契约.md)。
+- 本地数据：Room/SQLCipher 保存课表、缓存与匿名设备会话；账号密码由 Android Keystore 管理密钥加密保存于本机；退出登录/切换账号清除对应会话与凭据。
 
-本次仅清理 3 个已核实的临时产物（32,247,774 字节）：app/build/audit-power-proof/ 下两份对签名时拉取的独立测试 APK，以及 server/__pycache__/campus_service.cpython-313.pyc。后者可能随自检重新生成。未删除普通 Debug APK、B37 对比用回退包、草稿、工具、配置、缓存目录或旧 Kotlin 用户数据。
+## 验证入口
 
-验收：移动前后 9 个文件 SHA-256 一致；9 项定向、117 项 JS 和 1431 项 JVM 全过，verify.py 与普通 Debug/测试 APK 编译通过，47 个相对文档链接有效。普通 APK SHA-256 与整理前一致，仍是 24 个 JS（16 个官方文件原字节、8 个本地）；无历史测试归档入包。未安装、发布或访问生产。
+- 静态/资源/文档检查：`python3 scripts/verify_public.py`（可选 `--apk <debug-apk>` 检查构建产物隔离）。
+- JVM 单测：`./gradlew :app:testDebugUnitTest`。
+- 构建说明见[从源码构建与验证](从源码构建与验证.md)。

@@ -1,9 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.TRANSMIT_IR"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- 扫码只是可选入口：无摄像头设备（如部分平板/ChromeOS）仍应可安装 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-permission android:name="android.permission.REORDER_TASKS"/>
     <uses-permission android:name="android.permission.GET_TASKS"/>
     <queries>
@@ -14,6 +18,33 @@
             android:screenOrientation="portrait" android:theme="@style/zxing_CaptureTheme"
             android:configChanges="orientation|keyboardHidden" />
         <activity android:name=".LibraryLoginActivity" android:exported="false" android:theme="@style/LibrarySyncTheme" />
+        <!-- 校园地图：应用内部全屏页，无定位权限、无导出；只接收一条地点原文 -->
+        <activity android:name=".feature.map.CampusMapActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
+        <!-- P2.5 官方在线全景/航拍播放器：独立全屏 WebView，只接收 sceneId，不导出 -->
+        <activity android:name=".feature.map.CampusPanoramaActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+        <activity android:name=".ToolsActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LearningTaskActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ServiceActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
+        <activity android:name=".CompatibilityTimetableActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CampusActivity" android:exported="true"
+            android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
+            android:icon="@mipmap/ic_launcher" android:theme="@style/CampusLaunchTheme">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="cn.nynu.campusdemo.SHORTCUT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
         <receiver android:name=".CampusWidget$Week" android:exported="false" android:label="@string/widget_week">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
