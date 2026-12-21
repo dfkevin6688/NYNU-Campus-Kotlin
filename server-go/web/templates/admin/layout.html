@@ -1,0 +1,22 @@
+{{define "layout"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · 南师一览管理</title>
+<link rel="stylesheet" href="{{.CSSHref}}">
+<script src="{{.ScriptHref}}" defer></script>
+</head>
+<body>
+<div class="admin-frame">
+<aside class="sidebar">
+<a class="brand-lockup" href="{{.Root}}"><span class="brand-mark" aria-hidden="true">南</span><span>南师一览<small>管理后台</small></span></a>
+<nav class="admin-nav" aria-label="管理页面">{{.Nav}}</nav>
+</aside>
+<main class="shell">
+<header class="mast"><div><p class="eyebrow">管理工作台</p><h1>{{.Title}}</h1><p class="sub">{{.Subtitle}}</p></div></header>
+{{.Content}}
+</main>
+</div>
+</body>
+</html>{{end}}

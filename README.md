@@ -1,16 +1,16 @@
 # 南师一览
 
-南师一览是为南阳师范学院（南阳师范 / NYNU）学生开发的非官方 Android 校园助手，采用 Kotlin 和 Jetpack Compose 构建。打开首页就能看到下一节课，还可以查空教室、看洗衣机是否空闲，或翻翻校园猫的相册。
+南师一览（NYNU Campus）是为南阳师范学院（南阳师范 / NYNU）学生开发的**非官方** Android 校园助手，使用 **Kotlin、Jetpack Compose、Go、SQLite** 构建。打开首页就能看到下一节课，还可以查空教室、看洗衣机是否空闲，或翻翻校园猫的相册。仓库同时提供 Android 客户端与自建服务端 Go 源码。
 
-**[下载 0.1.2 APK](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/download/v0.1.2/nynu-campus-0.1.2-3.apk)** · [全部版本](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases) · [构建指南](docs/从源码构建与验证.md) · Android 8.0 及以上
+**[下载 0.1.2 APK](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/download/v0.1.2/nynu-campus-0.1.2-3.apk)** · [全部版本](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases) · [Android 构建指南](docs/从源码构建与验证.md) · [Go 服务端说明](server-go/README.md) · Android 8.0 及以上
 
 ## 0.2.0 开发版预览
 
-| 首页 | 周课表 | 洗衣服务 | 南师咪咪 |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/images/home-preview.png" alt="首页展示正在上的课和今日安排" width="210"> | <img src="docs/images/timetable-preview.png" alt="按周查看课程、时间和上课地点" width="210"> | <img src="docs/images/laundry-preview.png" alt="查看收藏的洗衣机是否空闲" width="210"> | <img src="docs/images/cats-preview.png" alt="按状态浏览南师咪咪校园猫档案" width="210"> |
+| 首页 | 周课表 | 洗衣服务 |
+| :---: | :---: | :---: |
+| <img src="docs/images/home-preview.png" alt="首页展示正在上的课和今日安排" width="230"> | <img src="docs/images/timetable-preview.png" alt="按周查看课程、时间和上课地点" width="230"> | <img src="docs/images/laundry-preview.png" alt="查看收藏的洗衣机是否空闲" width="230"> |
 
-截图中的课程、设备状态和互动数据均为模拟数据。0.2.0 尚未发布，当前公开版为 0.1.2。
+截图中的课程与设备状态均为模拟数据。0.2.0 尚未发布，当前公开版为 0.1.2；本次只更新源码，不上传开发版 APK。
 
 ### 新增校园地图与步行导航
 
@@ -18,7 +18,7 @@
 - **逛校园**　切换 45° 实景和 2.5D 示意底图，按类别查看校园点位。
 - **步行导航（试验）**　从当前位置或地图选点出发，离线规划路线。导航时可查看剩余距离和预计用时，偏离路线后可重新规划。楼栋入口未经核实时，路线只规划到附近道路。
 
-公开源码只附带三栋虚拟楼的示例地图。真实校园底图和步行路网用于内部验证，公开样例不提供真实校园导航。高清实景下载暂未开放。
+公开源码只附带三栋虚拟楼的示例地图。真实校园底图和步行路网不公开，公开样例不提供真实校园导航。高清实景下载暂未开放。
 
 ## 核心功能
 
@@ -28,35 +28,56 @@
 - **校园生活**：慧生活扫码接水与消费记录；U净洗衣机收藏与空闲状态；吹风机扫码；宿舍电量与趋势；格力空调红外遥控（需手机支持红外）。
 - **图书馆**：馆藏检索（馆藏地、可借数量、到期日）、我的图书馆借阅与借阅历史。
 - **咪咪档案**：校园猫公开档案、搜索、照片墙、点赞、关注、上传公审、纠错与排行榜；不登录也可浏览。
-- **其他**：行为轨迹同步、进度反馈（需服务端）、首页桌面小组件与快捷方式。
+- **自建服务端**：统一的 Go HTTP 服务，提供更新清单、业务接口、校园猫相册、管理后台与可选的高清资源受控分发，数据保存在本机 SQLite 和媒体目录。
 
-## 公开样例、真实资源与实验功能
+## 快速开始
 
-| 类型 | 说明 |
-| --- | --- |
-| 公开样例数据 | 仓库默认只带主应用的**合成样例地图**：`app/src/main/assets/campus-map-sample/`（3 栋示例楼与示例房间，`demo=true`）。公开构建、公开 APK 与公开 CI 只使用该样例数据。 |
-| 真实校园地图 | 真实 GIS 底图、室内平面、全景索引、真实路网等只在本机生成到 `app/campus-map-generated/`（已 gitignore），构建时通过 `-PnynuCampusMapDir=app/campus-map-generated` 显式注入；不进入公开仓库和公开 APK。 |
-| 服务端能力 | 本仓库只包含 Android 主应用，不含服务端源码或部署工具。使用统计默认关闭；更新、反馈等能力默认不连接任何服务器。只有构建时显式提供 `-PnynuServiceOrigin=https://your-domain.example/nynu` 且配置兼容的 HTTPS 自有服务才启用；客户端标识头只发往该自有服务，不附加到学校域名。 |
-| 实验功能 | 校园地图（45° 实景 / 2.5D 静态底图缓存、在线官方全景与航拍、室内平面、离线步行路线与动态导航试验）仍在现场核验阶段，主线可构建但不承诺随最新公开版发布；在线高清实景下载入口暂不向正式版开放；步行路线由公开道路几何推断，**入口、围挡、门禁与通行性均未逐点核实**，界面保留“试验 · 未实测”提示，请勿作为唯一出行依据。 |
+### Android 客户端
 
-## 非官方与隐私说明
+需要 **JDK 17+**、**Android SDK Platform 37**（包 `platforms;android-37.0`）、**Android SDK Build-Tools 36.0.0** 和 Python 3（仅公开自检）。也可用 Android Studio 打开仓库根目录，等待 Gradle Sync 后运行 `app`。
 
-本项目由个人开发，课表、成绩、余额与借阅信息以对应官方平台为准。[旧版项目](https://github.com/dfkevin6688/NYNU-Campus) 已归档，当前版本不兼容旧版 0.6.x 的本地数据。
+```powershell
+# Windows：在仓库根目录构建公开样例 Debug APK
+.\gradlew.bat :app:assembleDebug
 
-- 账号密码、验证码、Cookie、token 只在本机与对应官方站点之间使用，不写入日志、不提交到仓库。登录页可勾选「记住密码」，凭据由 Android Keystore 管理密钥加密保存在本机，可在「我的 → 登录设置」关闭并删除。
-- 使用统计为自愿开启；进度反馈只发送你主动填写的内容与可选图片，不携带 Cookie 或学号。请勿在反馈、Issue 或截图中填写或上传密码、token、原始定位 ZIP、未脱敏截图或他人个人信息。
-- 本项目的自建服务不是学校官方系统的登录代理，也不会把学校账号密码转发给第三方。
-- 详见[隐私与数据说明](docs/从源码构建与验证.md#隐私与数据)。
+# 可选：指定自建的 HTTPS 服务端地址
+.\gradlew.bat :app:assembleDebug -PnynuServiceOrigin=https://campus.example.edu/nynu
+```
 
-## 从源码构建与自检
+```bash
+# Linux / macOS：在仓库根目录
+./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug -PnynuServiceOrigin=https://campus.example.edu/nynu
+python3 scripts/verify_public.py
+```
 
-需要 JDK 17+、Android SDK Platform 37 与 Build Tools 36.0.0，使用仓库内 Gradle Wrapper。Linux / macOS 可运行 `./gradlew :app:assembleDebug`，Windows 使用 `gradlew.bat :app:assembleDebug`；公开自检运行 `python3 scripts/verify_public.py`。
+调试包输出在 `app/build/outputs/apk/debug/app-debug.apk`。不传 `-PnynuServiceOrigin` 时不连接自建服务；公共仓库只带 `demo=true` 的**合成样例地图**（三栋虚拟楼），真实地图不入库，二者不要混用。更多构建、测试和隐私说明见 [Android 构建指南](docs/从源码构建与验证.md)。
 
-调试包名 `cn.nynu.campus.dev`，输出在 `app/build/outputs/apk/debug/`。真实地图注入、Perf 性能验证构建、服务地址注入、单测/CI 与版本兼容说明见[从源码构建与验证](docs/从源码构建与验证.md)。
+### Go 服务端
+
+需要 **Go 1.26.3**；SQLite 驱动和 WebP 编码器均可用纯 Go 构建，基础运行不需要单独安装 SQLite、libwebp 或 C 编译器。以下命令在仓库的 `server-go` 目录执行（Bash / Linux / macOS / Git Bash）：
+
+```bash
+cd server-go
+go mod download
+export NYNU_ADMIN_PASSWORD="$(openssl rand -base64 24)"   # 记下生成的本地密码，不要提交
+go run ./cmd/migrate -db data/service.sqlite3
+go run ./cmd/campus -migrate
+# 另一个终端检查：curl -fsS http://127.0.0.1:8790/healthz
+```
+
+默认监听 `127.0.0.1:8790`，数据库在 `data/service.sqlite3`，媒体目录在 `data/cats`。管理员凭据没有默认密码：使用环境变量 `NYNU_ADMIN_PASSWORD`（至少 16 位），用户名固定为 `admin`，登录入口是 `http://127.0.0.1:8790/admin`。Windows PowerShell 的环境变量写法、自检测试、WebP 说明、Nginx HTTPS 示例及备份恢复见 [Go 服务端说明](server-go/README.md)。
+
+## 公开范围与隐私
+
+- **Android**：仅公开主应用所需源码、共享模块、Gradle Wrapper、Room DDL 历史、公开测试、CI、精简文档与三张模拟数据预览图。不包含真实地图、高清瓦片、真实路网、独立采集工具、签名材料、APK、数据库、真实照片或反馈。
+- **Go 服务端**：仅公开可构建的 Go 源码、数据库迁移、管理后台静态资源、合成数据测试、安全的通用配置示例与构建/备份脚本。旧 Python 服务端及其部署、内部验收记录、个人服务器配置、真实数据与二进制均不公开。
+- 服务端及 Android 默认构建不连接生产服务器。请勿在 Issue、日志或截图中提交管理员密码、设备令牌、数据库、备份或未脱敏照片。
 
 ## 文档
 
-- [文档索引](docs/README.md)：按用户、开发与参考分类
+- [文档索引](docs/README.md)：Android 参考文档与公开范围
+- [Go 服务端说明](server-go/README.md)：本地运行、管理后台、WebP、自建 HTTPS、备份恢复
 - [工程目录与架构](docs/KOTLIN_PROJECT_LAYOUT.md) · [从源码构建与验证](docs/从源码构建与验证.md)
 - [服务端接口总览](docs/服务端接口总览.md) · [咪咪原生HTTP接口契约](docs/咪咪原生HTTP接口契约.md)
 - [历史版本与兼容性](docs/历史版本与兼容性.md) · [接口逆向与致谢](docs/接口逆向与致谢.md)
@@ -64,4 +85,4 @@
 
 ## 致谢与许可
 
-图标为 AI 辅助制作的「月季书页」原创设计，背景纹理由程序生成。感谢社区公开的接口经验与开源实现（见[接口逆向与致谢](docs/接口逆向与致谢.md)）。本项目采用 [GNU GPL v3.0](LICENSE)。
+图标为 AI 辅助制作的「月季书页」原创设计，背景纹理由程序生成。感谢社区公开的接口经验与开源实现（见[接口逆向与致谢](docs/接口逆向与致谢.md)）。Android 客户端与 Go 服务端源码统一适用仓库根目录的 [GNU GPL v3.0](LICENSE)；Go 第三方依赖保留各自许可证，详见 [第三方依赖许可](server-go/THIRD_PARTY_NOTICES.md)。

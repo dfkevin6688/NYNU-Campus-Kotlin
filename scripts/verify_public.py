@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Public main-app repository checks (no private data, no server/collector, no real map).
+"""Public repository checks for the Android client and Go backend.
 
-Usage:  python scripts/verify_public.py [--apk <built-debug-apk>]
+The public tree may contain the main Android app, its shared modules, synthetic
+sample maps, reviewed Go production sources/assets/tests, curated docs and
+hardened examples. Real maps, legacy Python server, private data, credentials,
+internal reports and build artifacts are refused.
+
+Usage: python3 scripts/verify_public.py [--apk <built-debug-apk>]
 """
 import argparse
 import hashlib
@@ -9,11 +14,106 @@ import io
 import json
 import os
 import re
+import struct
 import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAILURES = []
+
+TEXT_SUFFIXES = (".kt", ".java", ".js", ".css", ".html", ".xml", ".gradle", ".json", ".md", ".py",
+                 ".yml", ".yaml", ".txt", ".properties", ".pro", ".go", ".mod", ".sum", ".sh",
+                 ".sql", ".example", ".gitignore", ".gitattributes")
+
+# Explicit allowlist for server-go. This is intentionally an exact file list, not
+# a directory copier: legacy migration/rollback code, internal reports, perf
+# tools, production deployment files and binaries are not part of the public set.
+SERVER_GO_ALLOWED = frozenset({
+    "server-go/go.mod",
+    "server-go/go.sum",
+    "server-go/README.md",
+    "server-go/THIRD_PARTY_NOTICES.md",
+    "server-go/cmd/backup/main.go",
+    "server-go/cmd/campus/main.go",
+    "server-go/cmd/migrate/main.go",
+    "server-go/migrations/0001_init.sql",
+    "server-go/migrations/embed.go",
+    "server-go/web/embed.go",
+    "server-go/web/static/admin/admin.css",
+    "server-go/web/static/admin/admin.js",
+    "server-go/web/templates/admin/layout.html",
+    "server-go/internal/admin/admin.go",
+    "server-go/internal/admin/dashboard.go",
+    "server-go/internal/admin/manage.go",
+    "server-go/internal/admin/monitor.go",
+    "server-go/internal/admin/pages.go",
+    "server-go/internal/admin/util.go",
+    "server-go/internal/apierr/apierr.go",
+    "server-go/internal/apputil/apputil.go",
+    "server-go/internal/apputil/pyjson.go",
+    "server-go/internal/auth/auth.go",
+    "server-go/internal/backup/backup.go",
+    "server-go/internal/backup/safety_test.go",
+    "server-go/internal/campusmap/hd.go",
+    "server-go/internal/campusmap/identity.go",
+    "server-go/internal/cats/admin_ops.go",
+    "server-go/internal/cats/catalog.go",
+    "server-go/internal/cats/cleanup.go",
+    "server-go/internal/cats/gallery.go",
+    "server-go/internal/cats/helpers.go",
+    "server-go/internal/cats/notes_appeals.go",
+    "server-go/internal/cats/photos.go",
+    "server-go/internal/cats/review.go",
+    "server-go/internal/cats/service.go",
+    "server-go/internal/config/config.go",
+    "server-go/internal/config/config_test.go",
+    "server-go/internal/database/database.go",
+    "server-go/internal/database/stats.go",
+    "server-go/internal/feedback/feedback.go",
+    "server-go/internal/httpapi/hd.go",
+    "server-go/internal/httpapi/helpers.go",
+    "server-go/internal/httpapi/jsonutil.go",
+    "server-go/internal/httpapi/middleware.go",
+    "server-go/internal/httpapi/mimi.go",
+    "server-go/internal/httpapi/monitor.go",
+    "server-go/internal/httpapi/ratelimit.go",
+    "server-go/internal/httpapi/respond.go",
+    "server-go/internal/httpapi/server.go",
+    "server-go/internal/httpapi/v1.go",
+    "server-go/internal/media/exif.go",
+    "server-go/internal/media/media.go",
+    "server-go/internal/media/media_test.go",
+    "server-go/internal/media/webp_backend.go",
+    "server-go/internal/media/webp_backend_dynamic.go",
+    "server-go/internal/media/webp_backend_nodynamic.go",
+    "server-go/internal/media/webp_backend_test.go",
+    "server-go/internal/monitor/monitor.go",
+    "server-go/internal/monitor/monitor_test.go",
+    "server-go/internal/statistics/statistics.go",
+    "server-go/internal/update/update.go",
+    "server-go/tests/android_contract_test.go",
+    "server-go/tests/backup_test.go",
+    "server-go/tests/concurrency_test.go",
+    "server-go/tests/core_test.go",
+    "server-go/tests/env_test.go",
+    "server-go/tests/hd_test.go",
+    "server-go/tests/robustness_test.go",
+    "server-go/tests/v1_test.go",
+    "server-go/deploy/backup.sh",
+    "server-go/deploy/build-linux.sh",
+    "server-go/deploy/healthcheck.sh",
+    "server-go/deploy/nynu-campus-go.env.example",
+    "server-go/deploy/restore.sh",
+    "server-go/deploy/verify-backup.sh",
+})
+
+GO_MODULES = (
+    "github.com/gen2brain/webp", "github.com/go-chi/chi/v5", "golang.org/x/image",
+    "modernc.org/sqlite", "github.com/dustin/go-humanize", "github.com/ebitengine/purego",
+    "github.com/google/uuid", "github.com/mattn/go-isatty", "github.com/ncruces/go-strftime",
+    "github.com/remyoudompheng/bigfft", "golang.org/x/sys", "modernc.org/libc",
+    "modernc.org/mathutil", "modernc.org/memory",
+)
 
 
 def check(label, condition, detail=""):
@@ -37,12 +137,12 @@ def rel_files(base):
 
 
 def read(rel):
-    with io.open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+    with io.open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8") as fh:
         return fh.read()
 
 
 def exists(rel):
-    return os.path.exists(os.path.join(ROOT, rel))
+    return os.path.exists(os.path.join(ROOT, *rel.split("/")))
 
 
 def verify_sample_map():
@@ -96,19 +196,109 @@ def verify_apk(path):
         check("APK contains no Debug-only fixture / preview / test identity implementation", not present, str(present))
 
 
+def check_screenshot(path):
+    raw = open(os.path.join(ROOT, *path.split("/")), "rb").read()
+    if raw[:8] != b"\x89PNG\r\n\x1a\n" or len(raw) < 24:
+        return None
+    return struct.unpack(">II", raw[16:24])
+
+
+def verify_server_go(tree_files, ci):
+    actual = {f for f in tree_files if f.startswith("server-go/")}
+    extra = sorted(actual - SERVER_GO_ALLOWED)
+    missing = sorted(SERVER_GO_ALLOWED - actual)
+    check("server-go public file allowlist is exact (no private/extra files)", not extra and not missing,
+          "extra=%s missing=%s" % (extra[:5], missing[:5]))
+    check("Go production entrypoints, migrations, admin assets and server README exist",
+          all(exists(p) for p in ("server-go/cmd/campus/main.go", "server-go/cmd/migrate/main.go",
+                                  "server-go/cmd/backup/main.go", "server-go/migrations/0001_init.sql",
+                                  "server-go/migrations/embed.go", "server-go/web/embed.go",
+                                  "server-go/web/templates/admin/layout.html", "server-go/web/static/admin/admin.js",
+                                  "server-go/web/static/admin/admin.css", "server-go/README.md")))
+    gomod = read("server-go/go.mod")
+    check("Go module is nynu-campus/server-go on Go 1.26.3 with audited direct dependencies",
+          "module nynu-campus/server-go" in gomod and re.search(r"^go 1\.26\.3\s*$", gomod, re.M) is not None
+          and all(m in gomod for m in ("github.com/gen2brain/webp v0.6.4", "github.com/go-chi/chi/v5 v5.5.0",
+                                       "golang.org/x/image v0.49.0", "modernc.org/sqlite v1.64.0")))
+    notices = read("server-go/THIRD_PARTY_NOTICES.md")
+    check("third-party notices cover every module declared in go.mod",
+          all(m in notices for m in GO_MODULES) and "GNU GPL v3.0" in notices)
+    sql = read("server-go/migrations/0001_init.sql")
+    check("Go database initialization migration is schema-only embedded SQL",
+          "CREATE TABLE catalog_state" in sql and "CREATE TABLE devices" in sql
+          and "go:embed *.sql" in read("server-go/migrations/embed.go"))
+    web_js = read("server-go/web/static/admin/admin.js")
+    bootstrap = read("server-go/internal/httpapi/server.go")
+    check("Go admin UI is embedded and protected by Basic auth",
+          "go:embed templates/admin/*.html static/admin/*" in read("server-go/web/embed.go")
+          and "requireAdmin" in bootstrap and "AdminHeader" in read("server-go/internal/auth/auth.go"))
+    env_example = read("server-go/deploy/nynu-campus-go.env.example")
+    admin_lines = [line.strip() for line in env_example.splitlines() if re.match(r"^NYNU_ADMIN_PASSWORD\s*=", line.strip())]
+    check("example environment has no default usable admin password",
+          admin_lines == ["NYNU_ADMIN_PASSWORD="] and "NYNU_HD_ENABLED=0" in env_example
+          and "NYNU_ENV=development" in env_example)
+    backup_go = read("server-go/internal/backup/backup.go")
+    check("backup/restore cleanup is confined to uniquely created staging directories",
+          all(s in backup_go for s in ("func removeOwnedStage(", "func validStageName(", "os.MkdirTemp(",
+                                       "O_EXCL", "filepath.Dir(cleanDir) != cleanParent"))
+          and "os.RemoveAll(path)" not in backup_go and "os.RemoveAll(stage" not in backup_go)
+    scripts = sorted(p for p in actual if p.endswith(".sh"))
+    bad_scripts = []
+    for rel in scripts:
+        text = read(rel)
+        if ("set -euo pipefail" not in text or re.search(r"(?m)^\s*rm\s+-[A-Za-z]*[rf]", text)
+                or re.search(r"(?i)rmtree|remove-item|shutil\.rmtree", text)
+                or any(word in text for word in ("sudo ", "systemctl ", "/etc/systemd/", "userdel "))):
+            bad_scripts.append(rel)
+    check("all public server scripts use strict mode and contain no recursive/root cleanup",
+          scripts == sorted(p for p in SERVER_GO_ALLOWED if p.endswith(".sh")) and not bad_scripts, str(bad_scripts))
+    go_markers = ("WorkBuddy", "896MiB", "Alibaba Cloud Linux", "G18", "G19", "G23", "legacy_schema.json",
+                  "/var/lib/nynu-campus", "legacy-migrate", "rollback-export", "docs/artifacts")
+    marker_hits = []
+    for rel in sorted(actual):
+        if not rel.endswith(TEXT_SUFFIXES):
+            continue
+        text = read(rel)
+        marker_hits.extend(rel + ":" + marker for marker in go_markers if marker in text)
+    check("server-go contains no internal reports, host sizing, legacy tools or private paths",
+          not marker_hits, str(marker_hits[:4]))
+    check("Go CI job runs gofmt, go vet, go test and Linux pure-Go build with synthetic data",
+          all(s in ci for s in ("  go:\n", "actions/setup-go@v7", "go-version-file: server-go/go.mod",
+                                 "gofmt -l .", "go vet -tags nodynamic ./...",
+                                 "go test -count=1 -tags nodynamic ./...", "bash deploy/build-linux.sh ci",
+                                 "sha256sum -c SHA256SUMS")) and "CGO_ENABLED: '0'" in ci)
+    readme = read("server-go/README.md")
+    check("Go README documents required setup, admin init, WebP, client origin, HTTPS and backup/restore",
+          all(s in readme for s in ("Go 1.26.3", "SQLite", "WebP", "NYNU_ADMIN_PASSWORD",
+                                    "-PnynuServiceOrigin=https://campus.example.edu/nynu",
+                                    "nginx", "cmd/backup backup", "cmd/backup verify", "cmd/backup restore",
+                                    "管理员没有默认密码", "不提供默认管理员密码")))
+    return web_js
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apk", help="Optional built sample Debug APK to inspect")
     args = ap.parse_args()
 
-    # Layout and Gradle dependencies
+    # Layout, public modules and the Android/Gradle build.
     required_dirs = ("app", "core/designsystem", "map-core", "native-shared", "gradle/wrapper",
-                     ".github/workflows", "scripts", "docs", "docs/images")
-    check("required main-app modules exist", all(os.path.isdir(os.path.join(ROOT, d)) for d in required_dirs))
-    for forbidden in ("map-collector", "server", "server-go", "tests", "local-private", "dist",
+                     ".github/workflows", "scripts", "docs", "docs/images", "server-go",
+                     "server-go/internal", "server-go/migrations", "server-go/web", "server-go/deploy")
+    check("required Android and Go modules/directories exist",
+          all(os.path.isdir(os.path.join(ROOT, d)) for d in required_dirs))
+    for forbidden in ("map-collector", "server", "tests", "local-private", "dist",
                       "artifacts", "backups", "app/src/developerOnly", "app/src/debug",
                       "app/src/nativeProof", "app/src/androidTest", "verify.py", "verify_public.py",
-                      "scripts/campus-map", "scripts/export_public.py", "开发规范.md"):
+                      "scripts/campus-map", "scripts/export_public.py", "开发规范.md",
+                      "server-go/.tmp", "server-go/dist", "server-go/bin", "server-go/data",
+                      "server-go/docs", "server-go/scripts", "server-go/deploy/prod",
+                      "server-go/deploy/linux-isolated-test", "server-go/deploy/go-build.sh",
+                      "server-go/deploy/verify-linux.sh", "server-go/deploy/package-isolated.sh",
+                      "server-go/deploy/package-production.sh", "server-go/deploy/migrate-legacy.sh",
+                      "server-go/cmd/legacy-migrate", "server-go/cmd/rollback-export",
+                      "server-go/internal/legacymigrate", "server-go/internal/rollback",
+                      "server-go/tests/testdata"):
         check("forbidden path absent: " + forbidden, not exists(forbidden))
     settings = read("settings.gradle")
     check("settings includes only app dependencies",
@@ -148,15 +338,14 @@ def main():
     check("Room schema history 1..5 exported as DDL-only JSON (no user data)",
           schema_ok and not dirty_schema, str((schema_files, dirty_schema)))
     ci = read(".github/workflows/public-ci.yml")
-    check("public CI present with main-app Debug/Perf/Release tasks",
+    check("public CI keeps Android Debug/Perf/Release tasks and repository checks",
           "scripts/verify_public.py" in ci
           and ":app:testDebugUnitTest" in ci
           and ":app:assembleDebug" in ci and ":app:assemblePerf" in ci
-          and ":app:assembleRelease" in ci
-          and "map-collector" not in ci)
+          and ":app:assembleRelease" in ci and "map-collector" not in ci)
 
-    # Public source isolation
-    check("production source and sample assets exist",
+    # Public source isolation.
+    check("Android production source and sample assets exist",
           exists("app/src/main/kotlin/cn/nynu/campusdemo/host/CampusActivity.kt")
           and exists("app/src/main/AndroidManifest.xml")
           and exists("app/src/main/assets/campus-map-sample/campus-map/manifest.json"))
@@ -175,7 +364,7 @@ def main():
     for f in tree_files:
         if f in ("scripts/verify_public.py", ".github/workflows/public-ci.yml"):
             continue
-        if f.endswith((".kt", ".java", ".js", ".xml", ".gradle", ".json", ".md", ".py", ".yml", ".txt")):
+        if f.endswith(TEXT_SUFFIXES):
             try:
                 text = io.open(os.path.join(ROOT, f), encoding="utf-8", errors="ignore").read()
             except OSError:
@@ -189,27 +378,33 @@ def main():
                   or f.startswith("app/src/main/assets/campus-map/")
                   or re.search(r"/point_W\d+\.(jpg|jpeg|png|webp)$", f, re.I)
                   or re.search(r"/assets/collector/", "/" + f)
-                  or f.endswith((".zip", ".apk", ".aab", ".db", ".sqlite3", ".jks", ".keystore", ".log"))]
-    check("no real map/collector/private artifacts or archives in public tree",
+                  or f.endswith((".zip", ".apk", ".aab", ".db", ".sqlite", ".sqlite3", ".jks", ".keystore",
+                                 ".log", ".exe", ".dll", ".dylib", ".so", ".bin", ".pyc", ".bak"))]
+    check("no real map/collector/private artifacts or compiled archives in public tree",
           not bad_assets, str(bad_assets[:4]))
     verify_sample_map()
+    verify_server_go(tree_files, ci)
 
-    # Secrets / personal paths
-    secret_pat = re.compile(r"(BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|C:/Users/|C:\\\\Users\\\\|/Users/[A-Za-z0-9_-]+/|WorkBuddy/)")
+    # Secrets / personal paths across Android, docs and Go text.
+    secret_pat = re.compile(
+        r"(?i)(-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+        r"|C:/Users/|C:\\\\Users\\\\|/Users/[A-Za-z0-9_-]+/|WorkBuddy/"
+        r"|/home/[A-Za-z0-9_-]+/|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,})")
     leaks = []
     for f in tree_files:
         if f in ("gradlew.bat", "scripts/verify_public.py"):
             continue
-        if f.endswith((".kt", ".java", ".js", ".xml", ".gradle", ".json", ".md", ".py", ".yml", ".txt", ".properties", ".pro")):
+        if f.endswith(TEXT_SUFFIXES) or os.path.basename(f) in (".gitignore", ".gitattributes"):
             try:
                 text = io.open(os.path.join(ROOT, f), encoding="utf-8", errors="ignore").read()
             except OSError:
                 continue
             if secret_pat.search(text):
                 leaks.append(f)
-    check("no personal absolute paths / private keys in public text files", not leaks, str(leaks[:4]))
+    check("no personal absolute paths / private keys / real cloud tokens in public text files",
+          not leaks, str(leaks[:4]))
 
-    # Curated docs and relative links
+    # Curated docs, rendered screenshots and relative links.
     allowed_docs = {
         "README.md", "CHANGELOG.md",
         "docs/README.md", "docs/从源码构建与验证.md", "docs/KOTLIN_PROJECT_LAYOUT.md",
@@ -218,12 +413,33 @@ def main():
         "docs/images/home-preview.png",
         "docs/images/timetable-preview.png",
         "docs/images/laundry-preview.png",
-        "docs/images/cats-preview.png",
     }
     actual_docs = {f for f in tree_files if f.startswith("docs/")}
     expected_docs = {f for f in allowed_docs if f.startswith("docs/")}
-    check("docs contains only curated public reference files", actual_docs == expected_docs,
-          "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
+    check("docs contains only curated public reference files and three simulated previews",
+          actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
+    readme = read("README.md")
+    first_screen = readme.split("## 0.2.0", 1)[0]
+    check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
+          all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
+                                                "Kotlin", "Jetpack Compose", "Go", "SQLite"))
+          and "releases/download/v0.1.2/nynu-campus-0.1.2-3.apk" in first_screen)
+    check("README has concise Quick Start for both Android and Go",
+          "## 快速开始" in readme and "### Android 客户端" in readme and "### Go 服务端" in readme
+          and "assembleDebug" in readme and "go run ./cmd/migrate" in readme
+          and "go run ./cmd/campus -migrate" in readme and "server-go/README.md" in readme)
+    check("README has no removed-module references or broken guidance",
+          all(word not in readme for word in ("map-collector", "采集助手", "server/README", "python verify_public.py",
+                                               "本仓库只包含 Android 主应用", "cats-preview.png"))
+          and "scripts/verify_public.py" in readme)
+    screenshots = re.findall(r'<img\s+[^>]*src="(docs/images/[^"]+)"', readme)
+    expected_images = {"docs/images/home-preview.png", "docs/images/timetable-preview.png", "docs/images/laundry-preview.png"}
+    check("README references only the three curated simulated screenshots, each once, as valid PNG",
+          set(screenshots) == expected_images and len(screenshots) == 3
+          and all(exists(f) and check_screenshot(f) == (1080, 2400) for f in screenshots),
+          str(screenshots))
+    check("cats-preview (not part of the three simulated screenshots) is absent from public repo",
+          not exists("docs/images/cats-preview.png") and "cats-preview" not in readme)
     broken = []
     links = 0
     for f in tree_files:
@@ -241,15 +457,16 @@ def main():
             if not os.path.exists(os.path.normpath(os.path.join(ROOT, os.path.dirname(f), path))):
                 broken.append((f, target))
     check("all relative Markdown links resolve (%d checked)" % links, not broken, str(broken[:4]))
-    readme = read("README.md")
-    check("README has no removed-module references or broken links",
-          all(word not in readme for word in ("map-collector", "采集助手", "server/README", "python verify_public.py"))
-          and "scripts/verify_public.py" in readme)
-    screenshots = re.findall(r'<img\s+[^>]*src="(docs/images/[^"]+)"', readme)
-    expected_images = {f for f in expected_docs if f.startswith("docs/images/")}
-    check("README references each curated screenshot exactly once",
-          set(screenshots) == expected_images and len(screenshots) == len(expected_images)
-          and all(exists(f) for f in screenshots))
+    license_text = read("LICENSE")
+    check("existing GPLv3 LICENSE retained for combined Android + Go source",
+          "GNU GENERAL PUBLIC LICENSE" in license_text[:200] and "Version 3, 29 June 2007" in license_text[:200]
+          and "GNU GPL v3.0" in readme)
+    check(".gitignore excludes Go runtime data, manifests and local build outputs",
+          all(s in read(".gitignore") for s in ("/server-go/data/", "/server-go/bin/", "/server-go/dist/",
+                                                 "/server-go/.tmp/", "/server-go/update*.json")))
+    check(".gitattributes keeps Go sources in LF for reproducible gofmt on Windows and Linux",
+          all(s in read(".gitattributes").splitlines() for s in ("*.go text eol=lf", "*.mod text eol=lf",
+                                                                 "*.sum text eol=lf", "server-go/** text eol=lf")))
 
     if args.apk:
         verify_apk(args.apk)

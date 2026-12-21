@@ -49,3 +49,10 @@ NYNU-Campus-签名/
 
 # local private collector resources (never publish)
 /local-private/
+
+# Go backend local runtime data, manifests and build outputs
+/server-go/data/
+/server-go/bin/
+/server-go/dist/
+/server-go/.tmp/
+/server-go/update*.json
