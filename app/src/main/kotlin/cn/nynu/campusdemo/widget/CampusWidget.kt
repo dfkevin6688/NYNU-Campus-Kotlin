@@ -66,6 +66,7 @@ abstract class CampusWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) CampusWindowTheme.syncSystemNightMode(context)
         when (intent.action) {
             REFRESH, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 val manager = AppWidgetManager.getInstance(context)

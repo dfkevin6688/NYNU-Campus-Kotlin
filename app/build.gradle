@@ -17,14 +17,16 @@ android {
         applicationId 'cn.nynu.campus'
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName '0.2.0'
+        versionCode 5
+        versionName '0.2.1'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
         }
         resValue 'string', 'campus_service_origin', origin
         resValue 'string', 'mimi_staging_origin', ''
+        // 正式 Release 必须为 false：不读取 assets 内的真实/合成地图，只使用私有目录中在线分发安装的基础地图。
+        resValue 'bool', 'campus_map_dev_assets', 'false'
     }
     signingConfigs {
         create('release') {
@@ -59,6 +61,7 @@ android {
             applicationIdSuffix '.dev'
             resValue 'string', 'mimi_staging_origin', ''
             resValue 'string', 'app_name', '南师一览·原生开发'
+            resValue 'bool', 'campus_map_dev_assets', 'true'
         }
         // Release-grade performance verification: same native sources/assets as debug, but
         // R8 + resource shrinking + baseline profile. Debug-signed and uses the .dev package so
@@ -75,6 +78,7 @@ android {
             matchingFallbacks = ['debug']
             resValue 'string', 'mimi_staging_origin', ''
             resValue 'string', 'app_name', '南师一览·性能验证'
+            resValue 'bool', 'campus_map_dev_assets', 'true'
         }
     }
     sourceSets {
@@ -85,8 +89,9 @@ android {
         perf.kotlin.srcDir("src/perf/kotlin")
         // Formal release 与 perf 同源码形状，无 .dev 后缀。
         release.kotlin.srcDir("src/perf/kotlin")
-        // 校园地图：只有显式传 -PnynuCampusMapDir=<本机生成目录> 才并入真实 GIS 数据；
-        // 默认只用仓库自带的合成样例（assets/campus-map-sample），公开构建不依赖个人电脑路径。
+        // 校园地图：只有显式传 -PnynuCampusMapDir=<本机生成目录> 才并入真实 GIS 数据（仅 Debug / Perf 开发验证）；
+        // 正式 Release 不再内置任何真实地图数据，统一通过服务端基础地图包在线分发。
+        // 默认只用仓库自带的合成样例（assets/campus-map-sample，仅开发构建读取），公开构建不依赖个人电脑路径。
         if (providers.gradleProperty('nynuCampusMapDir').orNull) {
             def mapDir = rootProject.file(providers.gradleProperty('nynuCampusMapDir').get())
             if (!new File(mapDir, 'campus-map/manifest.json').isFile()) {
@@ -98,7 +103,7 @@ android {
             }
             debug.assets.srcDir(mapDir)
             maybeCreate('perf').assets.srcDir(mapDir)
-            maybeCreate('release').assets.srcDir(mapDir)
+            // release 明确不注入：正式包资源隔离检查会断言 assets/campus-map/ 与高清扩展包不存在。
         }
     }
 }
@@ -152,5 +157,18 @@ tasks.withType(Test).configureEach {
     if (name == "testDebugUnitTest") {
         inputs.files("src/testDebug/resources/historical-java/UpdateFileProvider.java", "src/testDebug/resources/historical-java/WidgetCourseAliases.java")
             .withPropertyName("historicalJavaReferences").withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}
+
+// 正式 Release 资源隔离：合成样例地图仅用于公开源码的开发构建（Debug/Perf），不进入正式包；
+// 正式用户未下载基础地图时由原生下载页准备资源，绝不展示虚拟校园。
+tasks.matching { it.name == 'mergeReleaseAssets' }.configureEach {
+    doLast {
+        outputs.files.files.each { out ->
+            def sample = new File(out, 'campus-map-sample')
+            if (sample.exists()) {
+                delete(sample)
+            }
+        }
     }
 }

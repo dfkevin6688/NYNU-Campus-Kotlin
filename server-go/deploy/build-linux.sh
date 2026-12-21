@@ -35,11 +35,16 @@ export GOOS="${GOOS:-linux}"
 export GOARCH="${GOARCH:-amd64}"
 mkdir -p -- "$OUT"
 
-go build -trimpath -tags nodynamic -ldflags "-s -w -X main.version=${VERSION}" \
-  -o "$OUT/nynu-campus" ./cmd/campus
-go build -trimpath -tags nodynamic -o "$OUT/nynu-campus-migrate" ./cmd/migrate
-go build -trimpath -tags nodynamic -o "$OUT/nynu-campus-backup" ./cmd/backup
-chmod 0755 -- "$OUT/nynu-campus" "$OUT/nynu-campus-migrate" "$OUT/nynu-campus-backup"
+build_one() {
+  local name="$1" pkg="$2"
+  go build -trimpath -tags nodynamic -ldflags "-s -w -X main.version=${VERSION}" \
+    -o "$OUT/$name" "$pkg"
+  chmod 0755 -- "$OUT/$name"
+}
+build_one nynu-campus ./cmd/campus
+build_one nynu-campus-migrate ./cmd/migrate
+build_one nynu-campus-backup ./cmd/backup
+build_one nynu-campus-seed ./cmd/seed
 
 {
   echo "version=${VERSION}"
@@ -50,10 +55,11 @@ chmod 0755 -- "$OUT/nynu-campus" "$OUT/nynu-campus-migrate" "$OUT/nynu-campus-ba
   echo "webp=pure-go"
   echo "go_version=$(go version | awk '{print $3}')"
 } > "$OUT/build-info.txt"
+printf '%s\n' "$VERSION" > "$OUT/version.txt"
 (
   cd -- "$OUT"
-  sha256sum nynu-campus nynu-campus-migrate nynu-campus-backup > SHA256SUMS
+  sha256sum nynu-campus nynu-campus-migrate nynu-campus-backup nynu-campus-seed > SHA256SUMS
 )
 
 echo "built version=${VERSION} os=${GOOS} arch=${GOARCH} into ${OUT} (CGO_ENABLED=0, -tags nodynamic)"
-ls -l -- "$OUT/nynu-campus" "$OUT/nynu-campus-migrate" "$OUT/nynu-campus-backup" "$OUT/SHA256SUMS" "$OUT/build-info.txt"
+ls -l -- "$OUT/nynu-campus" "$OUT/nynu-campus-migrate" "$OUT/nynu-campus-backup" "$OUT/nynu-campus-seed" "$OUT/SHA256SUMS" "$OUT/build-info.txt"

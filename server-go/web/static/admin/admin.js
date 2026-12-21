@@ -181,15 +181,22 @@
       ]) + '<p class="mon-note">文件大小为 os.Stat 即时值；连接池/等待来自 database/sql；刷新不执行全库完整性检查。</p></div>' +
       '<div class="mon-table-card"><h4>最近备份与校验</h4>' +
       (backup.available ? kv([
-        ['最近备份时间', shortTime(backup.backup_at || backup.last_operation_at)],
-        ['备份结果', backup.backup_ok === true ? '成功' : (backup.backup_ok === false ? '失败' : '暂无数据')],
+        ['最近成功备份时间', shortTime(backup.backup_at)],
+        ['最近备份尝试', shortTime(backup.last_operation_at)],
+        ['最近备份结果', backup.backup_ok === true ? '成功' : (backup.backup_ok === false ? '失败' : '暂无数据')],
         ['完整性校验', esc(backup.integrity || backup.integrity_check || '暂无数据')],
         ['最近校验时间', shortTime(backup.verify_at)],
         ['校验结果', backup.verify_ok === true ? '通过' : (backup.verify_ok === false ? '失败' : '暂无数据')],
         ['最近操作', esc(backup.last_operation || '暂无数据')],
-        ['备份目录', esc(backup.backup_dir || '暂无数据')]
+        ['备份目录', esc(backup.backup_dir || '暂无数据')],
+        ['异地备份', backup.offsite_configured === true
+          ? (backup.offsite_ok === true ? '已配置 · 最近上传成功' : (backup.offsite_ok === false ? '已配置 · 最近上传失败' : '已配置'))
+          : '未配置（当前仅本机备份）'],
+        ['异地目标', esc(backup.offsite_target || '暂无数据')],
+        ['最近异地备份', shortTime(backup.offsite_at)],
+        ['异地备份说明', esc(backup.offsite_error || backup.offsite_message || '暂无数据')]
       ]) : '<p class="mon-empty">' + esc(backup.message || '暂无备份记录') + '</p>') +
-      '<p class="mon-note">来源：nynu-campus-backup 写入的 backup-status.json；缺失或无法解析时显示暂无数据。</p></div>' +
+      '<p class="mon-note">来源：nynu-campus-backup 写入的 backup-status.json；缺失或无法解析时显示暂无数据。未配置异地存储时提示“当前仅本机备份”。</p></div>' +
       '</div></div>';
 
     var dirs = (media.dirs || []).map(function (d) { return [d.name, int(d.files), bytes(d.bytes)]; });

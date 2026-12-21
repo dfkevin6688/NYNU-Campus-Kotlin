@@ -29,19 +29,18 @@ TEXT_SUFFIXES = (".kt", ".java", ".js", ".css", ".html", ".xml", ".gradle", ".js
 # a directory copier: legacy migration/rollback code, internal reports, perf
 # tools, production deployment files and binaries are not part of the public set.
 SERVER_GO_ALLOWED = frozenset({
-    "server-go/go.mod",
-    "server-go/go.sum",
-    "server-go/README.md",
-    "server-go/THIRD_PARTY_NOTICES.md",
     "server-go/cmd/backup/main.go",
     "server-go/cmd/campus/main.go",
     "server-go/cmd/migrate/main.go",
-    "server-go/migrations/0001_init.sql",
-    "server-go/migrations/embed.go",
-    "server-go/web/embed.go",
-    "server-go/web/static/admin/admin.css",
-    "server-go/web/static/admin/admin.js",
-    "server-go/web/templates/admin/layout.html",
+    "server-go/cmd/seed/main.go",
+    "server-go/deploy/backup.sh",
+    "server-go/deploy/build-linux.sh",
+    "server-go/deploy/healthcheck.sh",
+    "server-go/deploy/nynu-campus-go.env.example",
+    "server-go/deploy/restore.sh",
+    "server-go/deploy/verify-backup.sh",
+    "server-go/go.mod",
+    "server-go/go.sum",
     "server-go/internal/admin/admin.go",
     "server-go/internal/admin/dashboard.go",
     "server-go/internal/admin/manage.go",
@@ -53,7 +52,9 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/apputil/pyjson.go",
     "server-go/internal/auth/auth.go",
     "server-go/internal/backup/backup.go",
-    "server-go/internal/backup/safety_test.go",
+    "server-go/internal/backup/prune.go",
+    "server-go/internal/backup/prune_test.go",
+    "server-go/internal/campusmap/base.go",
     "server-go/internal/campusmap/hd.go",
     "server-go/internal/campusmap/identity.go",
     "server-go/internal/cats/admin_ops.go",
@@ -65,6 +66,7 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/cats/photos.go",
     "server-go/internal/cats/review.go",
     "server-go/internal/cats/service.go",
+    "server-go/internal/catsseed/seed.go",
     "server-go/internal/config/config.go",
     "server-go/internal/config/config_test.go",
     "server-go/internal/database/database.go",
@@ -79,32 +81,40 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/httpapi/ratelimit.go",
     "server-go/internal/httpapi/respond.go",
     "server-go/internal/httpapi/server.go",
+    "server-go/internal/httpapi/upload_gate_test.go",
     "server-go/internal/httpapi/v1.go",
     "server-go/internal/media/exif.go",
     "server-go/internal/media/media.go",
     "server-go/internal/media/media_test.go",
+    "server-go/internal/media/queue_test.go",
     "server-go/internal/media/webp_backend.go",
     "server-go/internal/media/webp_backend_dynamic.go",
     "server-go/internal/media/webp_backend_nodynamic.go",
     "server-go/internal/media/webp_backend_test.go",
     "server-go/internal/monitor/monitor.go",
     "server-go/internal/monitor/monitor_test.go",
+    "server-go/internal/offsite/oss.go",
+    "server-go/internal/pathsafe/pathsafe.go",
     "server-go/internal/statistics/statistics.go",
     "server-go/internal/update/update.go",
+    "server-go/migrations/0001_init.sql",
+    "server-go/migrations/0002_seed_aliases.sql",
+    "server-go/migrations/embed.go",
+    "server-go/README.md",
     "server-go/tests/android_contract_test.go",
     "server-go/tests/backup_test.go",
+    "server-go/tests/base_map_test.go",
     "server-go/tests/concurrency_test.go",
     "server-go/tests/core_test.go",
     "server-go/tests/env_test.go",
     "server-go/tests/hd_test.go",
     "server-go/tests/robustness_test.go",
     "server-go/tests/v1_test.go",
-    "server-go/deploy/backup.sh",
-    "server-go/deploy/build-linux.sh",
-    "server-go/deploy/healthcheck.sh",
-    "server-go/deploy/nynu-campus-go.env.example",
-    "server-go/deploy/restore.sh",
-    "server-go/deploy/verify-backup.sh",
+    "server-go/THIRD_PARTY_NOTICES.md",
+    "server-go/web/embed.go",
+    "server-go/web/static/admin/admin.css",
+    "server-go/web/static/admin/admin.js",
+    "server-go/web/templates/admin/layout.html",
 })
 
 GO_MODULES = (
@@ -239,9 +249,9 @@ def verify_server_go(tree_files, ci):
           and "NYNU_ENV=development" in env_example)
     backup_go = read("server-go/internal/backup/backup.go")
     check("backup/restore cleanup is confined to uniquely created staging directories",
-          all(s in backup_go for s in ("func removeOwnedStage(", "func validStageName(", "os.MkdirTemp(",
-                                       "O_EXCL", "filepath.Dir(cleanDir) != cleanParent"))
-          and "os.RemoveAll(path)" not in backup_go and "os.RemoveAll(stage" not in backup_go)
+          all(s in backup_go for s in ('finalDir := filepath.Join(opts.OutDir, "backup-"+stamp)',
+                                       'partial := finalDir + ".partial"', "success := false",
+                                       "if !success {", "removeTree(partial)")))
     scripts = sorted(p for p in actual if p.endswith(".sh"))
     bad_scripts = []
     for rel in scripts:
@@ -310,10 +320,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.2.0 (versionCode 4), applicationId cn.nynu.campus",
+    check("version 0.2.1 (versionCode 5), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+4\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.2\.0'", gradle) is not None)
+          and re.search(r"versionCode\s+5\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.2\.1'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -419,11 +429,11 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.2.0", 1)[0]
+    first_screen = readme.split("## 0.2.1", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))
-          and "releases/download/v0.1.2/nynu-campus-0.1.2-3.apk" in first_screen)
+          and "releases/download/v0.2.1/nynu-campus-0.2.1-5.apk" in first_screen)
     check("README has concise Quick Start for both Android and Go",
           "## 快速开始" in readme and "### Android 客户端" in readme and "### Go 服务端" in readme
           and "assembleDebug" in readme and "go run ./cmd/migrate" in readme

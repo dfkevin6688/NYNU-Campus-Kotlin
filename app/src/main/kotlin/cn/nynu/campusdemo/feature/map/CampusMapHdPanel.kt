@@ -503,9 +503,7 @@ internal fun HdManageContent(
                 }
                 state.denied == HdDeniedReason.UPGRADE_REQUIRED || state.requiresAppUpdate -> {
                     Text(
-                        state.message ?: state.minAppVersionCode?.let {
-                            "当前应用版本过低（需 versionCode 不低于 $it），请先更新南师一览后再下载高清实景。"
-                        } ?: "当前应用版本过低，请先更新南师一览后再下载高清实景。",
+                        state.message ?: "当前应用版本过低，请先更新南师一览后再下载高清实景。",
                         style = MaterialTheme.typography.bodyMedium, color = colors.error, fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(6.dp))

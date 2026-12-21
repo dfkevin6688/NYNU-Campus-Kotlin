@@ -546,7 +546,7 @@ func TestHDPauseResumeUpdateAndOldPackRetention(t *testing.T) {
 }
 
 // TestHDMethodNotAllowedKeepsContractHeaders guarantees the documented HD
-// response headers are present on 405 as well.
+// response headers are present on 405 as well (Android contract docs/11).
 func TestHDMethodNotAllowedKeepsContractHeaders(t *testing.T) {
 	root, version, file, _, _, _ := buildHDPack(t)
 	e := newEnv(t, func(o *envOpts) {

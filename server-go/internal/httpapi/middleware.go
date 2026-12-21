@@ -125,6 +125,13 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 					}
 					s.monitor.RecordHD(kind, sw.status, sw.Header().Get("X-Accel-Redirect") != "", sw.bytes)
 				}
+				if monRoute == monitor.RouteBaseLatest || monRoute == monitor.RouteBaseFile {
+					kind := "manifest"
+					if monRoute == monitor.RouteBaseFile {
+						kind = "file"
+					}
+					s.monitor.RecordBase(kind, sw.status, sw.Header().Get("X-Accel-Redirect") != "", sw.bytes)
+				}
 			}
 		}()
 		next.ServeHTTP(sw, r)

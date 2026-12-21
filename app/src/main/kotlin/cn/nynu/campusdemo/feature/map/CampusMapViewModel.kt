@@ -19,6 +19,8 @@ import java.io.IOException
 internal data class CampusMapUiState(
     val loading: Boolean = true,
     val error: String? = null,
+    /** 尚未安装基础校园地图（正式版首次进入）：显示原生下载页，不显示错误页或合成样例。 */
+    val needsBaseDownload: Boolean = false,
     val manifest: CampusMapManifest? = null,
     val outdoor: OutdoorMap? = null,
     val points: List<PublicPoint> = emptyList(),
@@ -118,7 +120,17 @@ internal data class CampusMapUiState(
 internal enum class NavPickTarget { START, END }
 
 internal class CampusMapViewModel(application: Application) : AndroidViewModel(application) {
-    private val repo = CampusMapRepository(application.assets)
+    /**
+     * 数据源：优先私有目录中在线分发安装的基础地图；仅开发构建（campus_map_dev_assets=true）才允许
+     * 读取 assets 注入的真实数据或合成样例。正式 Release 未下载基础地图时进入首次下载页。
+     */
+    private val repo = CampusMapRepository(
+        assets = application.assets,
+        filesDir = application.filesDir,
+        allowDevAssets = runCatching {
+            application.resources.getBoolean(cn.nynu.campusdemo.R.bool.campus_map_dev_assets)
+        }.getOrDefault(false),
+    )
     private val searchHistoryStore = MapSearchHistoryStore(application)
     internal val _state = MutableStateFlow(CampusMapUiState())
     val state: StateFlow<CampusMapUiState> = _state.asStateFlow()
@@ -144,7 +156,7 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
             return
         }
         started = true
-        pendingTarget = wanted
+        if (wanted != null) pendingTarget = wanted
         viewModelScope.launch {
             try {
                 val t0 = android.os.SystemClock.elapsedRealtime()
@@ -153,7 +165,7 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
                 bundle = loaded
                 _state.update {
                     it.copy(
-                        loading = false, error = null, manifest = loaded.manifest, outdoor = loaded.outdoor,
+                        loading = false, error = null, needsBaseDownload = false, manifest = loaded.manifest, outdoor = loaded.outdoor,
                         points = loaded.points, roofs = loaded.roofs, correctedRoofs = loaded.correctedRoofs,
                         extras = loaded.extras, demo = loaded.manifest.demo,
                         panoramas = loaded.panoramas.scenes,
@@ -182,6 +194,10 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: MapDataMissingException) {
+                // 正式版首次进入：没有基础地图 → 进入原生下载准备页（不是错误）。
+                started = false
+                _state.update { it.copy(loading = false, error = null, needsBaseDownload = true) }
             } catch (e: Throwable) {
                 started = false
                 _state.update { it.copy(loading = false, error = describe(e)) }
@@ -191,9 +207,47 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
 
     fun retry() {
         if (_state.value.loading) return
-        started = false
-        _state.update { it.copy(loading = true, error = null) }
-        start(null)
+        _state.update { it.copy(loading = true, error = null, needsBaseDownload = false) }
+        viewModelScope.launch {
+            repo.reload()
+            started = false
+            start(null)
+        }
+    }
+
+    /**
+     * 基础地图安装/更新/删除后的协调：
+     *  - 首次安装完成：自动加载真实校园地图，无需重新打开页面；
+     *  - 已在使用旧地图时安装新版本：当前会话继续用旧数据，提示下次进入生效；
+     *  - 用户显式删除基础地图：回到首次准备页（发布版无内置样例，不会展示虚拟校园）。
+     */
+    fun onBaseMapChanged() {
+        viewModelScope.launch {
+            val hadMap = _state.value.manifest != null
+            if (hadMap) {
+                if (repo.hasDataSource()) {
+                    _state.update { it.copy(notice = "校园地图已更新，下次进入地图后生效") }
+                    return@launch
+                }
+                bundle = null
+                started = false
+                _state.update {
+                    CampusMapUiState(
+                        loading = false, needsBaseDownload = true,
+                        searchHistory = it.searchHistory,
+                    )
+                }
+                return@launch
+            }
+            repo.reload()
+            if (!repo.hasDataSource()) {
+                _state.update { it.copy(loading = false, needsBaseDownload = true, error = null) }
+                return@launch
+            }
+            started = false
+            _state.update { it.copy(loading = true, needsBaseDownload = false, error = null) }
+            start(null)
+        }
     }
 
     private fun describe(e: Throwable): String = when (e) {

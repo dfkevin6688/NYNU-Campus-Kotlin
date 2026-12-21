@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.nynu.campusdemo.CampusServiceEntrance
+import cn.nynu.campusdemo.CampusWindowTheme
 import cn.nynu.campusdemo.Mark
 import cn.nynu.campusdemo.ServiceTheme
 import cn.nynu.campusdemo.suppressCampusCloseTransition
@@ -78,6 +79,10 @@ class CampusPanoramaActivity : ComponentActivity() {
     override fun finishAfterTransition() {
         super.finishAfterTransition()
         suppressCampusCloseTransition()
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CampusWindowTheme.themedContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

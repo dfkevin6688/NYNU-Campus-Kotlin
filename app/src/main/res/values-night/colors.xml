@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色模式下，启动窗口、业务页面窗口和启动画面从第一帧起使用应用主背景色。 -->
+    <color name="campus_window_background">#102338</color>
+    <color name="campus_launch_background">#102338</color>
+    <color name="campus_splash_icon_background">#102338</color>
+</resources>

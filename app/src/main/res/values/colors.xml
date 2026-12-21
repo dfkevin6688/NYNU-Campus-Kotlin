@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 自适应桌面图标底色：保持原有浅色品牌纸色（由桌面按自身配置解析）。 -->
     <color name="launcher_paper">#F4F2E8</color>
+    <!-- 普通业务 Activity 的窗口底色：浅色保持原白色，深色见 values-night。 -->
+    <color name="campus_window_background">#FFFFFF</color>
+    <!-- CampusActivity 启动窗口 / Android 12+ 启动画面底色：浅色沿用原纸色。 -->
+    <color name="campus_launch_background">#F4F2E8</color>
+    <color name="campus_splash_icon_background">#F4F2E8</color>
 </resources>

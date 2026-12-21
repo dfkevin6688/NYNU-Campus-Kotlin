@@ -107,6 +107,7 @@ internal class AccountSync private constructor(
         context.debug("sync start kind=$kind school=${context.school} savedVault=${context.canUseSaved}")
         val browser = WebView(host)
         web = browser
+        browser.setBackgroundColor(CampusWindowTheme.themeBackgroundColor(host))
         browser.alpha = 0f
         browser.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         browser.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS

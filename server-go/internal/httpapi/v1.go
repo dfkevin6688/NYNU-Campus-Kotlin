@@ -27,11 +27,19 @@ type v1RouteMeta struct {
 }
 
 const (
-	size24k = 24000
-	size32k = 32768
-	size4m  = 4 * 1024 * 1024
-	size7m  = 7 * 1024 * 1024
+	size24k  = 24000
+	size32k  = 32768
+	size4m   = 4 * 1024 * 1024
+	size2_5m = 2560 * 1024
+	size7m   = 7 * 1024 * 1024
 )
+
+// v1UploadRoutes are gated by the bounded in-flight upload semaphore before
+// the request body is allocated.
+var v1UploadRoutes = map[string]bool{
+	"/v1/cats/photos": true, "/v1/admin/cover": true,
+	"/v1/admin/import": true, "/v1/admin/preview": true, "/v1/suggestions": true,
+}
 
 var v1Routes = map[string]v1RouteMeta{
 	"/v1/stats":                  {40, size24k},
@@ -40,7 +48,7 @@ var v1Routes = map[string]v1RouteMeta{
 	"/v1/suggestions/cancel":     {24, size24k},
 	"/v1/error-report":           {20, size32k},
 	"/v1/device":                 {40, size24k},
-	"/v1/cats/photos":            {12, size7m},
+	"/v1/cats/photos":            {12, size2_5m},
 	"/v1/cats/submissions":       {60, size24k},
 	"/v1/cats/photo/cancel":      {24, size24k},
 	"/v1/cats/note":              {30, size24k},
@@ -59,7 +67,7 @@ var v1Routes = map[string]v1RouteMeta{
 	"/v1/admin/photo/identities": {40, size24k},
 	"/v1/admin/import":           {2000, size7m},
 	"/v1/admin/preview":          {2000, size7m},
-	"/v1/admin/cover":            {240, size7m},
+	"/v1/admin/cover":            {240, size2_5m},
 	"/v1/cats/ranking":           {120, size24k},
 	"/v1/cats/vote":              {60, size24k},
 	"/v1/admin/cat":              {60, size24k},
@@ -72,6 +80,7 @@ var adminFormRoutes = map[string]v1RouteMeta{
 	"/admin/appeals/cancel": {40, size24k},
 	"/admin/cat":            {60, size24k},
 	"/admin/photo":          {60, size24k},
+	"/admin/map/rollback":   {30, size24k},
 }
 
 // v1VersionAllowed mirrors Handler.app_version_allowed.
@@ -157,7 +166,7 @@ func (s *Server) v1Failure(w http.ResponseWriter, r *http.Request, route string,
 	if err == nil {
 		return
 	}
-	if database.IsBusy(err) {
+	if database.IsBusy(err) || errors.Is(err, media.ErrBusy) {
 		v1Error(w, 503)
 		return
 	}
@@ -275,6 +284,15 @@ func (s *Server) v1Post(w http.ResponseWriter, r *http.Request) {
 	if _, isForm := adminFormRoutes[route]; isForm {
 		s.v1AdminForm(w, r, route, size)
 		return
+	}
+	if v1UploadRoutes[route] {
+		release, ok := s.acquireUpload()
+		if !ok {
+			drainBody(r, maxBodyDrain)
+			v1Error(w, 503)
+			return
+		}
+		defer release()
 	}
 	mt, _, merr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if merr != nil || mt != "application/json" {
@@ -865,6 +883,9 @@ func (s *Server) v1AdminForm(w http.ResponseWriter, r *http.Request, route strin
 		writeRaw(w, 303, "application/json; charset=utf-8", nil, [][2]string{{"Location", loc}}, DefaultCSP)
 	case "/admin/photo":
 		loc := s.admin.HandlePhotoPost(ctx, form)
+		writeRaw(w, 303, "application/json; charset=utf-8", nil, [][2]string{{"Location", loc}}, DefaultCSP)
+	case "/admin/map/rollback":
+		loc := s.admin.HandleMapPackRollback(form)
 		writeRaw(w, 303, "application/json; charset=utf-8", nil, [][2]string{{"Location", loc}}, DefaultCSP)
 	}
 }

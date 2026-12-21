@@ -33,6 +33,11 @@ object HostWindowAppearance {
         preferences.get().edit().putBoolean(LIGHT_BARS, light).apply()
     }
 
+    @JvmStatic
+    fun apply(light: Boolean, window: Supplier<Window>) {
+        install(light, window)
+    }
+
     @Suppress("DEPRECATION")
     private fun install(light: Boolean, window: Supplier<Window>) {
         val style = style(light)

@@ -22,18 +22,35 @@ import (
 
 // Server holds every dependency of the HTTP layer.
 type Server struct {
-	cfg     *config.Config
-	db      *database.DB
-	media   *media.Store
-	cats    *cats.Service
-	fb      *feedback.Service
-	upd     *update.Service
-	admin   *admin.Handler
-	hdRoot  string
-	ident   campusmap.IdentityProvider
-	limiter *rateLimiter
-	monitor *monitor.Metrics
-	logger  *slog.Logger
+	cfg       *config.Config
+	db        *database.DB
+	media     *media.Store
+	cats      *cats.Service
+	fb        *feedback.Service
+	upd       *update.Service
+	admin     *admin.Handler
+	hdRoot    string
+	baseRoot  string
+	ident     campusmap.IdentityProvider
+	limiter   *rateLimiter
+	monitor   *monitor.Metrics
+	uploadSem chan struct{}
+	logger    *slog.Logger
+}
+
+// acquireUpload reserves one of the bounded in-flight upload slots. It rejects
+// immediately (with 503) when the single media worker plus its configured wait
+// queue are full, so concurrent requests never accumulate large JSON bodies.
+func (s *Server) acquireUpload() (func(), bool) {
+	if s.uploadSem == nil {
+		return func() {}, true
+	}
+	select {
+	case s.uploadSem <- struct{}{}:
+		return func() { <-s.uploadSem }, true
+	default:
+		return nil, false
+	}
 }
 
 // NewServer wires the HTTP server. identity nil means DenyAllProvider.
@@ -46,9 +63,18 @@ func NewServer(cfg *config.Config, db *database.DB, store *media.Store, catSvc *
 	if store != nil {
 		store.SetMetrics(mon)
 	}
+	workers := cfg.MediaWorkers
+	if workers < 1 {
+		workers = 1
+	}
+	queue := cfg.MediaQueueLimit
+	if queue <= 0 {
+		queue = 4 // zero-value config in tests/embedding keeps historical concurrency
+	}
 	s := &Server{
 		cfg: cfg, db: db, media: store, cats: catSvc, fb: fbSvc, upd: updSvc,
-		hdRoot: cfg.HDDir, ident: ident, limiter: newRateLimiter(), monitor: mon, logger: logger,
+		hdRoot: cfg.HDDir, baseRoot: cfg.MapBaseDir, ident: ident, limiter: newRateLimiter(), monitor: mon,
+		uploadSem: make(chan struct{}, workers+queue), logger: logger,
 	}
 	s.admin = admin.NewHandler(cfg, db, catSvc, updSvc, store, logger)
 	s.admin.SetMonitor(mon)
@@ -76,8 +102,10 @@ func (s *Server) Router() http.Handler {
 	r.Get("/v1/update", func(w http.ResponseWriter, r *http.Request) { s.v1Update(w, r, false) })
 	r.Get("/v1/kotlin/update", func(w http.ResponseWriter, r *http.Request) { s.v1Update(w, r, true) })
 	r.Get("/v1/rules", s.v1Rules)
-	r.HandleFunc("/v1/campus-map/oblique-hd/*", s.hdAny)
-	r.HandleFunc("/v1/campus-map/oblique-hd", s.hdAny)
+	r.HandleFunc("/v1/campus-map/oblique-hd/*", s.mapPackAny)
+	r.HandleFunc("/v1/campus-map/oblique-hd", s.mapPackAny)
+	r.HandleFunc("/v1/campus-map/base/*", s.mapPackAny)
+	r.HandleFunc("/v1/campus-map/base", s.mapPackAny)
 	r.HandleFunc("/v2/mimi/*", s.v2Any)
 	r.Get("/admin/static/*", s.adminStatic)
 	r.Get("/admin/media/thumb/*", s.adminThumb)
@@ -106,8 +134,9 @@ func (s *Server) v2Any(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, campusmap.Prefix) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		s.hdAny(w, r)
+	if (strings.HasPrefix(r.URL.Path, campusmap.Prefix) || strings.HasPrefix(r.URL.Path, campusmap.BasePrefix)) &&
+		(r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		s.mapPackAny(w, r)
 		return
 	}
 	v1Error(w, 404)

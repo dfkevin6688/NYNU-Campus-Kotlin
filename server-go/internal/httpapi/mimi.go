@@ -23,9 +23,10 @@ import (
 )
 
 const (
-	mimiPrefix    = "/v2/mimi/"
-	mimiJSONMax   = 24_000
-	mimiUploadMax = 7 * 1024 * 1024
+	mimiPrefix         = "/v2/mimi/"
+	mimiJSONMax        = 24_000
+	mimiUploadMax      = 7 * 1024 * 1024
+	mimiPhotoUploadMax = 2560 * 1024 // base64(1.5MiB raw) + JSON envelope
 )
 
 var (
@@ -502,6 +503,9 @@ func mapV2Error(op string, err error) *apierr.Error {
 	if database.IsBusy(err) {
 		return apierr.New(503, "temporarily_unavailable", "busy", "数据库繁忙，请稍后再试")
 	}
+	if errors.Is(err, media.ErrBusy) {
+		return apierr.New(503, "temporarily_unavailable", "media_busy", "图片处理繁忙，请稍后再试")
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apierr.New(503, "temporarily_unavailable", "timeout", "请求超时，请稍后再试")
 	}
@@ -569,11 +573,23 @@ func (s *Server) handleMimi(w http.ResponseWriter, r *http.Request) {
 	limit := int64(mimiJSONMax)
 	if spec.Large {
 		limit = mimiUploadMax
+		if op == "photos" || op == "admin/cover" {
+			limit = mimiPhotoUploadMax
+		}
 	}
 	if size > limit {
 		drainBody(r, maxBodyDrain)
 		v2Error(w, apierr.New(413, "payload_too_large", "size", "请求体超过大小上限"))
 		return
+	}
+	if spec.Large {
+		release, ok := s.acquireUpload()
+		if !ok {
+			drainBody(r, maxBodyDrain)
+			v2Error(w, apierr.New(503, "temporarily_unavailable", "media_busy", "图片处理繁忙，请稍后再试"))
+			return
+		}
+		defer release()
 	}
 	body := make([]byte, size)
 	if _, err := io.ReadFull(r.Body, body); err != nil {

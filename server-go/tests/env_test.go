@@ -80,6 +80,9 @@ type envOpts struct {
 	hdDir             string
 	identity          campusmap.IdentityProvider
 	hda               string
+	baseEnabled       bool
+	baseDir           string
+	baseAccel         string
 	existingDB        string
 	existingCatDir    string
 	monitorDisabled   bool
@@ -108,6 +111,7 @@ func newEnv(t testing.TB, opts ...func(*envOpts)) *testEnv {
 		RateLimitDisabled: o.rateLimitDisabled,
 		HDEnabled:         o.hdEnabled, HDIdentityProvider: o.hdProvider,
 		HDDir: o.hdDir, HDAccelPrefix: o.hda,
+		MapBaseEnabled: o.baseEnabled, MapBaseDir: o.baseDir, MapBaseAccelPrefix: o.baseAccel,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
 		IdleTimeout: 30 * time.Second, ShutdownTimeout: 5 * time.Second, RequestTimeout: 60 * time.Second,
 		MediaWorkers: 1, MaxDecodePixels: 3_000_000, MonitoringEnabled: !o.monitorDisabled, LogLevel: "error",

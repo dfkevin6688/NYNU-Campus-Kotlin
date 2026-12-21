@@ -43,6 +43,11 @@ type Config struct {
 	HDTestMode         bool
 	HDTestIdentityFile string
 
+	// Campus map base pack distribution (independent switch, default off).
+	MapBaseEnabled     bool // NYNU_MAP_BASE_ENABLED: base map download switch, default off
+	MapBaseDir         string
+	MapBaseAccelPrefix string
+
 	// HTTP server tuning.
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
@@ -56,6 +61,14 @@ type Config struct {
 	MaxDecodePixels int64
 	// MemoryLimitMB is the Go runtime soft memory limit (GOMEMLIMIT equivalent) in MiB; 0 disables.
 	MemoryLimitMB int
+	// MediaQueueLimit bounds how many image jobs may wait for the single media
+	// worker. Excess upload requests are rejected quickly with 503 instead of
+	// piling up request bodies in memory.
+	MediaQueueLimit int
+	// SQLiteCacheKB is the per-connection SQLite page cache size in KiB.
+	SQLiteCacheKB int
+	// DBReadPoolMax is the maximum number of SQLite read connections.
+	DBReadPoolMax int
 
 	// MonitoringEnabled toggles the in-process business monitor.
 	MonitoringEnabled bool
@@ -81,6 +94,9 @@ func Load() (*Config, error) {
 		HDIdentityProvider:   strings.ToLower(strings.TrimSpace(envOr("NYNU_HD_IDENTITY_PROVIDER", "device-token"))),
 		HDTestMode:           os.Getenv("NYNU_HD_TEST_MODE") == "1",
 		HDTestIdentityFile:   os.Getenv("NYNU_HD_TEST_IDENTITY_FILE"),
+		MapBaseEnabled:       os.Getenv("NYNU_MAP_BASE_ENABLED") == "1",
+		MapBaseDir:           strings.TrimSpace(os.Getenv("NYNU_MAP_BASE_DIR")),
+		MapBaseAccelPrefix:   strings.TrimRight(strings.TrimSpace(os.Getenv("NYNU_MAP_BASE_ACCEL_PREFIX")), "/"),
 		ReadHeaderTimeout:    10 * time.Second,
 		ReadTimeout:          60 * time.Second,
 		WriteTimeout:         120 * time.Second,
@@ -90,6 +106,9 @@ func Load() (*Config, error) {
 		MediaWorkers:         envIntOr("NYNU_MEDIA_WORKERS", 1),
 		MaxDecodePixels:      int64(envIntOr("NYNU_MAX_DECODE_PIXELS", 3_000_000)),
 		MemoryLimitMB:        envIntOr("NYNU_MEMORY_LIMIT_MB", 0),
+		MediaQueueLimit:      envIntOr("NYNU_MEDIA_QUEUE", 2),
+		SQLiteCacheKB:        envIntOr("NYNU_SQLITE_CACHE_KB", 2000),
+		DBReadPoolMax:        envIntOr("NYNU_DB_READ_POOL", 4),
 		MonitoringEnabled:    envEnabled("NYNU_MONITOR_ENABLED", true),
 		LogLevel:             envOr("NYNU_LOG_LEVEL", "info"),
 	}
@@ -201,6 +220,12 @@ func (c *Config) Validate() error {
 	if c.HDAccelPrefix != "" && (!strings.HasPrefix(c.HDAccelPrefix, "/") || strings.Contains(c.HDAccelPrefix, "..") || strings.Contains(c.HDAccelPrefix, "://")) {
 		return errors.New("NYNU_HD_ACCEL_PREFIX must be a local absolute path prefix like /__nynu_hd_internal")
 	}
+	if c.MapBaseAccelPrefix != "" && (!strings.HasPrefix(c.MapBaseAccelPrefix, "/") || strings.Contains(c.MapBaseAccelPrefix, "..") || strings.Contains(c.MapBaseAccelPrefix, "://")) {
+		return errors.New("NYNU_MAP_BASE_ACCEL_PREFIX must be a local absolute path prefix like /__nynu_map_base_internal")
+	}
+	if c.MapBaseAccelPrefix != "" && c.MapBaseAccelPrefix == c.HDAccelPrefix {
+		return errors.New("NYNU_MAP_BASE_ACCEL_PREFIX must differ from NYNU_HD_ACCEL_PREFIX")
+	}
 	switch c.HDIdentityProvider {
 	case "device-token", "deny", "test-tokens":
 	default:
@@ -215,8 +240,17 @@ func (c *Config) Validate() error {
 	if c.MemoryLimitMB < 0 || c.MemoryLimitMB > 4096 {
 		return errors.New("NYNU_MEMORY_LIMIT_MB must be between 0 and 4096")
 	}
+	if c.MediaQueueLimit < 0 || c.MediaQueueLimit > 16 {
+		return errors.New("NYNU_MEDIA_QUEUE must be between 0 and 16")
+	}
+	if c.SQLiteCacheKB < 256 || c.SQLiteCacheKB > 16384 {
+		return errors.New("NYNU_SQLITE_CACHE_KB must be between 256 and 16384")
+	}
+	if c.DBReadPoolMax < 1 || c.DBReadPoolMax > 8 {
+		return errors.New("NYNU_DB_READ_POOL must be between 1 and 8")
+	}
 	if c.IsProduction() {
-		// Keep media processing bounded in production environments.
+		// Fixed single media worker and low-memory pixel cap for a low-memory production host.
 		if c.MediaWorkers != 1 {
 			return errors.New("production requires NYNU_MEDIA_WORKERS=1 (single media worker)")
 		}
@@ -228,6 +262,15 @@ func (c *Config) Validate() error {
 		}
 		if c.MemoryLimitMB < 128 || c.MemoryLimitMB > 512 {
 			return errors.New("production NYNU_MEMORY_LIMIT_MB must be between 128 and 512")
+		}
+		if c.MediaQueueLimit < 1 || c.MediaQueueLimit > 2 {
+			return errors.New("production NYNU_MEDIA_QUEUE must be between 1 and 2 (bounded upload wait queue)")
+		}
+		if c.SQLiteCacheKB < 512 || c.SQLiteCacheKB > 4096 {
+			return errors.New("production NYNU_SQLITE_CACHE_KB must be between 512 and 4096")
+		}
+		if c.DBReadPoolMax > 4 {
+			return errors.New("production NYNU_DB_READ_POOL must be <= 4")
 		}
 	}
 	return nil

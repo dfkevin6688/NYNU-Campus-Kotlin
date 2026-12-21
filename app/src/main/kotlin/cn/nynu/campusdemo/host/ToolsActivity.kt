@@ -1,5 +1,6 @@
 package cn.nynu.campusdemo
 
+import android.content.Context
 import android.content.Intent
 import android.hardware.ConsumerIrManager
 import android.os.Bundle
@@ -47,6 +48,10 @@ class ToolsActivity : ComponentActivity() {
         CampusImageCaches.trim(level)
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CampusWindowTheme.themedContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val module = intent.getStringExtra("module").orEmpty()
@@ -59,6 +64,7 @@ class ToolsActivity : ComponentActivity() {
         val books = access?.let { catalogue.controller(it) }
         enableEdgeToEdge()
         setContent {
+            CampusWindowTheme.SystemBars(rememberServiceDarkMode())
             ServiceTheme {
                 CampusServiceEntrance {
                     Surface(

@@ -1,5 +1,6 @@
 package cn.nynu.campusdemo
 
+import android.content.Context
 import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -58,6 +59,10 @@ open class CampusActivity : ComponentActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CampusWindowTheme.themedContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val compatibility = this as? CompatibilityTimetableActivity
         if (compatibility == null) readShortcut(intent)
@@ -97,6 +102,7 @@ open class CampusActivity : ComponentActivity() {
                     }
                 }
                 val dark = rememberServiceDarkMode()
+                CampusWindowTheme.SystemBars(dark, launchBackground = true)
                 val palette = campusRootScheme(dark)
                 CampusAppearance(dark) {
                     MaterialTheme(colorScheme = palette) {

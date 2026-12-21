@@ -36,6 +36,7 @@ type Manifest struct {
 	Schema            int    `json:"schema"`
 	Kind              string `json:"kind"`
 	Version           string `json:"version"`
+	SchemaVersion     int    `json:"schemaVersion,omitempty"` // optional; 0 means legacy schema 1
 	BaseVersion       string `json:"baseVersion"`
 	MinAppVersionCode int64  `json:"minAppVersionCode"`
 	File              string `json:"file"`
@@ -46,6 +47,7 @@ type Manifest struct {
 	TileCount         int64  `json:"tileCount"`
 	BuiltAt           string `json:"builtAt"`
 	PublishedAt       string `json:"publishedAt"`
+	Notes             string `json:"notes,omitempty"`
 	Distribution      string `json:"distribution"`
 	DownloadURL       string `json:"downloadUrl"`
 }
@@ -54,6 +56,12 @@ type Manifest struct {
 func (m *Manifest) Validate() error {
 	if m.Schema != 1 {
 		return errors.New("unsupported schema")
+	}
+	if m.SchemaVersion < 0 || m.SchemaVersion > 100 {
+		return errors.New("invalid schemaVersion")
+	}
+	if len([]rune(m.Notes)) > 500 {
+		return errors.New("notes too long")
 	}
 	if m.Kind != HDKind {
 		return errors.New("unsupported kind")
@@ -100,6 +108,9 @@ func (m *Manifest) Validate() error {
 // StrongETag returns the quoted strong ETag based on the pack SHA-256.
 func StrongETag(sha string) string { return `"` + strings.ToLower(sha) + `"` }
 
+// ParseManifest parses and validates raw HD manifest bytes.
+func ParseManifest(raw []byte) (*Manifest, error) { return parseManifest(raw) }
+
 func parseManifest(raw []byte) (*Manifest, error) {
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -141,64 +152,107 @@ func safeFile(root, version, name string, expectedBytes *int64) (string, bool) {
 	return candidate, true
 }
 
-// Latest reads and validates latest.json plus the referenced pack file.
-func Latest(root string) (raw []byte, m *Manifest, etag string, ok bool) {
+// packMeta is implemented by every published pack manifest (HD / base).
+type packMeta interface {
+	metaVersion() string
+	metaFile() string
+	metaBytes() int64
+	metaSHA() string
+}
+
+func (m *Manifest) metaVersion() string { return m.Version }
+func (m *Manifest) metaFile() string    { return m.File }
+func (m *Manifest) metaBytes() int64    { return m.Bytes }
+func (m *Manifest) metaSHA() string     { return m.SHA256 }
+
+func latestOf[T packMeta](root string, parse func([]byte) (T, error)) (raw []byte, m T, etag string, ok bool) {
+	var zero T
 	if root == "" {
-		return nil, nil, "", false
+		return nil, zero, "", false
 	}
 	p := filepath.Join(root, "latest.json")
 	info, err := os.Stat(p)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 64*1024 {
-		return nil, nil, "", false
+		return nil, zero, "", false
 	}
 	raw, err = os.ReadFile(p)
 	if err != nil {
-		return nil, nil, "", false
+		return nil, zero, "", false
 	}
-	m, err = parseManifest(raw)
+	m, err = parse(raw)
 	if err != nil {
-		return nil, nil, "", false
+		return nil, zero, "", false
 	}
-	if _, ok := safeFile(root, m.Version, m.File, &m.Bytes); !ok {
-		return nil, nil, "", false
+	if _, valid := safeFile(root, m.metaVersion(), m.metaFile(), ptrInt64(m.metaBytes())); !valid {
+		return nil, zero, "", false
 	}
 	sum := sha256.Sum256(raw)
 	return raw, m, `"` + hex.EncodeToString(sum[:]) + `"`, true
 }
 
-// ManifestForVersion returns the manifest of a specific published version.
-func ManifestForVersion(root, version string) (*Manifest, bool) {
+func ptrInt64(v int64) *int64 { return &v }
+
+func manifestForVersionOf[T packMeta](root, version string, parse func([]byte) (T, error), latest func(string) ([]byte, T, string, bool)) (T, bool) {
+	var zero T
 	if root == "" || !versionRe.MatchString(version) {
-		return nil, false
+		return zero, false
 	}
 	p := filepath.Join(root, "manifests", version+".json")
 	if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() && info.Size() <= 64*1024 {
 		if raw, err := os.ReadFile(p); err == nil {
-			if m, err := parseManifest(raw); err == nil && m.Version == version {
+			if m, err := parse(raw); err == nil && m.metaVersion() == version {
 				return m, true
 			}
 		}
 	}
-	if _, m, _, ok := Latest(root); ok && m.Version == version {
+	if _, m, _, ok := latest(root); ok && m.metaVersion() == version {
 		return m, true
 	}
-	return nil, false
+	return zero, false
+}
+
+func resolveFileOf[T packMeta](root, version, name string, parse func([]byte) (T, error), latest func(string) ([]byte, T, string, bool)) (m T, path, etag string, ok bool) {
+	var zero T
+	if root == "" {
+		return zero, "", "", false
+	}
+	m, found := manifestForVersionOf(root, version, parse, latest)
+	if !found || m.metaFile() != name {
+		return zero, "", "", false
+	}
+	p, valid := safeFile(root, version, name, ptrInt64(m.metaBytes()))
+	if !valid {
+		return zero, "", "", false
+	}
+	return m, p, StrongETag(m.metaSHA()), true
+}
+
+// Latest reads and validates latest.json plus the referenced pack file.
+func Latest(root string) (raw []byte, m *Manifest, etag string, ok bool) {
+	return latestOf(root, parseManifest)
+}
+
+// ManifestForVersion returns the manifest of a specific published version.
+func ManifestForVersion(root, version string) (*Manifest, bool) {
+	return manifestForVersionOf(root, version, parseManifest, Latest)
 }
 
 // ResolveFile returns the manifest, resolved path and strong ETag for a version file.
 func ResolveFile(root, version, name string) (m *Manifest, path, etag string, ok bool) {
+	return resolveFileOf(root, version, name, parseManifest, Latest)
+}
+
+// RepointLatest atomically replaces latest.json with the given manifest bytes
+// (used by the admin rollback action). The manifest must already be validated.
+func RepointLatest(root string, raw []byte) error {
 	if root == "" {
-		return nil, "", "", false
+		return errors.New("empty store root")
 	}
-	m, found := ManifestForVersion(root, version)
-	if !found || m.File != name {
-		return nil, "", "", false
+	tmp := filepath.Join(root, "latest.json.tmp")
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return err
 	}
-	p, valid := safeFile(root, version, name, &m.Bytes)
-	if !valid {
-		return nil, "", "", false
-	}
-	return m, p, StrongETag(m.SHA256), true
+	return os.Rename(tmp, filepath.Join(root, "latest.json"))
 }
 
 // ETagMatches implements If-None-Match weak comparison.

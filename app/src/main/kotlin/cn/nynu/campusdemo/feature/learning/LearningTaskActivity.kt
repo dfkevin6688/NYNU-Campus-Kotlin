@@ -1,5 +1,6 @@
 package cn.nynu.campusdemo
 
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
@@ -47,6 +48,10 @@ internal class LearningTaskActivity : ComponentActivity() {
     override fun finishAfterTransition() {
         super.finishAfterTransition()
         suppressCampusCloseTransition()
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CampusWindowTheme.themedContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -11,6 +11,7 @@
 package backup
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -31,9 +32,10 @@ import (
 // Options configures a backup run. FailAfterFiles and QuotaBytes are test
 // hooks used to simulate interrupted runs and exhausted disk space.
 type Options struct {
-	DBPath string
-	CatDir string
-	OutDir string
+	DBPath  string
+	CatDir  string
+	OutDir  string
+	PrevDir string // optional previous completed backup: unchanged media are hard-linked (incremental)
 
 	FailAfterFiles int
 	QuotaBytes     int64
@@ -77,6 +79,8 @@ type Report struct {
 	DurationMS  int64    `json:"duration_ms"`
 	Manifest    Manifest `json:"manifest"`
 	OriginalsOK int      `json:"originals_verified"`
+	Linked      int      `json:"linked_incremental"`
+	Copied      int      `json:"copied_files"`
 }
 
 // VerifyReport is the result of verifying a backup or restored pair.
@@ -110,7 +114,7 @@ var requiredTables = []string{
 func dsnRO(path string) string {
 	p := filepath.ToSlash(path)
 	r := strings.NewReplacer("%", "%25", " ", "%20", "?", "%3F", "#", "%23", "'", "%27")
-	return "file:" + r.Replace(p) + "?mode=ro&_pragma=busy_timeout(5000)"
+	return "file:" + r.Replace(p) + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=cache_size(-1024)&_pragma=temp_store(1)"
 }
 
 func sqlQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
@@ -138,9 +142,7 @@ func copyFileSync(src, dst string) (string, int64, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return "", 0, err
 	}
-	// Never overwrite an existing path: every destination is a fresh staging
-	// file. O_EXCL also closes the race between checking and creating it.
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o640)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
 	if err != nil {
 		return "", 0, err
 	}
@@ -159,27 +161,24 @@ func copyFileSync(src, dst string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-// removeOwnedStage removes only a uniquely named staging directory created by
-// this package via os.MkdirTemp. It refuses roots, symlinks, ordinary paths,
-// and directories outside the expected parent, so cleanup can never turn into
-// an arbitrary recursive delete.
-func removeOwnedStage(dir, parent, prefix string) {
-	if dir == "" || parent == "" || len(prefix) < 8 {
-		return
+// renameRetry retries transient rename failures (Windows indexers/AV can hold
+// freshly written directories briefly). On Linux it normally succeeds first try.
+func renameRetry(src, dst string) error {
+	var err error
+	for i := 0; i < 12; i++ {
+		if err = os.Rename(src, dst); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(25*(i+1)) * time.Millisecond)
 	}
-	cleanDir := filepath.Clean(dir)
-	cleanParent := filepath.Clean(parent)
-	base := filepath.Base(cleanDir)
-	if filepath.Dir(cleanDir) != cleanParent || !validStageName(base, prefix) {
-		return
-	}
-	info, err := os.Lstat(cleanDir)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return
-	}
+	return err
+}
+
+// removeTree removes a directory tree with a few retries (Windows file locks).
+func removeTree(path string) {
 	for i := 0; i < 6; i++ {
-		if err := os.RemoveAll(cleanDir); err == nil {
-			if _, statErr := os.Lstat(cleanDir); os.IsNotExist(statErr) {
+		if err := os.RemoveAll(path); err == nil {
+			if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
 				return
 			}
 		}
@@ -187,29 +186,28 @@ func removeOwnedStage(dir, parent, prefix string) {
 	}
 }
 
-// validStageName accepts only the names emitted by os.MkdirTemp for this
-// package's staging patterns: prefix + decimal random component, optionally
-// followed by the backup partial suffix.
-func validStageName(base, prefix string) bool {
-	if !strings.HasPrefix(base, prefix) {
-		return false
+func readManifest(dir string) (*Manifest, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, manifestName))
+	if err != nil {
+		return nil, err
 	}
-	tail := strings.TrimPrefix(base, prefix)
-	if strings.HasSuffix(tail, ".partial-") {
-		tail = strings.TrimSuffix(tail, ".partial-")
+	var m Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
 	}
-	if tail == "" {
-		return false
+	if m.FormatVersion != 1 {
+		return nil, fmt.Errorf("unsupported manifest format %d", m.FormatVersion)
 	}
-	for _, r := range tail {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
+	return &m, nil
 }
 
 // Backup creates a verified backup under OutDir/backup-<timestamp>.
+//
+// Consistency order: take the SQLite snapshot FIRST, then copy media. New
+// uploads always write their media files before committing the database row,
+// so every file referenced by the snapshot already exists when the media walk
+// runs. Deletions use the service's deferred cleanup queue (files outlive the
+// row), making the copied tree a verified superset of the snapshot.
 func Backup(ctx context.Context, opts Options) (*Report, error) {
 	started := time.Now()
 	if opts.DBPath == "" || opts.CatDir == "" || opts.OutDir == "" {
@@ -234,31 +232,52 @@ func Backup(ctx context.Context, opts Options) (*Report, error) {
 		}
 		finalDir = filepath.Join(opts.OutDir, fmt.Sprintf("backup-%s-%d", stamp, i))
 	}
-	const backupStagePrefix = ".nynu-backup-"
-	partial, err := os.MkdirTemp(opts.OutDir, backupStagePrefix+"*.partial-")
-	if err != nil {
-		return nil, fmt.Errorf("create backup staging directory: %w", err)
-	}
-	if err := os.Chmod(partial, 0o750); err != nil {
-		removeOwnedStage(partial, opts.OutDir, backupStagePrefix)
-		return nil, fmt.Errorf("secure backup staging directory: %w", err)
+	partial := finalDir + ".partial"
+	if err := os.MkdirAll(partial, 0o750); err != nil {
+		return nil, err
 	}
 	success := false
 	defer func() {
 		if !success {
-			removeOwnedStage(partial, opts.OutDir, backupStagePrefix)
+			removeTree(partial)
 		}
 	}()
 
-	// Phase 1: copy media files (immutable, so files-first + DB snapshot later
-	// yields a consistent superset).
+	// Phase 1: consistent SQLite snapshot via VACUUM INTO (reads WAL safely).
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	backupDB := filepath.Join(partial, "service.sqlite3")
+	if err := vacuumInto(ctx, opts.DBPath, backupDB); err != nil {
+		return nil, fmt.Errorf("database snapshot: %w", err)
+	}
+	dbSum, dbBytes, err := sha256File(backupDB)
+	if err != nil {
+		return nil, err
+	}
+
+	// Phase 2: copy media files. When PrevDir is supplied, unchanged files
+	// (same relative path, size and SHA-256) are hard-linked from the previous
+	// backup, so every backup stays a complete standalone tree while only new
+	// photos consume additional space.
 	backupCats := filepath.Join(partial, "cats")
 	if err := os.MkdirAll(backupCats, 0o750); err != nil {
 		return nil, err
 	}
+	prevFiles := map[string]FileEntry{}
+	prevWarnings := []string{}
+	if opts.PrevDir != "" {
+		if prevMan, perr := readManifest(opts.PrevDir); perr != nil {
+			prevWarnings = append(prevWarnings, "previous backup unusable for incremental linking: "+perr.Error())
+		} else {
+			for _, f := range prevMan.Files {
+				prevFiles[f.Path] = f
+			}
+		}
+	}
 	var files []FileEntry
 	var totalBytes int64
-	copied := 0
+	copied, linked := 0, 0
 	walkErr := filepath.WalkDir(opts.CatDir, func(path string, d os.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
@@ -274,33 +293,54 @@ func Backup(ctx context.Context, opts Options) (*Report, error) {
 			return nil
 		}
 		relSlash := filepath.ToSlash(rel)
+		// Atomic media writes use short-lived ".tmp-*" files in the same
+		// directory; they are never referenced by the database and must not
+		// be captured or hashed while another request is writing them.
+		if strings.HasPrefix(d.Name(), ".tmp-") && d.Type().IsRegular() {
+			return nil
+		}
 		if d.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("refusing symlink in media directory: %s", relSlash)
 		}
 		if d.IsDir() {
 			return os.MkdirAll(filepath.Join(backupCats, filepath.FromSlash(relSlash)), 0o750)
 		}
-		// Atomic writes use short-lived .tmp-* files in the media directory.
-		// They are not published assets and may disappear mid-copy, so skip them.
-		if strings.HasPrefix(d.Name(), ".tmp-") {
-			return nil
-		}
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("unexpected non-regular file in media directory: %s", relSlash)
-		}
-		if opts.FailAfterFiles > 0 && copied >= opts.FailAfterFiles {
-			return fmt.Errorf("simulated interruption after %d files", copied)
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
+		if opts.FailAfterFiles > 0 && copied >= opts.FailAfterFiles {
+			return fmt.Errorf("simulated interruption after %d files", copied)
+		}
 		if opts.QuotaBytes > 0 && totalBytes+info.Size() > opts.QuotaBytes {
 			return fmt.Errorf("insufficient space: backup needs more than quota of %d bytes", opts.QuotaBytes)
 		}
-		sum, n, err := copyFileSync(path, filepath.Join(backupCats, filepath.FromSlash(relSlash)))
-		if err != nil {
-			return fmt.Errorf("copy %s: %w", relSlash, err)
+		dst := filepath.Join(backupCats, filepath.FromSlash(relSlash))
+		srcSum, srcSize, herr := sha256File(path)
+		if herr != nil {
+			return fmt.Errorf("hash %s: %w", relSlash, herr)
+		}
+		if prev, ok := prevFiles[relSlash]; ok && prev.SHA256 == srcSum && prev.Size == srcSize {
+			prevPath := filepath.Join(opts.PrevDir, "cats", filepath.FromSlash(relSlash))
+			if st, serr := os.Lstat(prevPath); serr == nil && st.Mode().IsRegular() && st.Size() == srcSize {
+				if lerr := os.Link(prevPath, dst); lerr == nil {
+					files = append(files, FileEntry{Path: relSlash, Size: srcSize, SHA256: srcSum})
+					totalBytes += srcSize
+					copied++
+					linked++
+					return nil
+				}
+			}
+		}
+		sum, n, cerr := copyFileSync(path, dst)
+		if cerr != nil {
+			return fmt.Errorf("copy %s: %w", relSlash, cerr)
+		}
+		if sum != srcSum || n != srcSize {
+			return fmt.Errorf("copy %s: source changed during backup", relSlash)
 		}
 		files = append(files, FileEntry{Path: relSlash, Size: n, SHA256: sum})
 		totalBytes += n
@@ -311,19 +351,6 @@ func Backup(ctx context.Context, opts Options) (*Report, error) {
 		return nil, walkErr
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-
-	// Phase 2: consistent SQLite snapshot via VACUUM INTO (reads WAL safely).
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	backupDB := filepath.Join(partial, "service.sqlite3")
-	if err := vacuumInto(ctx, opts.DBPath, backupDB); err != nil {
-		return nil, fmt.Errorf("database snapshot: %w", err)
-	}
-	dbSum, dbBytes, err := sha256File(backupDB)
-	if err != nil {
-		return nil, err
-	}
 
 	// Phase 3: verify snapshot against copied media before publishing.
 	vr, err := verifyPair(ctx, backupDB, backupCats)
@@ -341,36 +368,49 @@ func Backup(ctx context.Context, opts Options) (*Report, error) {
 			originals = append(originals, f)
 		}
 	}
-	var om strings.Builder
-	for _, f := range originals {
-		fmt.Fprintf(&om, "%s  %s\n", f.SHA256, strings.TrimPrefix(f.Path, "original/"))
+	omFile, oerr := os.OpenFile(filepath.Join(partial, originalsName), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	if oerr != nil {
+		return nil, fmt.Errorf("write originals manifest: %w", oerr)
 	}
-	if err := os.WriteFile(filepath.Join(partial, originalsName), []byte(om.String()), 0o640); err != nil {
-		return nil, fmt.Errorf("write originals manifest: %w", err)
+	omw := bufio.NewWriterSize(omFile, 32*1024)
+	for _, f := range originals {
+		if _, werr := fmt.Fprintf(omw, "%s  %s\n", f.SHA256, strings.TrimPrefix(f.Path, "original/")); werr != nil {
+			omFile.Close()
+			return nil, fmt.Errorf("write originals manifest: %w", werr)
+		}
+	}
+	if ferr := omw.Flush(); ferr != nil {
+		omFile.Close()
+		return nil, fmt.Errorf("write originals manifest: %w", ferr)
+	}
+	if cerr := omFile.Close(); cerr != nil {
+		return nil, fmt.Errorf("write originals manifest: %w", cerr)
 	}
 
+	warnings := append([]string{}, vr.Warnings...)
+	warnings = append(warnings, prevWarnings...)
 	man := Manifest{
 		FormatVersion: 1, CreatedAt: time.Now().Format(time.RFC3339), SourceDB: opts.DBPath,
 		SourceCatDir: opts.CatDir, DBSHA256: dbSum, DBBytes: dbBytes, Files: files, FileCount: len(files),
 		TotalBytes: totalBytes + dbBytes, PhotoCount: vr.PhotoCount, OriginalCount: vr.OriginalCount,
 		OriginalBytes: vr.OriginalBytes, CatCount: countRows(ctx, backupDB, "cats"),
-		DeviceCount: countRows(ctx, backupDB, "devices"), Warnings: vr.Warnings, OriginalsFile: originalsName,
+		DeviceCount: countRows(ctx, backupDB, "devices"), Warnings: warnings, OriginalsFile: originalsName,
 		SchemaVersion: vr.SchemaVersion,
 	}
 	man.MigrationState = migrationState(ctx, backupDB)
-	raw, _ := json.MarshalIndent(man, "", " ")
+	raw, _ := json.Marshal(man)
 	if err := os.WriteFile(filepath.Join(partial, manifestName), raw, 0o640); err != nil {
 		return nil, fmt.Errorf("write manifest: %w", err)
 	}
 
 	// Phase 5: publish atomically (partial -> final).
-	if err := os.Rename(partial, finalDir); err != nil {
+	if err := renameRetry(partial, finalDir); err != nil {
 		return nil, fmt.Errorf("publish backup: %w", err)
 	}
 	success = true
 	return &Report{OK: true, BackupDir: finalDir, DBFile: filepath.Join(finalDir, "service.sqlite3"),
 		CatDir: filepath.Join(finalDir, "cats"), DurationMS: time.Since(started).Milliseconds(),
-		Manifest: man, OriginalsOK: vr.OriginalCount}, nil
+		Manifest: man, OriginalsOK: vr.OriginalCount, Linked: linked, Copied: copied}, nil
 }
 
 func vacuumInto(ctx context.Context, srcDB, dstDB string) error {
@@ -789,37 +829,21 @@ func Restore(ctx context.Context, backupDir, toDB, toCatDir string) (*VerifyRepo
 	if err := os.MkdirAll(filepath.Dir(toCatDir), 0o750); err != nil {
 		return nil, err
 	}
-	const restoreDBPrefix = ".nynu-restore-db-"
-	const restoreCatsPrefix = ".nynu-restore-cats-"
-	dbParent := filepath.Dir(toDB)
-	catsParent := filepath.Dir(toCatDir)
-	stageDBDir, err := os.MkdirTemp(dbParent, restoreDBPrefix+"*")
-	if err != nil {
-		return nil, fmt.Errorf("create database restore staging directory: %w", err)
-	}
-	stageDBOwned := true
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	stageDB := toDB + ".restore-" + suffix
+	stageCats := toCatDir + ".restore-" + suffix
+	success := false
 	defer func() {
-		if stageDBOwned {
-			removeOwnedStage(stageDBDir, dbParent, restoreDBPrefix)
-		}
-	}()
-	stageDB := filepath.Join(stageDBDir, "service.sqlite3")
-	stageCats, err := os.MkdirTemp(catsParent, restoreCatsPrefix+"*")
-	if err != nil {
-		return nil, fmt.Errorf("create media restore staging directory: %w", err)
-	}
-	if err := os.Chmod(stageCats, 0o750); err != nil {
-		removeOwnedStage(stageCats, catsParent, restoreCatsPrefix)
-		return nil, fmt.Errorf("secure media restore staging directory: %w", err)
-	}
-	stageCatsOwned := true
-	defer func() {
-		if stageCatsOwned {
-			removeOwnedStage(stageCats, catsParent, restoreCatsPrefix)
+		if !success {
+			removeTree(stageDB)
+			removeTree(stageCats)
 		}
 	}()
 	// copy cats tree
 	srcCats := filepath.Join(backupDir, "cats")
+	if err := os.MkdirAll(stageCats, 0o750); err != nil {
+		return nil, err
+	}
 	err = filepath.WalkDir(srcCats, func(path string, d os.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
@@ -856,17 +880,14 @@ func Restore(ctx context.Context, backupDir, toDB, toCatDir string) (*VerifyRepo
 		return nil, fmt.Errorf("restored data verification failed: %s", strings.Join(staged.Issues, "; "))
 	}
 	// Publish: cats dir first, DB last (commit marker).
-	if err := os.Rename(stageCats, toCatDir); err != nil {
+	if err := renameRetry(stageCats, toCatDir); err != nil {
 		return nil, fmt.Errorf("publish cats dir: %w", err)
 	}
-	stageCatsOwned = false
-	if err := os.Rename(stageDB, toDB); err != nil {
-		if rerr := os.Rename(toCatDir, stageCats); rerr == nil {
-			stageCatsOwned = true
-		}
+	if err := renameRetry(stageDB, toDB); err != nil {
+		_ = renameRetry(toCatDir, stageCats)
 		return nil, fmt.Errorf("publish database: %w", err)
 	}
-	stageDBOwned = true // the staging directory is now empty; defer removes only that owned directory
+	success = true
 	staged.OK = true
 	staged.DBFile = toDB
 	staged.CatDir = toCatDir

@@ -392,7 +392,7 @@ private class ObliqueTileCache(budgetBytes: Long) {
     }
 }
 
-class ObliqueTileLoader(context: Context) {
+class ObliqueTileLoader(context: Context, private val baseVersion: String? = null) {
     private val app = context.applicationContext
     // 高内存设备优先使用 64–96MiB 动态解码字节预算；低内存/可用内存不足自动缩减。缓存按真实位图字节数计量。
     private val cacheBudgetBytes: Long = obliqueCacheBudgetBytes(app)
@@ -513,11 +513,24 @@ class ObliqueTileLoader(context: Context) {
         hdInfo = null
     }
 
-    /** 读取 files/campus-map/oblique-hd.zip（须持有 this 锁）；坏包/缺包时静默按未安装处理，基础底图仍可用。 */
+    /**
+     * 读取 files/campus-map/oblique-hd.zip（须持有 this 锁）；坏包/缺包时静默按未安装处理，基础底图仍可用。
+     * 高清扩展包依赖基础包版本：安装记录声明的 baseVersion 与当前基础地图不一致时保留 zip 但停用，
+     * 直到基础版本重新匹配（由界面明确提示“高清包与当前基础地图不兼容”）。
+     */
     private fun openHdZipLocked() {
         closeHdZipLocked()
         val file = hdFile()
         if (!file.isFile) return
+        if (baseVersion != null) {
+            val record = File(app.filesDir, "campus-map/oblique-hd.installed.json")
+            if (record.isFile) {
+                val recorded = runCatching {
+                    JSONObject(record.readText(Charsets.UTF_8)).optString("baseVersion", "")
+                }.getOrDefault("")
+                if (recorded.isNotEmpty() && recorded != baseVersion) return
+            }
+        }
         try {
             val zip = ZipFile(file)
             val entry = zip.getEntry(HD_MANIFEST_ENTRY) ?: run { zip.close(); return }

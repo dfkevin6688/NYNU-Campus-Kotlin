@@ -12,7 +12,7 @@ func TestProductionRejectsDisabledRateLimitAndTestIdentity(t *testing.T) {
 		"NYNU_DB":                   "/tmp/x.sqlite3",
 		"NYNU_CAT_DIR":              "/tmp/cats",
 		"NYNU_ORIGIN":               "https://example.edu",
-		"NYNU_ADMIN_PASSWORD":       "test-only-admin-passphrase-not-for-any-deployment",
+		"NYNU_ADMIN_PASSWORD":       "0123456789abcdef0123456789abcdef",
 		"NYNU_RATE_LIMIT_DISABLED":  "0",
 		"NYNU_HD_IDENTITY_PROVIDER": "deny",
 	}
@@ -58,7 +58,7 @@ func TestMonitoringEnabledConfig(t *testing.T) {
 		"NYNU_DB":                   "/tmp/x.sqlite3",
 		"NYNU_CAT_DIR":              "/tmp/cats",
 		"NYNU_ORIGIN":               "https://example.edu",
-		"NYNU_ADMIN_PASSWORD":       "test-only-admin-passphrase-not-for-any-deployment",
+		"NYNU_ADMIN_PASSWORD":       "0123456789abcdef0123456789abcdef",
 		"NYNU_RATE_LIMIT_DISABLED":  "0",
 		"NYNU_HD_IDENTITY_PROVIDER": "deny",
 	}
@@ -90,7 +90,7 @@ func TestProductionLowMemoryConfig(t *testing.T) {
 		"NYNU_DB":                   "/tmp/x.sqlite3",
 		"NYNU_CAT_DIR":              "/tmp/cats",
 		"NYNU_ORIGIN":               "https://example.edu",
-		"NYNU_ADMIN_PASSWORD":       "test-only-admin-passphrase-not-for-any-deployment",
+		"NYNU_ADMIN_PASSWORD":       "0123456789abcdef0123456789abcdef",
 		"NYNU_RATE_LIMIT_DISABLED":  "0",
 		"NYNU_HD_IDENTITY_PROVIDER": "device-token",
 		"NYNU_MEDIA_WORKERS":        "1",
@@ -128,5 +128,58 @@ func TestProductionLowMemoryConfig(t *testing.T) {
 	}
 	if c2, err := load(t, map[string]string{"NYNU_MAX_DECODE_PIXELS": "3000000"}); err != nil || c2.MaxDecodePixels != 3_000_000 {
 		t.Fatalf("3MP cap should be accepted: %v %+v", err, c2)
+	}
+}
+
+func TestLowMemoryQueueAndSQLiteConfig(t *testing.T) {
+	base := map[string]string{
+		"NYNU_ENV":                  "production",
+		"NYNU_LISTEN_ADDR":          "127.0.0.1:8790",
+		"NYNU_DB":                   "/tmp/x.sqlite3",
+		"NYNU_CAT_DIR":              "/tmp/cats",
+		"NYNU_ORIGIN":               "https://example.edu",
+		"NYNU_ADMIN_PASSWORD":       "0123456789abcdef0123456789abcdef",
+		"NYNU_RATE_LIMIT_DISABLED":  "0",
+		"NYNU_HD_IDENTITY_PROVIDER": "device-token",
+		"NYNU_MEDIA_WORKERS":        "1",
+		"NYNU_MAX_DECODE_PIXELS":    "3000000",
+		"NYNU_MEMORY_LIMIT_MB":      "192",
+		"NYNU_MEDIA_QUEUE":          "1",
+		"NYNU_SQLITE_CACHE_KB":      "1024",
+		"NYNU_DB_READ_POOL":         "2",
+	}
+	load := func(t *testing.T, extra map[string]string) (*Config, error) {
+		t.Helper()
+		for k, v := range base {
+			t.Setenv(k, v)
+		}
+		for k, v := range extra {
+			t.Setenv(k, v)
+		}
+		return Load()
+	}
+	c, err := load(t, nil)
+	if err != nil {
+		t.Fatalf("low-memory production config rejected: %v", err)
+	}
+	if c.MemoryLimitMB != 192 || c.MediaQueueLimit != 1 || c.SQLiteCacheKB != 1024 || c.DBReadPoolMax != 2 {
+		t.Fatalf("low-memory values not loaded: %+v", c)
+	}
+	if _, err := load(t, map[string]string{"NYNU_MEDIA_QUEUE": "0"}); err == nil {
+		t.Fatal("production must require a bounded wait queue >= 1")
+	}
+	if _, err := load(t, map[string]string{"NYNU_MEDIA_QUEUE": "3"}); err == nil {
+		t.Fatal("production must reject queue > 2")
+	}
+	if _, err := load(t, map[string]string{"NYNU_SQLITE_CACHE_KB": "128"}); err == nil {
+		t.Fatal("production must reject tiny SQLite cache setting")
+	}
+	if _, err := load(t, map[string]string{"NYNU_DB_READ_POOL": "5"}); err == nil {
+		t.Fatal("production must reject read pool > 4")
+	}
+	// Defaults for production when env is absent.
+	c2, err := load(t, map[string]string{"NYNU_MEDIA_QUEUE": "", "NYNU_SQLITE_CACHE_KB": "", "NYNU_DB_READ_POOL": ""})
+	if err != nil || c2.MediaQueueLimit != 2 || c2.SQLiteCacheKB != 2000 || c2.DBReadPoolMax != 4 {
+		t.Fatalf("production defaults wrong: %v %+v", err, c2)
 	}
 }

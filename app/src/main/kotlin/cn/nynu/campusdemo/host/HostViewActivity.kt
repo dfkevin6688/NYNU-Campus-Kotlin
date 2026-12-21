@@ -131,8 +131,11 @@ internal abstract class HostViewActivity<Bridge : Any> : ServiceBase() {
     protected fun mountLocalHost(openPage: Runnable) =
         HostActivityStartup.mount(this, BooleanSupplier { nativeHost() }, Consumer { root = it }, openPage)
 
+    protected open fun onHostConfigurationChanged() = Unit
+
     override fun onConfigurationChanged(configuration: Configuration) {
         super.onConfigurationChanged(configuration)
+        onHostConfigurationChanged()
         HostLocalPageEvents.systemTheme(screen)
     }
 
@@ -182,6 +185,7 @@ internal abstract class HostViewActivity<Bridge : Any> : ServiceBase() {
         restore: RendererExit,
     ) {
         val page = checkNotNull(screen)
+        page.setBackgroundColor(CampusWindowTheme.themeBackgroundColor(this))
         page.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

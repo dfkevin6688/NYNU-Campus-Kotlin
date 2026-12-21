@@ -59,7 +59,10 @@ internal class HdHttpTransport(
     private val chunkBytes: Int = DEFAULT_CHUNK_BYTES,
     private val connectTimeoutMs: Int = 8_000,
     private val readTimeoutMs: Int = 15_000,
+    /** 受控地图包路径段：高清扩展包 `oblique-hd`；基础地图包 `base`（同一传输与鉴权实现）。 */
+    packSegment: String = "oblique-hd",
 ) : HdDownloadTransport {
+    private val segment: String = packSegment.takeIf { PACK_SEGMENT.matches(it) } ?: "oblique-hd"
     private val app = context.applicationContext
     private val origin = CampusNetworkContract.origin(runCatching {
         app.getString(cn.nynu.campusdemo.R.string.campus_service_origin)
@@ -96,7 +99,7 @@ internal class HdHttpTransport(
     }
 
     override fun fetchLatest(ifNoneMatch: String?): HdHttpResponse {
-        val target = url("/v1/campus-map/oblique-hd/latest.json") ?: return HdHttpResponse(0)
+        val target = url("/v1/campus-map/$segment/latest.json") ?: return HdHttpResponse(0)
         var connection: HttpURLConnection? = null
         return try {
             val extra = LinkedHashMap<String, String>()
@@ -125,7 +128,7 @@ internal class HdHttpTransport(
 
     override fun fetchRange(version: String, file: String, offset: Long, ifRange: String?): HdHttpResponse {
         if (!VERSION.matches(version) || !FILE.matches(file) || offset < 0L) return HdHttpResponse(0)
-        val target = url("/v1/campus-map/oblique-hd/$version/$file") ?: return HdHttpResponse(0)
+        val target = url("/v1/campus-map/$segment/$version/$file") ?: return HdHttpResponse(0)
         var connection: HttpURLConnection? = null
         return try {
             val extra = LinkedHashMap<String, String>()
@@ -186,6 +189,7 @@ internal class HdHttpTransport(
 
         private fun tokenValid(token: String?): Boolean =
             !token.isNullOrBlank() && !token.contains('\n') && !token.contains('\r')
+        private val PACK_SEGMENT = Regex("^[a-z][a-z-]{1,31}$")
         private val VERSION = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
         private val FILE = Regex("^[A-Za-z0-9._-]{1,96}$")
         private val CONTENT_RANGE = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)

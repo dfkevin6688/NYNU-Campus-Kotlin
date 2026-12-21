@@ -2,23 +2,24 @@
 
 南师一览（NYNU Campus）是为南阳师范学院（南阳师范 / NYNU）学生开发的**非官方** Android 校园助手，使用 **Kotlin、Jetpack Compose、Go、SQLite** 构建。打开首页就能看到下一节课，还可以查空教室、看洗衣机是否空闲，或翻翻校园猫的相册。仓库同时提供 Android 客户端与自建服务端 Go 源码。
 
-**[下载 0.1.2 APK](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/download/v0.1.2/nynu-campus-0.1.2-3.apk)** · [全部版本](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases) · [Android 构建指南](docs/从源码构建与验证.md) · [Go 服务端说明](server-go/README.md) · Android 8.0 及以上
+**[下载 0.2.1 APK](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/download/v0.2.1/nynu-campus-0.2.1-5.apk)** · [全部版本](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases) · [Android 构建指南](docs/从源码构建与验证.md) · [Go 服务端说明](server-go/README.md) · Android 8.0 及以上
 
-## 0.2.0 开发版预览
+## 0.2.1 更新亮点
 
 | 首页 | 周课表 | 洗衣服务 |
 | :---: | :---: | :---: |
 | <img src="docs/images/home-preview.png" alt="首页展示正在上的课和今日安排" width="230"> | <img src="docs/images/timetable-preview.png" alt="按周查看课程、时间和上课地点" width="230"> | <img src="docs/images/laundry-preview.png" alt="查看收藏的洗衣机是否空闲" width="230"> |
 
-截图中的课程与设备状态均为模拟数据。0.2.0 尚未发布，当前公开版为 0.1.2；本次只更新源码，不上传开发版 APK。
+截图中的课程与设备状态均为模拟数据。0.2.1 已发布，支持从 0.2.0 直接覆盖升级并保留现有数据。
 
-### 新增校园地图与步行导航
+### 校园地图在线下载与体验优化
 
-- **找教室**　搜索楼名或房号，切换楼层查看房间位置。遇到同号教室，可从候选列表中选择楼栋。
-- **逛校园**　切换 45° 实景和 2.5D 示意底图，按类别查看校园点位。
-- **步行导航（试验）**　从当前位置或地图选点出发，离线规划路线。导航时可查看剩余距离和预计用时，偏离路线后可重新规划。楼栋入口未经核实时，路线只规划到附近道路。
+- **基础地图在线下载**　首次进入地图时下载约 6.4 MB 的校园基础资源，下载完成后即可离线浏览与导航；正式版不再内置示例地图。
+- **高清实景按需下载**　需要更多建筑细节时，可在“地图资源管理”中按需下载高清实景扩展包。
+- **独立检查更新**　基础地图与高清资源可在地图资源管理中独立检查更新；更新期间旧地图仍可继续使用。
+- **深色模式修复**　修复深色模式页面切换时的白闪问题，并优化启动画面与系统主题适配。
 
-公开源码只附带三栋虚拟楼的示例地图。真实校园底图和步行路网不公开，公开样例不提供真实校园导航。高清实景下载暂未开放。
+公开源码仍只附带三栋虚拟楼的合成样例地图，用于 Debug/Perf 构建与测试；真实校园底图和路网不进入仓库。正式版通过自建服务端受控下载基础地图与高清扩展包，下载需要客户端已登录并携带有效设备凭据。
 
 ## 核心功能
 

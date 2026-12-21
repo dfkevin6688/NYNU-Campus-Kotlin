@@ -1,5 +1,6 @@
 package cn.nynu.campusdemo.feature.map
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import cn.nynu.campusdemo.CampusServiceEntrance
+import cn.nynu.campusdemo.CampusWindowTheme
 import cn.nynu.campusdemo.ServiceTheme
 import cn.nynu.campusdemo.suppressCampusCloseTransition
 
@@ -39,6 +41,10 @@ class CampusMapActivity : ComponentActivity() {
         suppressCampusCloseTransition()
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CampusWindowTheme.themedContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -46,10 +52,7 @@ class CampusMapActivity : ComponentActivity() {
         setContent {
             ServiceTheme {
                 val lightBackground = MaterialTheme.colorScheme.background.luminance() > .45f
-                SideEffect {
-                    WindowCompat.getInsetsController(window, window.decorView)
-                        .isAppearanceLightStatusBars = lightBackground
-                }
+                CampusWindowTheme.SystemBars(dark = !lightBackground)
                 CampusServiceEntrance {
                     Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                         CampusMapRoute(vm, target) { finish() }

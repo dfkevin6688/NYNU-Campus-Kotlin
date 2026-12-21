@@ -99,6 +99,7 @@ internal class ServiceLegacyWebHost(
         bridge.setData(null)
         bridge.setError(false)
         view.layoutParams = FrameLayout.LayoutParams(-1, -1).apply { topMargin = bridge.headerHeight() }
+        view.setBackgroundColor(CampusWindowTheme.themeBackgroundColor(view.context))
         val display = LegacyDisplayBridge(this, view, bootData)
         if (bridge.module() == "power") {
             power.clearNativePowerWindow()

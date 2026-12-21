@@ -43,12 +43,14 @@ internal sealed interface HdMetaResult {
 }
 
 internal object HdMetadataParser {
+    /** 允许基础包复用同一元数据解析约定（仅校验路径前缀不同）。 */
+    const val HD_PATH_PREFIX = "/v1/campus-map/oblique-hd"
     private val shaRegex = Regex("^[0-9a-fA-F]{64}$")
     private val fileRegex = Regex("^[A-Za-z0-9._-]{1,96}$")
     private val versionRegex = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-    private val downloadPathRegex = Regex("^/v1/campus-map/oblique-hd/[A-Za-z0-9._-]{1,64}/[A-Za-z0-9._-]{1,96}$")
+    private val downloadPathRegex = Regex("^/v1/campus-map/[a-z][a-z-]{1,31}/[A-Za-z0-9._-]{1,64}/[A-Za-z0-9._-]{1,96}$")
 
-    fun parse(text: String): HdMetaResult {
+    fun parse(text: String, expectedPathPrefix: String = HD_PATH_PREFIX): HdMetaResult {
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return HdMetaResult.Invalid("不是有效 JSON")
         if (root.optInt("schema", 0) != 1) return HdMetaResult.Invalid("schema 不受支持")
         if (root.optString("kind") != "nynu-45deg-hd-pack") return HdMetaResult.Invalid("kind 不受支持")
@@ -82,7 +84,7 @@ internal object HdMetadataParser {
         val publishedAt = str("publishedAt") ?: return HdMetaResult.Invalid("缺少 publishedAt")
         val downloadUrl = str("downloadUrl") ?: return HdMetaResult.Invalid("缺少 downloadUrl")
         // 只允许自有服务的同源受控相对路径；绝不跟随响应里给出的任意主机或跨域地址。
-        if (!downloadPathRegex.matches(downloadUrl) || downloadUrl != "/v1/campus-map/oblique-hd/$version/$file") {
+        if (!downloadPathRegex.matches(downloadUrl) || downloadUrl != "$expectedPathPrefix/$version/$file") {
             return HdMetaResult.Invalid("downloadUrl 必须是同源受控路径")
         }
         return HdMetaResult.Valid(
@@ -150,9 +152,11 @@ internal class DirectoryHdDownloadSink(
     private val validate: (File) -> String? = { validateHdPackZip(it) },
     private val install: (File, HdPackMetadata) -> HdImportResult,
     private val remove: () -> Boolean,
+    tempName: String = "oblique-hd.download.tmp",
+    bindingName: String = "oblique-hd.download.json",
 ) : HdDownloadSink, HdBindingStore {
-    private val temp = File(dir, "oblique-hd.download.tmp")
-    private val bindingFile = File(dir, "oblique-hd.download.json")
+    private val temp = File(dir, tempName)
+    private val bindingFile = File(dir, bindingName)
 
     override fun availableBytes(): Long = availableProvider()
     override fun tempLength(): Long = if (temp.isFile) temp.length() else 0L
@@ -271,6 +275,8 @@ internal class HdDownloadController(
     private val transport: HdDownloadTransport,
     private val safeMarginBytes: Long = 16L * 1024 * 1024,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    /** 元数据解析器：高清包默认 [HdMetadataParser]；基础包注入同一契约的基础包解析器。 */
+    private val parseMeta: (String) -> HdMetaResult = HdMetadataParser::parse,
 ) {
     var state = HdDownloadState(installedBaseVersion = null)
         private set
@@ -293,7 +299,7 @@ internal class HdDownloadController(
         state = state.copy(installedVersion = version, installedBaseVersion = base)
     }
 
-    fun checkForUpdate(): HdDownloadState {
+    fun checkForUpdate(forceRefresh: Boolean = false): HdDownloadState {
         if (state.phase == HdDownloadPhase.DOWNLOADING || state.phase == HdDownloadPhase.PAUSED || state.phase == HdDownloadPhase.VERIFYING) {
             return state
         }
@@ -310,7 +316,7 @@ internal class HdDownloadController(
             state = state.copy(denied = HdDeniedReason.RATE_LIMITED, message = "请求过于频繁，请约 $waitSec 秒后重试")
             return state
         }
-        val resp = transport.fetchLatest(metaEtagMemo)
+        val resp = transport.fetchLatest(if (forceRefresh) null else metaEtagMemo)
         state = state.copy(lastStatus = resp.status)
         return when (resp.status) {
             304 -> {
@@ -421,7 +427,7 @@ internal class HdDownloadController(
 
     private fun handleMetadata(resp: HdHttpResponse): HdDownloadState {
         metaEtagMemo = strongEtag(resp.etag)
-        return when (val parsed = HdMetadataParser.parse(resp.body.toString(Charsets.UTF_8))) {
+        return when (val parsed = parseMeta(resp.body.toString(Charsets.UTF_8))) {
             is HdMetaResult.Disabled -> {
                 state = state.copy(downloadEnabled = false, available = null, updateAvailable = false, message = parsed.reason)
                 state
@@ -534,12 +540,12 @@ internal class HdDownloadController(
         return true
     }
 
-    /** 用户主动开始/重试下载：只发一个分片请求后返回，后续由 [pump] 推进。 */
-    fun startDownload(): HdDownloadState {
+    /** 用户主动开始/重试下载：只发一个分片请求后返回，后续由 [pump] 推进。force=true 用于“重新下载”。 */
+    fun startDownload(force: Boolean = false): HdDownloadState {
         if (state.phase == HdDownloadPhase.DOWNLOADING || state.phase == HdDownloadPhase.VERIFYING) return state
         val meta = state.available ?: return state
         if (!validateBeforeStart(meta)) return state
-        if (state.installedVersion == meta.version && state.installedBaseVersion == baseVersion) {
+        if (!force && state.installedVersion == meta.version && state.installedBaseVersion == baseVersion) {
             state = state.copy(updateAvailable = false, message = "已是最新高清扩展包")
             return state
         }

@@ -40,7 +40,7 @@ import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
 import java.util.Locale
 
-private enum class LayerPage { MAIN, CATEGORY, INFO, HD }
+private enum class LayerPage { MAIN, CATEGORY, INFO, RESOURCES }
 
 /**
  * 图层面板（底部 ModalBottomSheet）：
@@ -56,6 +56,7 @@ internal fun MapLayerDialog(
     hasObliqueBase: Boolean,
     rasterMode: Boolean,
     hdState: HdSheetState,
+    baseUi: BaseMapUiState,
     busy: Boolean,
     message: String?,
     messageIsError: Boolean,
@@ -81,6 +82,11 @@ internal fun MapLayerDialog(
     onHdViewRaster: () -> Unit,
     onHdLogin: () -> Unit,
     onHdPageVisible: () -> Unit = {},
+    onBaseCheck: () -> Unit = {},
+    onBaseUpdate: () -> Unit = {},
+    onBaseRedownload: () -> Unit = {},
+    onBaseDelete: () -> Unit = {},
+    onBaseCancel: () -> Unit = {},
     debugBuild: Boolean = false,
     onOpenLocationDiagnostics: () -> Unit = {},
     legacyCalibration: LegacyCalibrationInfo = LegacyCalibrationInfo(),
@@ -94,12 +100,13 @@ internal fun MapLayerDialog(
     var page by remember { mutableStateOf(LayerPage.MAIN) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val realHdAvailable = hasObliqueBase && !manifest.demo && hdState.realAvailable
+    val showResources = !manifest.demo
     val panoAvailable = panoramaScenes.filter { it.available }
     val groundCount = panoAvailable.count { it.kind == PanoramaKind.GROUND }
     val aerialCount = panoAvailable.count { it.kind == PanoramaKind.AERIAL }
     // 进入高清管理页（或登录状态恢复为已登录）时才主动检查最新清单；不在打开图层面板时联网。
     LaunchedEffect(page, hdState.loggedIn, hdState.denied) {
-        if (page == LayerPage.HD && hdState.loggedIn && hdState.denied == HdDeniedReason.NONE) onHdPageVisible()
+        if (page == LayerPage.RESOURCES && hdState.loggedIn && hdState.denied == HdDeniedReason.NONE) onHdPageVisible()
     }
 
     ModalBottomSheet(
@@ -124,7 +131,7 @@ internal fun MapLayerDialog(
                     LayerPage.MAIN -> "图层"
                     LayerPage.CATEGORY -> "点位分类"
                     LayerPage.INFO -> "地图信息"
-                    LayerPage.HD -> "高清实景"
+                    LayerPage.RESOURCES -> "地图资源管理"
                 },
                 showBack = page != LayerPage.MAIN,
                 showInfo = page == LayerPage.MAIN,
@@ -196,18 +203,14 @@ internal fun MapLayerDialog(
                             Mark(Glyph.arrow, 15.dp, colors.primary)
                         }
                     }
-                    if (realHdAvailable) {
+                    if (showResources) {
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
-                        HdEntryRow(
-                            state = hdState,
+                        ResourceEntryRow(
+                            baseUi = baseUi,
+                            hdState = hdState,
                             onClick = {
-                                if (!hdState.loggedIn) {
-                                    // 未登录：直接进入现有校园账号登录流程（不开放下载、不模拟登录）。
-                                    onHdLogin()
-                                } else {
-                                    onOpenHdManage()
-                                    page = LayerPage.HD
-                                }
+                                onOpenHdManage()
+                                page = LayerPage.RESOURCES
                             },
                         )
                     }
@@ -237,7 +240,7 @@ internal fun MapLayerDialog(
                         debugBuild = debugBuild,
                         onOpenHd = {
                             onOpenHdManage()
-                            page = LayerPage.HD
+                            page = LayerPage.RESOURCES
                         },
                         onImport = onImport,
                         onOpenLocationDiagnostics = onOpenLocationDiagnostics,
@@ -246,14 +249,20 @@ internal fun MapLayerDialog(
                         onExportLegacyCalibration = onExportLegacyCalibration,
                     )
                 }
-                LayerPage.HD -> {
-                    HdManageContent(
-                        state = hdState,
+                LayerPage.RESOURCES -> {
+                    MapResourcesContent(
+                        baseUi = baseUi,
+                        hdState = hdState,
                         onLogin = onHdLogin,
-                        onDownload = onHdDownload,
-                        onPause = onHdPause,
-                        onDelete = onHdDelete,
-                        onViewRaster = onHdViewRaster,
+                        onBaseCheck = onBaseCheck,
+                        onBaseUpdate = onBaseUpdate,
+                        onBaseRedownload = onBaseRedownload,
+                        onBaseDelete = onBaseDelete,
+                        onBaseCancel = onBaseCancel,
+                        hdOnDownload = onHdDownload,
+                        hdOnPause = onHdPause,
+                        hdOnDelete = onHdDelete,
+                        hdOnViewRaster = onHdViewRaster,
                     )
                 }
             }
@@ -433,52 +442,30 @@ private fun LayerSwitchRow(
     }
 }
 
+/** 主面板入口：不堆积资源细节，只显示基础地图与高清实景的简要状态，点击进入二级「地图资源管理」。 */
 @Composable
-private fun HdEntryRow(state: HdSheetState, onClick: () -> Unit) {
+private fun ResourceEntryRow(baseUi: BaseMapUiState, hdState: HdSheetState, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val action: Pair<String, Boolean> = when {
-        !state.loggedIn -> "登录后下载" to false
-        state.downloading -> (if (state.phase == HdDownloadPhase.VERIFYING) "校验中…" else "${state.percent}%") to false
-        state.checking -> "检查中…" to false
-        state.installed != null && state.updateReady -> "更新" to false
-        state.installed != null && !state.updateAvailable && !state.requiresAppUpdate -> "已安装" to true
-        state.denied == HdDeniedReason.UNAVAILABLE -> "暂未开放" to true
-        state.denied == HdDeniedReason.TEMP_UNAVAILABLE -> "暂不可用" to true
-        state.denied == HdDeniedReason.DEVICE_BLOCKED -> "设备受限" to true
-        state.denied == HdDeniedReason.RATE_LIMITED -> "稍后重试" to true
-        state.denied == HdDeniedReason.UPGRADE_REQUIRED || state.requiresAppUpdate -> "需更新" to true
-        state.denied == HdDeniedReason.NOT_PUBLISHED -> "暂无资源" to true
-        state.denied == HdDeniedReason.DEVICE_TOKEN_REQUIRED -> "重试" to true
-        state.paused -> "继续下载" to false
-        state.phase == HdDownloadPhase.FAILED && state.canResume -> "继续下载" to false
-        state.phase == HdDownloadPhase.FAILED -> "重试" to false
-        else -> "下载高清实景 · 11.6 MB" to false
+    val baseLabel = if (baseUi.installed) "基础地图已安装" else "基础地图未安装"
+    val hdLabel = when {
+        hdState.downloading -> "高清实景 ${if (hdState.phase == HdDownloadPhase.VERIFYING) "校验中" else "${hdState.percent}%"}"
+        hdState.installed != null && hdState.updateReady -> "高清实景可更新"
+        hdState.installed != null -> "高清实景已安装"
+        else -> "高清实景未安装"
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Mark(Glyph.hd, 21.dp, colors.onSurfaceVariant)
+        Mark(mapLayersIcon, 21.dp, colors.onSurfaceVariant)
         Spacer(Modifier.width(11.dp))
-        Text("高清实景", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onSurface, modifier = Modifier.weight(1f))
-        if (action.first != "下载高清实景 · 11.6 MB") {
-            state.sizeLabel?.let {
-                Text(it, fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
-            }
+        Column(Modifier.weight(1f)) {
+            Text("地图资源管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+            Text("$baseLabel · $hdLabel", fontSize = 12.sp, color = colors.onSurfaceVariant)
         }
-        Row(
-            Modifier.heightIn(min = 36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (action.first == "下载高清实景 · 11.6 MB" || action.first == "更新") {
-                Mark(Glyph.download, 17.dp, colors.primary)
-            }
-            Text(action.first, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
-            if (action.second) Mark(Glyph.arrow, 15.dp, colors.onSurfaceVariant)
-        }
+        Mark(Glyph.arrow, 16.dp, colors.onSurfaceVariant)
     }
 }
 
@@ -540,10 +527,10 @@ private fun MapInfoContent(
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onOpenHd)
-                    .semantics { contentDescription = "管理高清实景" },
+                    .semantics { contentDescription = "地图资源管理" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("管理高清实景", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text("地图资源管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                 Mark(Glyph.arrow, 16.dp, colors.onSurfaceVariant)
             }
         }

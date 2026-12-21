@@ -38,18 +38,46 @@ type DB struct {
 	lockedCount atomic.Int64
 }
 
-// Open opens (creating if needed) the SQLite database at path and configures WAL.
+// Options tunes SQLite memory usage. Zero values use the historical defaults
+// (4 read connections, 2000 KiB page cache per connection).
+type Options struct {
+	ReadPoolMax int
+	CacheKB     int
+}
+
+// Open opens the database with default memory settings.
 func Open(ctx context.Context, path string) (*DB, error) {
+	return OpenOptions(ctx, path, Options{})
+}
+
+// OpenOptions opens (creating if needed) the SQLite database at path and configures WAL.
+func OpenOptions(ctx context.Context, path string, opts Options) (*DB, error) {
 	if path == "" {
 		return nil, errors.New("database path is empty")
 	}
+	cacheKB := opts.CacheKB
+	if cacheKB <= 0 {
+		cacheKB = 2000
+	}
+	readMax := opts.ReadPoolMax
+	if readMax <= 0 {
+		readMax = 4
+	}
+	if readMax > 16 {
+		readMax = 16
+	}
+	readIdle := 2
+	if readMax < readIdle {
+		readIdle = readMax
+	}
+	cachePragma := fmt.Sprintf("PRAGMA cache_size=-%d", cacheKB)
 	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
 		dir := filepath.Dir(path)
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return nil, fmt.Errorf("create database directory: %w", err)
 		}
 	}
-	writeDB, err := sql.Open("sqlite", dsn(path, "immediate"))
+	writeDB, err := sql.Open("sqlite", dsn(path, "immediate", cacheKB))
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +94,8 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		"PRAGMA busy_timeout=5000",
 		"PRAGMA synchronous=NORMAL",
 		"PRAGMA foreign_keys=ON",
-		"PRAGMA cache_size=-2000",
+		cachePragma,
+		"PRAGMA temp_store=FILE",
 	} {
 		if _, err := writeDB.ExecContext(ctx, pragma); err != nil {
 			writeDB.Close()
@@ -74,13 +103,13 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		}
 	}
 
-	readDB, err := sql.Open("sqlite", dsn(path, "deferred"))
+	readDB, err := sql.Open("sqlite", dsn(path, "deferred", cacheKB))
 	if err != nil {
 		writeDB.Close()
 		return nil, err
 	}
-	readDB.SetMaxOpenConns(4)
-	readDB.SetMaxIdleConns(2)
+	readDB.SetMaxOpenConns(readMax)
+	readDB.SetMaxIdleConns(readIdle)
 	readDB.SetConnMaxLifetime(0)
 	if err := readDB.PingContext(ctx); err != nil {
 		readDB.Close()
@@ -90,7 +119,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return &DB{write: writeDB, read: readDB, path: path}, nil
 }
 
-func dsn(path, txlock string) string {
+func dsn(path, txlock string, cacheKB int) string {
 	base := path
 	if !strings.HasPrefix(base, "file:") {
 		base = "file:" + escapeDSNPath(base)
@@ -104,7 +133,8 @@ func dsn(path, txlock string) string {
 		"_pragma=journal_mode(WAL)",
 		"_pragma=synchronous(NORMAL)",
 		"_pragma=foreign_keys(1)",
-		"_pragma=cache_size(-2000)",
+		fmt.Sprintf("_pragma=cache_size(-%d)", cacheKB),
+		"_pragma=temp_store(1)",
 		"_txlock=" + txlock,
 	}
 	return base + sep + strings.Join(params, "&")

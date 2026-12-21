@@ -1,6 +1,6 @@
 # 南师一览 Go 服务端
 
-这是南师一览的 Go HTTP 服务端：使用 Go、SQLite 与内嵌的管理后台静态资源，提供更新清单、校园猫相册及相关业务接口、管理后台和可选的高清资源受控分发。旧 Python 服务端不在本仓库。当前版本号 `0.1.0-dev` 是服务端代码版本，Android 开发版本与 CI 版本号不随之修改。
+这是南师一览的 Go HTTP 服务端：使用 Go、SQLite 与内嵌的管理后台静态资源，提供更新清单、校园猫相册及相关业务接口、管理后台和可选的校园地图基础包/高清资源受控分发。旧 Python 服务端不在本仓库。当前版本号 `0.1.0-dev` 是服务端代码版本，Android 开发版本与 CI 版本号不随之修改。
 
 ## 环境要求
 
@@ -70,6 +70,9 @@ curl -fsS http://127.0.0.1:8790/readyz
 | `NYNU_MEDIA_PREFIX` | `/nynu/media`；对外媒体 URL 前缀 |
 | `NYNU_RATE_LIMIT_DISABLED` | 默认 `0`（启用限流）；生产禁止设为 `1` |
 | `NYNU_HD_ENABLED` | 默认 `0`；高清资源分发默认关闭，公共源码不包含真实高清包 |
+| `NYNU_HD_DIR` / `NYNU_HD_ACCEL_PREFIX` | 高清包私有目录与 Nginx 内部发送前缀（默认留空；启用 `NYNU_HD_ENABLED=1` 时需配置私有资源目录） |
+| `NYNU_MAP_BASE_ENABLED` | 默认 `0`；校园地图基础包分发默认关闭，公共源码不包含真实地图包 |
+| `NYNU_MAP_BASE_DIR` / `NYNU_MAP_BASE_ACCEL_PREFIX` | 基础包私有目录与 Nginx 内部发送前缀（默认留空；启用 `NYNU_MAP_BASE_ENABLED=1` 时需配置私有资源目录） |
 | `NYNU_MONITOR_ENABLED` | 默认开启进程内业务监控；设 `0` 可关闭 |
 | `NYNU_MEDIA_WORKERS` / `NYNU_MAX_DECODE_PIXELS` / `NYNU_MEMORY_LIMIT_MB` | 默认 `1` / `3000000` / `0`；控制媒体并发、解码像素上限与 Go 内存软限制 |
 | `NYNU_LOG_LEVEL` | `info`；可设 `debug`、`warn`、`error` |
@@ -81,7 +84,8 @@ curl -fsS http://127.0.0.1:8790/readyz
 - `go run ./cmd/migrate -db data/service.sqlite3` 创建数据库和所有内嵌迁移；`-status` 只读显示 schema 版本，不执行迁移。服务启动时若带 `-migrate` 会先幂等迁移，再校验 schema。
 - 迁移 SQL 在 [migrations](migrations)，通过 `go:embed` 编入二进制；不要只复制数据库主文件而漏掉活动 WAL。
 - 客户端上传的图片会生成不同尺寸的派生文件。Go 进程**不直接静态托管** `/nynu/media`；生产环境由反向代理仅对外提供 `view/`、`browse/`、`covers/` 中符合严格命名规则的派生 WebP。`original/`、`thumb/`、`pending/`、`cover-sources/` 含私有原图或待审内容，不得公开暴露。
-- 高清分发依赖外部提供的私有包目录，公共仓库不带真实数据；不准备分发真实资源时保持 `NYNU_HD_ENABLED=0`。
+- 基础地图与高清分发包均依赖外部提供的私有资源目录（`latest.json`、`manifests/`、`versions/`），公共仓库不带真实数据；不准备分发真实资源时保持 `NYNU_HD_ENABLED=0` 与 `NYNU_MAP_BASE_ENABLED=0`。资源目录必须位于私有路径，由反向代理 `internal` location 配合 `X-Accel-Redirect` 发送，禁止放入公开静态目录。
+- `cmd/seed` 用于在空库中导入自定义猫咪档案种子；公开仓库与公开部署包不包含任何真实种子数据。
 
 ## 构建、测试与 Linux 产物
 
@@ -96,6 +100,7 @@ mkdir -p bin
 go build -trimpath -tags nodynamic -o bin/nynu-campus ./cmd/campus
 go build -trimpath -tags nodynamic -o bin/nynu-campus-migrate ./cmd/migrate
 go build -trimpath -tags nodynamic -o bin/nynu-campus-backup ./cmd/backup
+go build -trimpath -tags nodynamic -o bin/nynu-campus-seed ./cmd/seed
 
 # 交叉编译 Linux amd64 纯 Go 产物（Windows Git Bash / Linux / macOS 均可）
 bash deploy/build-linux.sh 0.1.0-local

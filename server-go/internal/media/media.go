@@ -57,20 +57,29 @@ var (
 	ErrInvalidImage = errors.New("invalid image")
 	ErrDimensions   = errors.New("invalid image dimensions")
 	ErrTooLarge     = errors.New("image too large")
+	// ErrBusy is returned when the worker is busy and the bounded wait queue
+	// is full. Callers map it to HTTP 503 without decoding more images.
+	ErrBusy = errors.New("media queue full")
 )
 
 // Store owns the media directory and bounds concurrent image processing.
 type Store struct {
-	Dir       string
-	BaseURL   string
-	maxPixels int64
-	sem       chan struct{}
-	metrics   *monitor.Metrics
+	Dir        string
+	BaseURL    string
+	maxPixels  int64
+	sem        chan struct{}
+	waiters    chan struct{}
+	queueLimit int
+	metrics    *monitor.Metrics
 }
 
+// DefaultQueueLimit bounds how many image jobs may wait for a worker in
+// non-configured (test/development) stores.
+const DefaultQueueLimit = 4
+
 const (
-	// DefaultMaxDecodePixels bounds decoded image memory while leaving room for
-	// typical phone uploads. Operators can lower it further if memory is tight.
+	// DefaultMaxDecodePixels fits square 1707px Android uploads (1707*1707 =
+	// 2,914,849) while rejecting 12MP+ phone originals on low-memory hosts.
 	DefaultMaxDecodePixels int64 = 3_000_000
 	// FallbackSafeMaxPixels is the hard ceiling when a dynamic-enabled build
 	// unexpectedly falls back to the high-memory transpiled Go encoder.
@@ -98,8 +107,30 @@ func NewStore(dir, baseURL string, workers int, maxPixels int64) *Store {
 	}
 	wb := WebPBackend()
 	maxPixels = EffectiveMaxPixels(maxPixels, wb.BuildTag, wb.Fallback)
-	return &Store{Dir: dir, BaseURL: strings.TrimRight(baseURL, "/"), maxPixels: maxPixels, sem: make(chan struct{}, workers)}
+	return &Store{
+		Dir: dir, BaseURL: strings.TrimRight(baseURL, "/"), maxPixels: maxPixels,
+		sem: make(chan struct{}, workers), queueLimit: DefaultQueueLimit,
+		waiters: make(chan struct{}, DefaultQueueLimit),
+	}
 }
+
+// SetQueueLimit bounds the number of jobs allowed to wait for a worker.
+// limit=0 rejects immediately when the worker is busy. Must be called before
+// serving requests; production configuration allows 1..2.
+func (s *Store) SetQueueLimit(limit int) {
+	if limit < 0 {
+		limit = 0
+	}
+	s.queueLimit = limit
+	if limit == 0 {
+		s.waiters = nil
+		return
+	}
+	s.waiters = make(chan struct{}, limit)
+}
+
+// QueueLimit returns the configured wait-queue bound.
+func (s *Store) QueueLimit() int { return s.queueLimit }
 
 // MaxDecodePixels returns the effective pixel ceiling enforced before full decode.
 func (s *Store) MaxDecodePixels() int64 { return s.maxPixels }
@@ -108,19 +139,43 @@ func (s *Store) MaxDecodePixels() int64 { return s.maxPixels }
 // It must be called before serving requests.
 func (s *Store) SetMetrics(m *monitor.Metrics) { s.metrics = m }
 
-// Acquire blocks until a media worker slot is free or ctx is done.
+// Acquire obtains a media worker slot, waiting only if the bounded wait queue
+// has room. When the worker and queue are saturated it returns ErrBusy
+// immediately so callers can fail fast instead of retaining request bodies.
 func (s *Store) Acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Fast path: worker slot free, no queue bookkeeping needed.
+	select {
+	case s.sem <- struct{}{}:
+		if s.metrics != nil {
+			s.metrics.ImageJobActive(1)
+		}
+		return nil
+	default:
+	}
+	if s.waiters == nil {
+		return ErrBusy
+	}
+	select {
+	case s.waiters <- struct{}{}:
+	default:
+		return ErrBusy
+	}
 	if s.metrics != nil {
 		s.metrics.ImageJobQueued(1)
 	}
 	select {
 	case s.sem <- struct{}{}:
+		<-s.waiters
 		if s.metrics != nil {
 			s.metrics.ImageJobQueued(-1)
 			s.metrics.ImageJobActive(1)
 		}
 		return nil
 	case <-ctx.Done():
+		<-s.waiters
 		if s.metrics != nil {
 			s.metrics.ImageJobQueued(-1)
 		}

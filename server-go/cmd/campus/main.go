@@ -58,12 +58,15 @@ func main() {
 	}
 	monitor.SetBuildInfo(version, buildTime)
 	logger := newLogger(cfg)
+	// Production always requires the native libwebp encoder. Any fallback
+	// (including an accidentally packaged nodynamic build) is a hard startup
+	// error so a low-memory host never silently uses the high-memory encoder.
+	if cfg.IsProduction() && webpInfo.Fallback {
+		logger.Error("native libwebp unavailable in production; refusing fallback to high-memory encoder",
+			"build_tag", webpInfo.BuildTag, "dynamic_error", webpInfo.DynamicError)
+		os.Exit(3)
+	}
 	if webpInfo.BuildTag == "dynamic-enabled" && webpInfo.Fallback {
-		if cfg.IsProduction() {
-			logger.Error("native libwebp unavailable in production; refusing fallback to high-memory encoder",
-				"build_tag", webpInfo.BuildTag, "dynamic_error", webpInfo.DynamicError)
-			os.Exit(3)
-		}
 		logger.Warn("native libwebp unavailable; fallback encoder limited to safe pixel cap",
 			"build_tag", webpInfo.BuildTag, "dynamic_error", webpInfo.DynamicError,
 			"fallback_safe_max_pixels", media.FallbackSafeMaxPixels)
@@ -72,7 +75,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := database.Open(ctx, cfg.DBPath)
+	db, err := database.OpenOptions(ctx, cfg.DBPath, database.Options{
+		ReadPoolMax: cfg.DBReadPoolMax, CacheKB: cfg.SQLiteCacheKB,
+	})
 	if err != nil {
 		logger.Error("open database failed", "error", err)
 		os.Exit(1)
@@ -95,6 +100,7 @@ func main() {
 	}
 
 	store := media.NewStore(cfg.CatDir, cfg.MediaBase, cfg.MediaWorkers, cfg.MaxDecodePixels)
+	store.SetQueueLimit(cfg.MediaQueueLimit)
 	catSvc := cats.NewService(db, store)
 	fbSvc := feedback.NewService(db)
 	updSvc := update.NewService(cfg.UpdateManifest, cfg.KotlinUpdateManifest)

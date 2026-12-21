@@ -1,8 +1,9 @@
 // Package monitor implements lightweight in-process business monitoring for the
-// Go backend. It uses fixed-size ring buffers, per-minute buckets and bounded
-// route labels; it never stores request bodies, query strings, tokens,
+// Go backend. It uses fixed-size ring buffers, per-minute buckets and
+// bounded route labels; it never stores request bodies, query strings, tokens,
 // passwords, cookies, student ids, feedback text, photo data or locations.
-// Collection can be disabled with NYNU_MONITOR_ENABLED=0.
+// Monitoring is bounded far below the 10 MiB budget and can be disabled with
+// NYNU_MONITOR_ENABLED=0.
 package monitor
 
 import (
@@ -42,6 +43,9 @@ const (
 	RouteHDLatest      = "/v1/campus-map/oblique-hd/latest.json"
 	RouteHDFile        = "/v1/campus-map/oblique-hd/{version}/{file}"
 	RouteHDOther       = "/v1/campus-map/oblique-hd/other"
+	RouteBaseLatest    = "/v1/campus-map/base/latest.json"
+	RouteBaseFile      = "/v1/campus-map/base/{version}/{file}"
+	RouteBaseOther     = "/v1/campus-map/base/other"
 	RouteV1Photos      = "/v1/cats/photos"
 	RouteV1AdminImport = "/v1/admin/import"
 	RouteV2Photos      = "/v2/mimi/photos"
@@ -106,6 +110,17 @@ func NormalizeRoute(method, path string) string {
 			return RouteHDFile
 		}
 		return RouteHDOther
+	}
+	if strings.HasPrefix(path, "/v1/campus-map/base") {
+		if path == "/v1/campus-map/base/latest.json" {
+			return RouteBaseLatest
+		}
+		rest := strings.TrimPrefix(path, "/v1/campus-map/base/")
+		parts := strings.Split(rest, "/")
+		if len(parts) == 2 && validHDVersion(parts[0]) && validHDFile(parts[1]) {
+			return RouteBaseFile
+		}
+		return RouteBaseOther
 	}
 	if strings.HasPrefix(path, "/v2/mimi/") {
 		op := strings.TrimPrefix(path, "/v2/mimi/")
@@ -230,6 +245,9 @@ type hdStats struct {
 	NginxTrafficNote        string `json:"nginx_traffic_note"`
 }
 
+// PackStats is the exported view of the map pack request counters.
+type PackStats = hdStats
+
 // ErrorEvent is a bounded, privacy-safe anomaly record (no request payload).
 type ErrorEvent struct {
 	Time   string `json:"time"`
@@ -260,6 +278,7 @@ type Metrics struct {
 	routes    map[string]*routeStat
 	uploads   uploadStat
 	hd        hdStats
+	base      hdStats
 	recentErr [RecentErrorSlots]ErrorEvent
 	recentPos int
 	recentN   int
@@ -403,69 +422,86 @@ func (m *Metrics) RecordHTTP(route string, status int, dur time.Duration, bytes 
 	m.mu.Unlock()
 }
 
-// RecordHD records an HD manifest/file request outcome. For file responses
-// delegated to Nginx (X-Accel-Redirect), bytes written by Go is zero and the
-// actual transfer is explicitly not observable here.
+// RecordHD records an HD manifest/file request outcome.
 func (m *Metrics) RecordHD(kind string, status int, delegated bool, goBytes int64) {
 	if !m.Enabled() {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	recordPackStats(&m.hd, kind, status, delegated, goBytes)
+}
+
+// RecordBase records a base map manifest/file request outcome. These are
+// authorization/request counters only: they must not be read as unique
+// successful downloaders (one client may issue many probes and Range requests).
+func (m *Metrics) RecordBase(kind string, status int, delegated bool, goBytes int64) {
+	if !m.Enabled() {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	recordPackStats(&m.base, kind, status, delegated, goBytes)
+}
+
+// recordPackStats records a manifest/file request outcome. For file responses
+// delegated to Nginx (X-Accel-Redirect), bytes written by Go is zero and the
+// actual transfer is explicitly not observable here.
+func recordPackStats(dst *hdStats, kind string, status int, delegated bool, goBytes int64) {
 	if kind == "manifest" {
-		m.hd.ManifestRequests++
+		dst.ManifestRequests++
 		switch status {
 		case 200, 304:
-			m.hd.ManifestAuthorized++
+			dst.ManifestAuthorized++
 		case 401:
-			m.hd.ManifestUnauthorized++
+			dst.ManifestUnauthorized++
 		case 403:
-			m.hd.ManifestForbidden++
+			dst.ManifestForbidden++
 		case 404:
-			m.hd.ManifestNotFound++
+			dst.ManifestNotFound++
 		case 426:
-			m.hd.ManifestUpgradeRequired++
+			dst.ManifestUpgradeRequired++
 		case 429:
-			m.hd.ManifestRateLimited++
+			dst.ManifestRateLimited++
 		case 503:
-			m.hd.ManifestDisabled++
+			dst.ManifestDisabled++
 		default:
-			m.hd.ManifestOther++
+			dst.ManifestOther++
 		}
 		return
 	}
-	m.hd.FileRequests++
+	dst.FileRequests++
 	switch status {
 	case 200:
-		m.hd.FileAuthorized200++
+		dst.FileAuthorized200++
 	case 206:
-		m.hd.FilePartial206++
+		dst.FilePartial206++
 	case 304:
-		m.hd.FileNotModified304++
+		dst.FileNotModified304++
 	case 401:
-		m.hd.FileUnauthorized401++
+		dst.FileUnauthorized401++
 	case 403:
-		m.hd.FileForbidden403++
+		dst.FileForbidden403++
 	case 404:
-		m.hd.FileNotFound404++
+		dst.FileNotFound404++
 	case 426:
-		m.hd.FileUpgradeRequired426++
+		dst.FileUpgradeRequired426++
 	case 429:
-		m.hd.FileRateLimited429++
+		dst.FileRateLimited429++
 	case 503:
-		m.hd.FileDisabled503++
+		dst.FileDisabled503++
 	case 416:
-		m.hd.FileRange416++
+		dst.FileRange416++
 	default:
-		m.hd.FileOther++
+		dst.FileOther++
 	}
 	if delegated {
 		if status == 200 || status == 206 {
-			m.hd.XAccelDelegatedRequests++
+			dst.XAccelDelegatedRequests++
 		}
 	} else if status == 200 || status == 206 {
 		if goBytes > 0 {
-			m.hd.GoDirectBytes += goBytes
+			dst.GoDirectBytes += goBytes
 		}
 	}
 }
@@ -614,6 +650,7 @@ type Snapshot struct {
 	Routes           []RouteSnapshot `json:"routes"`
 	Trend            Trend           `json:"trend"`
 	HD               hdStats         `json:"hd"`
+	Base             hdStats         `json:"base"`
 	Image            UploadStats     `json:"image"`
 	Runtime          RuntimeSnapshot `json:"runtime"`
 	RecentErrors     []ErrorEvent    `json:"recent_errors"`
@@ -801,6 +838,9 @@ func (m *Metrics) Snapshot() Snapshot {
 	hd := m.hd
 	hd.NginxTrafficNote = "Nginx 通过 X-Accel-Redirect 直接发送的文件流量不在 Go 进程可见范围，需以 Nginx access log 为准（不可得时显示暂无数据）；go_direct_bytes 仅统计未启用 X-Accel 时 Go 实际写出的字节，不等于完整下载流量。"
 	snap.HD = hd
+	base := m.base
+	base.NginxTrafficNote = "授权/请求计数不等于成功下载人数或完整下载流量；X-Accel 发送的文件流量以 Nginx access log 为准，go_direct_bytes 仅统计未启用 X-Accel 时 Go 实际写出的字节。"
+	snap.Base = base
 
 	errs := make([]ErrorEvent, 0, m.recentN)
 	for i := 0; i < m.recentN; i++ {

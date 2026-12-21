@@ -19,6 +19,8 @@ import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,7 +36,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -65,8 +71,30 @@ private enum class MapDialog { LAYERS, PANORAMAS, INDOOR_ROUTE, LOCATION_DIAGNOS
 @Composable
 internal fun CampusMapRoute(vm: CampusMapViewModel, target: String?, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // 基础地图控制器随地图页存活：首次下载、更新提示、资源管理共用同一实例（任务去重）。
+    val baseController = remember(context) { BaseMapController(context, scope) }
+    val baseUi = baseController.ui
+    DisposableEffect(lifecycleOwner, baseController) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) baseController.refreshLogin(scope)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            baseController.dispose()
+        }
+    }
+    LaunchedEffect(baseController) { baseController.refreshLogin(scope) }
+    LaunchedEffect(baseUi.changeGeneration) {
+        if (baseUi.changeGeneration > 0) vm.onBaseMapChanged()
+    }
     LaunchedEffect(Unit) { vm.start(target) }
-    BackHandler(enabled = true) { handleCampusMapBack(state, vm, onClose) }
+    BackHandler(enabled = true) {
+        if (state.needsBaseDownload) onClose() else handleCampusMapBack(state, vm, onClose)
+    }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.45f
     val palette = remember(dark) { mapPalette(dark) }
     val suggestionsScroll = rememberLazyListState()
@@ -75,11 +103,12 @@ internal fun CampusMapRoute(vm: CampusMapViewModel, target: String?, onClose: ()
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val error = state.error
         when {
+            state.needsBaseDownload -> CampusMapPrepareHost(baseController, baseUi, onClose)
             state.loading -> MapLoading()
             error != null -> MapError(error, onRetry = vm::retry, onClose = onClose)
             state.manifest == null || state.outdoor == null ->
                 MapError("地图数据不可用", onRetry = vm::retry, onClose = onClose)
-            else -> MapContent(state, vm, palette, onClose, target)
+            else -> MapContent(state, vm, palette, onClose, target, baseController, baseUi)
         }
         AnimatedVisibility(
             visible = state.searchOpen && state.manifest != null,
@@ -90,6 +119,85 @@ internal fun CampusMapRoute(vm: CampusMapViewModel, target: String?, onClose: ()
         }
         if (!state.searchOpen && state.tapCandidates.isNotEmpty()) {
             TapCandidateDialog(state.tapCandidates, vm::chooseTapCandidate, vm::dismissTapCandidates)
+        }
+    }
+}
+
+/**
+ * 首次准备页协调：登录后自动检查并下载基础地图；下载完成由 [baseUi] 的 changeGeneration
+ * 触发 ViewModel 重新加载，页面自动切到真实校园地图（无需重新打开）。
+ */
+@Composable
+private fun CampusMapPrepareHost(base: BaseMapController, baseUi: BaseMapUiState, onClose: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(baseUi.loggedIn, baseUi.loginUnknown, baseUi.installed) {
+        if (baseUi.loggedIn && !baseUi.installed) base.prepareOrRetry()
+    }
+    CampusMapPrepareScreen(
+        state = baseUi,
+        onCancel = base::cancel,
+        onRetry = base::prepareOrRetry,
+        onLogin = { context.startActivity(Intent(context, CampusActivity::class.java)) },
+        onClose = onClose,
+    )
+}
+
+/** 地图更新提示（不遮挡操作、不打断当前使用）：有新版本可立即更新或稍后；下载中可取消。 */
+@Composable
+private fun MapUpdateBanner(
+    state: BaseMapUiState,
+    modifier: Modifier = Modifier,
+    onUpdate: () -> Unit,
+    onLater: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.widthIn(max = 460.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surface,
+        tonalElevation = 2.dp,
+        shadowElevation = 3.dp,
+    ) {
+        if (state.downloading) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (state.phase == HdDownloadPhase.VERIFYING) "正在校验新地图…" else "正在更新校园地图 ${state.percent}%",
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 40.dp)) { Text("取消") }
+                }
+                LinearProgressIndicator(
+                    progress = { state.percent / 100f },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                )
+                Text(
+                    "更新不会打断当前地图，完成后下次进入生效。",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                )
+            }
+        } else {
+            Row(
+                Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("校园地图有新版本", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    state.availableVersion?.let {
+                        Text("数据版本 $it · 当前地图可继续使用", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+                TextButton(onClick = onLater, modifier = Modifier.heightIn(min = 44.dp)) { Text("稍后") }
+                Button(
+                    onClick = onUpdate,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) { Text("立即更新", fontWeight = FontWeight.SemiBold) }
+            }
         }
     }
 }
@@ -127,6 +235,7 @@ private fun MapError(message: String, onRetry: () -> Unit, onClose: () -> Unit) 
 @Composable
 private fun MapContent(
     state: CampusMapUiState, vm: CampusMapViewModel, palette: MapPalette, onClose: () -> Unit, target: String?,
+    baseController: BaseMapController, baseUi: BaseMapUiState,
 ) {
     val outdoor = state.outdoor!!
     val manifest = state.manifest!!
@@ -179,7 +288,8 @@ private fun MapContent(
             runCatching { mapFocus.requestFocus() }
         }
     }
-    val obliqueLoader = remember(context) { ObliqueTileLoader(context) }
+    // 高清扩展包依赖基础地图版本：基础版本变化时重建加载器，旧高清包不兼容则停用并保留文件。
+    val obliqueLoader = remember(context, manifest.version) { ObliqueTileLoader(context, manifest.version) }
     val pointIcons = remember(context) { PointIconStore(context) }
     var obliqueReady by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(obliqueLoader) {
@@ -216,6 +326,15 @@ private fun MapContent(
     // 有 45° 斜视底图包时室外默认显示实景底图；矢量 2.5D 作为可切换的示意层/兜底
     val rasterMode = floor == null && obliqueReady == true && georef != null && !preferVector
     val hdState = hdController.ui
+    // 已安装基础地图后：后台异步检查更新（默认每 24 小时最多一次），不阻塞地图展示。
+    LaunchedEffect(manifest.version, baseUi.loggedIn) {
+        if (baseUi.loggedIn) baseController.autoCheckIfDue()
+    }
+    var updateDismissedVersion by remember { mutableStateOf<String?>(null) }
+    val showUpdateBanner = baseUi.installed && (
+        (baseUi.updateAvailable && baseUi.availableVersion != null && baseUi.availableVersion != updateDismissedVersion) ||
+            (baseUi.downloading && baseUi.availableVersion != null)
+        )
     val layerThumbnails = rememberMapLayerThumbnails(scope, obliqueLoader, outdoor, manifest, state.zone, palette, obliqueReady == true && georef != null, packGeneration)
     LaunchedEffect(savedBrowse, manifest.version) {
         if (savedBrowse != null && state.zone != savedBrowse.zone) vm.restoreZone(savedBrowse.zone)
@@ -379,6 +498,16 @@ private fun MapContent(
             onOpenLayers = { hdMessage = null; hdError = false; dialog = MapDialog.LAYERS },
             onRequestLocationPermission = requestLocationPermission,
         )
+        if (showUpdateBanner) {
+            MapUpdateBanner(
+                state = baseUi,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                    .padding(top = if (wide) 10.dp else 64.dp, start = 16.dp, end = 16.dp),
+                onUpdate = { baseController.startUpdate() },
+                onLater = { updateDismissedVersion = baseUi.availableVersion },
+                onCancel = { baseController.cancel() },
+            )
+        }
         MapChromeLayout(
             sc = sc, onClose = onClose,
             onBackOverride = {
@@ -390,7 +519,7 @@ private fun MapContent(
         )
 
         MapDialogHost(
-            sc = sc, obliqueReady = obliqueReady, hdState = hdState, hdBusy = hdBusy, hdMessage = hdMessage, hdError = hdError,
+            sc = sc, obliqueReady = obliqueReady, hdState = hdState, baseUi = baseUi, hdBusy = hdBusy, hdMessage = hdMessage, hdError = hdError,
             thumbnails = layerThumbnails,
             layersVisible = dialog == MapDialog.LAYERS,
             onRaster = { preferVector = false },
@@ -409,6 +538,11 @@ private fun MapContent(
             onHdViewRaster = { preferVector = false; dialog = null },
             onHdLogin = { context.startActivity(Intent(context, CampusActivity::class.java)) },
             onHdPageVisible = { hdController.refresh() },
+            onBaseCheck = { baseController.checkNow() },
+            onBaseUpdate = { baseController.startUpdate() },
+            onBaseRedownload = { baseController.redownload() },
+            onBaseDelete = { baseController.deleteBase() },
+            onBaseCancel = { baseController.cancel() },
             onOpenLocationDiag = { dialog = MapDialog.LOCATION_DIAGNOSTICS },
             legacyCalibration = legacyCalibration,
             legacyMessage = legacyCalibrationMessage,

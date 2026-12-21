@@ -13,27 +13,30 @@
     <queries>
         <package android:name="com.eg.android.AlipayGphone"/>
     </queries>
-    <application android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_install" android:roundIcon="@mipmap/ic_launcher_install" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+    <application android:name=".CampusApplication" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_install" android:roundIcon="@mipmap/ic_launcher_install" android:theme="@style/CampusAppTheme" android:allowBackup="false">
         <activity android:name=".feature.qr.QrCaptureActivity" android:exported="false"
             android:screenOrientation="portrait" android:theme="@style/zxing_CaptureTheme"
             android:configChanges="orientation|keyboardHidden" />
         <activity android:name=".LibraryLoginActivity" android:exported="false" android:theme="@style/LibrarySyncTheme" />
         <!-- 校园地图：应用内部全屏页，无定位权限、无导出；只接收一条地点原文 -->
         <activity android:name=".feature.map.CampusMapActivity" android:exported="false"
+            android:theme="@style/CampusWindowTheme"
             android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
         <!-- P2.5 官方在线全景/航拍播放器：独立全屏 WebView，只接收 sceneId，不导出 -->
         <activity android:name=".feature.map.CampusPanoramaActivity" android:exported="false"
+            android:theme="@style/CampusWindowTheme"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
-        <activity android:name=".ToolsActivity" android:exported="false"
+        <activity android:name=".ToolsActivity" android:exported="false" android:theme="@style/CampusWindowTheme"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".LearningTaskActivity" android:exported="false"
+        <activity android:name=".LearningTaskActivity" android:exported="false" android:theme="@style/CampusWindowTheme"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ServiceActivity" android:exported="false"
+        <activity android:name=".ServiceActivity" android:exported="false" android:theme="@style/CampusWindowTheme"
             android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
-        <activity android:name=".CompatibilityTimetableActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CompatibilityTimetableActivity" android:exported="false" android:theme="@style/CampusWindowTheme"
+            android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
         <activity android:name=".CampusActivity" android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode"
             android:icon="@mipmap/ic_launcher" android:theme="@style/CampusLaunchTheme">
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
@@ -71,6 +74,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_homework" />
+        </receiver>
+        <receiver android:name=".CampusAppearanceReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
         <provider android:name=".UpdateFileProvider" android:exported="false"
             android:authorities="${applicationId}.updates" android:grantUriPermissions="true" />

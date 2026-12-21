@@ -5,9 +5,17 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:colorAccent">#25766B</item>
     </style>
+    <!-- Common window theme for all in-app Activity hosts. The night variant lives in values-night. -->
+    <style name="CampusAppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/campus_window_background</item>
+        <item name="android:colorBackground">@color/campus_window_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
     <!-- Launch theme for CampusActivity: the launcher-paper background matches the app icon so
          the Android starting window looks intentional while restore runs. -->
-    <style name="CampusLaunchTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/launcher_paper</item>
+    <style name="CampusLaunchTheme" parent="CampusAppTheme">
+        <item name="android:windowBackground">@color/campus_launch_background</item>
     </style>
+    <!-- Shared host theme for module pages (tools, services, learning, map, panorama, timetable). -->
+    <style name="CampusWindowTheme" parent="CampusAppTheme" />
 </resources>

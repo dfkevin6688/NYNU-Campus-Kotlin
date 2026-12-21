@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="CampusLaunchTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/launcher_paper</item>
-        <item name="android:windowSplashScreenBackground">@color/launcher_paper</item>
+    <style name="CampusLaunchTheme" parent="CampusAppTheme">
+        <item name="android:windowBackground">@color/campus_launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/campus_launch_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/launcher_paper</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/campus_splash_icon_background</item>
+    </style>
+    <style name="CampusWindowTheme" parent="CampusAppTheme">
+        <item name="android:windowSplashScreenBackground">@color/campus_window_background</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/campus_window_background</item>
     </style>
 </resources>

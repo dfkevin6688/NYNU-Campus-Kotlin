@@ -49,6 +49,7 @@ internal abstract class WebViewSyncBase<H : Activity>(
 
     @Suppress("DEPRECATION")
     protected open fun createWebView(userAgent: String?): WebView = WebView(host).apply {
+        setBackgroundColor(CampusWindowTheme.themeBackgroundColor(host))
         alpha = 0f
         isFocusable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

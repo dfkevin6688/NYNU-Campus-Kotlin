@@ -18,9 +18,77 @@ import (
 
 var reDigits10 = regexp.MustCompile(`^[0-9]{1,10}$`)
 
-// hdHeaders are always attached to HD responses: never shared-cached, vary on
+// packDesc describes one restricted map pack distribution surface (HD or base).
+type packDesc struct {
+	name        string // "hd" | "base"
+	prefix      string
+	enabled     bool
+	root        string
+	accel       string
+	realm       string
+	fileRe      *regexp.Regexp
+	disposition string
+	latest      func(root string) (raw []byte, version, file, sha string, bytes int64, etag string, ok bool)
+	resolve     func(root, version, name string) (version2, file string, bytes int64, sha, path, etag string, ok bool)
+}
+
+func (s *Server) packDescFor(path string) *packDesc {
+	switch {
+	case strings.HasPrefix(path, campusmap.BasePrefix):
+		return s.basePackDesc()
+	case strings.HasPrefix(path, campusmap.Prefix):
+		return s.hdPackDesc()
+	}
+	return nil
+}
+
+func (s *Server) hdPackDesc() *packDesc {
+	return &packDesc{
+		name: "hd", prefix: campusmap.Prefix, enabled: s.cfg.HDEnabled, root: s.hdRoot,
+		accel: s.cfg.HDAccelPrefix, realm: `Bearer realm="nynu-campus-hd"`, fileRe: campusmap.FilePathRe,
+		disposition: `attachment; filename="oblique-hd.zip"`,
+		latest: func(root string) (raw []byte, version, file, sha string, bytes int64, etag string, ok bool) {
+			raw, m, etag, ok := campusmap.Latest(root)
+			if !ok {
+				return nil, "", "", "", 0, "", false
+			}
+			return raw, m.Version, m.File, m.SHA256, m.Bytes, etag, true
+		},
+		resolve: func(root, version, name string) (v, file string, bytes int64, sha, path, etag string, ok bool) {
+			m, p, etag, ok := campusmap.ResolveFile(root, version, name)
+			if !ok {
+				return "", "", 0, "", "", "", false
+			}
+			return m.Version, m.File, m.Bytes, m.SHA256, p, etag, true
+		},
+	}
+}
+
+func (s *Server) basePackDesc() *packDesc {
+	return &packDesc{
+		name: "base", prefix: campusmap.BasePrefix, enabled: s.cfg.MapBaseEnabled, root: s.baseRoot,
+		accel: s.cfg.MapBaseAccelPrefix, realm: `Bearer realm="nynu-campus-map"`, fileRe: campusmap.BaseFilePathRe,
+		disposition: `attachment; filename="campus-map-base.zip"`,
+		latest: func(root string) (raw []byte, version, file, sha string, bytes int64, etag string, ok bool) {
+			raw, m, etag, ok := campusmap.BaseLatest(root)
+			if !ok {
+				return nil, "", "", "", 0, "", false
+			}
+			return raw, m.Version, m.File, m.SHA256, m.Bytes, etag, true
+		},
+		resolve: func(root, version, name string) (v, file string, bytes int64, sha, path, etag string, ok bool) {
+			m, p, etag, ok := campusmap.BaseResolveFile(root, version, name)
+			if !ok {
+				return "", "", 0, "", "", "", false
+			}
+			return m.Version, m.File, m.Bytes, m.SHA256, p, etag, true
+		},
+	}
+}
+
+// packWrite attaches the pack response headers: never shared-cached, vary on
 // the Authorization header so shared caches never serve one user's response to another.
-func hdWrite(w http.ResponseWriter, status int, body []byte, mime string, headers [][2]string, headOnly bool) {
+func packWrite(w http.ResponseWriter, status int, body []byte, mime string, headers [][2]string, headOnly bool) {
 	h := w.Header()
 	h.Set("Content-Type", mime)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
@@ -37,81 +105,88 @@ func hdWrite(w http.ResponseWriter, status int, body []byte, mime string, header
 	}
 }
 
-func hdJSON(w http.ResponseWriter, status int, payload any, headOnly bool, headers ...[2]string) {
+func (s *Server) packJSON(w http.ResponseWriter, p *packDesc, status int, payload any, headOnly bool, headers ...[2]string) {
 	body, err := marshalJSON(payload)
 	if err != nil {
-		body = []byte(`{"error":"hd_unavailable"}`)
+		body = []byte(`{"error":"` + p.name + `_unavailable"}`)
 		status = 503
 	}
-	hdWrite(w, status, body, "application/json; charset=utf-8", headers, headOnly)
+	packWrite(w, status, body, "application/json; charset=utf-8", headers, headOnly)
 }
 
-func (s *Server) hdAny(w http.ResponseWriter, r *http.Request) {
+// hdAny is kept for the HD route helper name used by existing tests/comments.
+func (s *Server) hdAny(w http.ResponseWriter, r *http.Request) { s.mapPackAny(w, r) }
+
+// mapPackAny dispatches restricted map-pack requests for /v1/campus-map/base/*
+// and /v1/campus-map/oblique-hd/*. Authorization always runs before the store
+// or any pack file is touched.
+func (s *Server) mapPackAny(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		// Keep the documented HD response headers on 405 as well.
-		hdJSON(w, 405, map[string]any{"error": "method not allowed"}, false)
+		packWrite(w, 405, []byte(`{"error":"method not allowed"}`), "application/json; charset=utf-8", nil, false)
 		return
 	}
 	headOnly := r.Method == http.MethodHead
-	if !strings.HasPrefix(r.URL.Path, campusmap.Prefix) {
+	p := s.packDescFor(r.URL.Path)
+	if p == nil {
 		v1Error(w, 404)
 		return
 	}
 	defer func() {
-		if p := recover(); p != nil {
-			s.logger.Error("hd panic recovered", "request_id", RequestIDFrom(r.Context()), "panic", p)
-			hdJSON(w, 503, map[string]any{"error": "hd_unavailable"}, headOnly)
+		if rec := recover(); rec != nil {
+			s.logger.Error("map pack panic recovered", "request_id", RequestIDFrom(r.Context()), "panic", rec)
+			s.packJSON(w, p, 503, map[string]any{"error": p.name + "_unavailable"}, headOnly)
 		}
 	}()
-	// Global download switch: closed by default until distribution rights are cleared.
-	if !s.cfg.HDEnabled {
-		hdJSON(w, 503, map[string]any{"error": "hd_download_disabled"}, headOnly)
+	// Global per-pack switch: closed by default until distribution rights are cleared.
+	if !p.enabled {
+		s.packJSON(w, p, 503, map[string]any{"error": p.name + "_download_disabled"}, headOnly)
 		return
 	}
 	path := r.URL.Path
-	if path == campusmap.Prefix+"latest.json" {
-		s.hdLatest(w, r, headOnly)
+	if path == p.prefix+"latest.json" {
+		s.packLatest(w, r, p, headOnly)
 		return
 	}
-	if m := campusmap.FilePathRe.FindStringSubmatch(path); m != nil {
-		s.hdFile(w, r, m[1], m[2], headOnly)
+	if m := p.fileRe.FindStringSubmatch(path); m != nil {
+		s.packFile(w, r, p, m[1], m[2], headOnly)
 		return
 	}
-	if !s.hdAuthorize(w, r, headOnly) {
+	// Unknown sub-path under the prefix still requires authorization first so
+	// anonymous probing always gets 401 instead of 404.
+	if !s.packAuthorize(w, r, p, headOnly) {
 		return
 	}
-	hdJSON(w, 404, map[string]any{"error": "not_found"}, headOnly)
+	s.packJSON(w, p, 404, map[string]any{"error": "not_found"}, headOnly)
 }
 
-func (s *Server) hdAuthorize(w http.ResponseWriter, r *http.Request, headOnly bool) bool {
+func (s *Server) packAuthorize(w http.ResponseWriter, r *http.Request, p *packDesc, headOnly bool) bool {
 	if s.cfg.HDIdentityProvider == "device-token" {
-		return s.hdDeviceAuthorize(w, r, headOnly)
+		return s.packDeviceAuthorize(w, r, p, headOnly)
 	}
 	decision := s.ident.Authorize(r.Header.Get("Authorization"))
 	switch decision.Status {
 	case campusmap.StatusOK:
 		return true
 	case campusmap.StatusForbidden:
-		hdJSON(w, 403, map[string]any{"error": "campus_member_required"}, headOnly)
+		s.packJSON(w, p, 403, map[string]any{"error": "campus_member_required"}, headOnly)
 	case campusmap.StatusUnauthenticated:
-		hdJSON(w, 401, map[string]any{"error": "login_required"}, headOnly,
-			[2]string{"WWW-Authenticate", `Bearer realm="nynu-campus-hd"`})
+		s.packJSON(w, p, 401, map[string]any{"error": "login_required"}, headOnly,
+			[2]string{"WWW-Authenticate", p.realm})
 	default:
-		hdJSON(w, 503, map[string]any{"error": "campus_identity_unconfigured"}, headOnly)
+		s.packJSON(w, p, 503, map[string]any{"error": "campus_identity_unconfigured"}, headOnly)
 	}
 	return false
 }
 
-// hdDeviceAuthorize authorizes an HD download with the existing device
+// packDeviceAuthorize authorizes a pack download with the existing device
 // credential (Authorization: Bearer <device token>). It is NOT a school
 // identity assertion: the Android client checks local campus-account login
 // before calling; the server only verifies that the device credential exists,
 // is active (not blocked) and is within rate limits. No school password,
 // cookie or self-reported student id is ever accepted.
-func (s *Server) hdDeviceAuthorize(w http.ResponseWriter, r *http.Request, headOnly bool) bool {
+func (s *Server) packDeviceAuthorize(w http.ResponseWriter, r *http.Request, p *packDesc, headOnly bool) bool {
 	unauthorized := func() bool {
-		hdJSON(w, 401, map[string]any{"error": "device_token_required"}, headOnly,
-			[2]string{"WWW-Authenticate", `Bearer realm="nynu-campus-hd"`})
+		s.packJSON(w, p, 401, map[string]any{"error": "device_token_required"}, headOnly, [2]string{"WWW-Authenticate", p.realm})
 		return false
 	}
 	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -131,34 +206,33 @@ func (s *Server) hdDeviceAuthorize(w http.ResponseWriter, r *http.Request, headO
 		return unauthorized()
 	}
 	if err != nil {
-		hdJSON(w, 503, map[string]any{"error": "hd_unavailable"}, headOnly)
+		s.packJSON(w, p, 503, map[string]any{"error": p.name + "_unavailable"}, headOnly)
 		return false
 	}
 	if status != "active" {
-		hdJSON(w, 403, map[string]any{"error": "device_blocked"}, headOnly)
+		s.packJSON(w, p, 403, map[string]any{"error": "device_blocked"}, headOnly)
 		return false
 	}
 	return true
 }
 
-func (s *Server) hdRateLimited(w http.ResponseWriter, r *http.Request, quota int, scope string, headOnly bool) bool {
+func (s *Server) packRateLimited(w http.ResponseWriter, r *http.Request, p *packDesc, quota int, scope string, headOnly bool) bool {
 	if s.cfg.RateLimitDisabled {
 		return false
 	}
 	if s.limiter.limited(s.clientCaller(r), scope, quota) {
-		hdJSON(w, 429, map[string]any{"error": "rate_limited"}, headOnly)
+		s.packJSON(w, p, 429, map[string]any{"error": "rate_limited"}, headOnly)
 		return true
 	}
 	return false
 }
 
-// hdVersionAllowed mirrors app_version_allowed for HD routes. Manifest errors
-// surface as hd_unavailable (503) because hd_dispatch catches every exception.
-func (s *Server) hdVersionAllowed(w http.ResponseWriter, r *http.Request, headOnly bool) bool {
+// packVersionAllowed mirrors app_version_allowed for map pack routes.
+func (s *Server) packVersionAllowed(w http.ResponseWriter, r *http.Request, p *packDesc, headOnly bool) bool {
 	kotlin := auth.ClientIsKotlin(r.Header.Get("X-NYNU-Package"))
 	minimum, err := s.upd.GatingStrict(kotlin)
 	if err != nil {
-		hdJSON(w, 503, map[string]any{"error": "hd_unavailable"}, headOnly)
+		s.packJSON(w, p, 503, map[string]any{"error": p.name + "_unavailable"}, headOnly)
 		return false
 	}
 	if minimum == 0 {
@@ -170,58 +244,57 @@ func (s *Server) hdVersionAllowed(w http.ResponseWriter, r *http.Request, headOn
 			return true
 		}
 	}
-	hdJSON(w, 426, map[string]any{"error": "upgrade_required", "minVersionCode": minimum}, headOnly)
+	s.packJSON(w, p, 426, map[string]any{"error": "upgrade_required", "minVersionCode": minimum}, headOnly)
 	return false
 }
 
-func (s *Server) hdLatest(w http.ResponseWriter, r *http.Request, headOnly bool) {
-	if !s.hdAuthorize(w, r, headOnly) {
+func (s *Server) packLatest(w http.ResponseWriter, r *http.Request, p *packDesc, headOnly bool) {
+	if !s.packAuthorize(w, r, p, headOnly) {
 		return
 	}
-	if !s.hdVersionAllowed(w, r, headOnly) {
+	if !s.packVersionAllowed(w, r, p, headOnly) {
 		return
 	}
-	if s.hdRateLimited(w, r, 240, "hd_latest", headOnly) {
+	if s.packRateLimited(w, r, p, 240, p.name+"_latest", headOnly) {
 		return
 	}
-	if s.hdRoot == "" {
-		hdJSON(w, 503, map[string]any{"error": "hd_store_unconfigured"}, headOnly)
+	if p.root == "" {
+		s.packJSON(w, p, 503, map[string]any{"error": p.name + "_store_unconfigured"}, headOnly)
 		return
 	}
-	raw, _, etag, ok := campusmap.Latest(s.hdRoot)
+	raw, _, _, _, _, etag, ok := p.latest(p.root)
 	if !ok {
-		hdJSON(w, 404, map[string]any{"error": "not_published"}, headOnly)
+		s.packJSON(w, p, 404, map[string]any{"error": "not_published"}, headOnly)
 		return
 	}
 	if campusmap.ETagMatches(r.Header.Get("If-None-Match"), etag) {
-		hdWrite(w, 304, nil, "application/json; charset=utf-8", [][2]string{{"ETag", etag}}, true)
+		packWrite(w, 304, nil, "application/json; charset=utf-8", [][2]string{{"ETag", etag}}, true)
 		return
 	}
-	hdWrite(w, 200, raw, "application/json; charset=utf-8", [][2]string{{"ETag", etag}}, headOnly)
+	packWrite(w, 200, raw, "application/json; charset=utf-8", [][2]string{{"ETag", etag}}, headOnly)
 }
 
-func (s *Server) hdFile(w http.ResponseWriter, r *http.Request, version, name string, headOnly bool) {
-	if !s.hdAuthorize(w, r, headOnly) {
+func (s *Server) packFile(w http.ResponseWriter, r *http.Request, p *packDesc, version, name string, headOnly bool) {
+	if !s.packAuthorize(w, r, p, headOnly) {
 		return
 	}
-	if !s.hdVersionAllowed(w, r, headOnly) {
+	if !s.packVersionAllowed(w, r, p, headOnly) {
 		return
 	}
-	if s.hdRateLimited(w, r, 900, "hd_file", headOnly) {
+	if s.packRateLimited(w, r, p, 900, p.name+"_file", headOnly) {
 		return
 	}
-	if s.hdRoot == "" {
-		hdJSON(w, 503, map[string]any{"error": "hd_store_unconfigured"}, headOnly)
+	if p.root == "" {
+		s.packJSON(w, p, 503, map[string]any{"error": p.name + "_store_unconfigured"}, headOnly)
 		return
 	}
-	meta, path, etag, ok := campusmap.ResolveFile(s.hdRoot, version, name)
+	_, file, total, _, path, etag, ok := p.resolve(p.root, version, name)
 	if !ok {
-		hdJSON(w, 404, map[string]any{"error": "not_found"}, headOnly)
+		s.packJSON(w, p, 404, map[string]any{"error": "not_found"}, headOnly)
 		return
 	}
-	total := meta.Bytes
 	if campusmap.ETagMatches(r.Header.Get("If-None-Match"), etag) {
-		hdWrite(w, 304, nil, "application/json; charset=utf-8", [][2]string{{"ETag", etag}}, true)
+		packWrite(w, 304, nil, "application/json; charset=utf-8", [][2]string{{"ETag", etag}}, true)
 		return
 	}
 	rangeHeader := r.Header.Get("Range")
@@ -237,12 +310,12 @@ func (s *Server) hdFile(w http.ResponseWriter, r *http.Request, version, name st
 	headers := [][2]string{
 		{"ETag", etag},
 		{"Accept-Ranges", "bytes"},
-		{"Content-Disposition", `attachment; filename="oblique-hd.zip"`},
+		{"Content-Disposition", p.disposition},
 	}
 	if useRange {
 		s0, e0, rerr := campusmap.ParseRange(rangeHeader, total)
 		if rerr != nil {
-			hdJSON(w, 416, map[string]any{"error": "range_not_satisfiable"}, headOnly,
+			s.packJSON(w, p, 416, map[string]any{"error": "range_not_satisfiable"}, headOnly,
 				[2]string{"Content-Range", fmt.Sprintf("bytes */%d", total)}, [2]string{"ETag", etag})
 			return
 		}
@@ -251,9 +324,9 @@ func (s *Server) hdFile(w http.ResponseWriter, r *http.Request, version, name st
 		length = e0 - s0 + 1
 		headers = append(headers, [2]string{"Content-Range", fmt.Sprintf("bytes %d-%d/%d", s0, e0, total)})
 	}
-	if accel := s.cfg.HDAccelPrefix; accel != "" && strings.HasPrefix(accel, "/") && !strings.Contains(accel, "..") && !strings.Contains(accel, "://") {
-		headers = append(headers, [2]string{"X-Accel-Redirect", accel + "/versions/" + version + "/" + name})
-		hdWrite(w, status, nil, "application/zip", headers, true)
+	if accel := p.accel; accel != "" && strings.HasPrefix(accel, "/") && !strings.Contains(accel, "..") && !strings.Contains(accel, "://") {
+		headers = append(headers, [2]string{"X-Accel-Redirect", accel + "/versions/" + version + "/" + file})
+		packWrite(w, status, nil, "application/zip", headers, true)
 		return
 	}
 	h := w.Header()

@@ -62,7 +62,7 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
                 AccountSync.debugLogging = true
                 Log.d("NYNU-SYNC", "debug logging on (debuggable build)")
             },
-            Runnable { HostWindowAppearance.restore(getPreferences(MODE_PRIVATE)) { window } },
+            Runnable { applyHostedWindowTheme() },
         )
         startHostedCampusNetwork(CampusNetwork.Reply(::deliverHostedServiceResult))
         vaults = ServiceHostVaults(this)
@@ -71,6 +71,16 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
 
     public abstract override fun allowsServiceCallback(): Boolean
     abstract override fun schoolVault(): LearningVault
+
+    private fun applyHostedWindowTheme() {
+        val dark = CampusWindowTheme.isDark(this)
+        HostWindowAppearance.apply(light = !dark, window = Supplier { window })
+        CampusWindowTheme.applyWindowBackground(window, dark)
+    }
+
+    override fun onHostConfigurationChanged() {
+        applyHostedWindowTheme()
+    }
 
     protected abstract fun createHostedMainBridge(): Bridge
     protected open fun configureServiceView(view: WebView) = Unit
