@@ -42,4 +42,22 @@ class HomeSceneTest {
         val narrowTime = 151f / 320
         assertTrue(Scene.Library.homeArtReserve(narrowTime, false) > Scene.Lake.homeArtReserve(narrowTime, false))
     }
+
+    @Test fun layoutReserveIsSharedAcrossScenesSoBottomCardsDoNotFloat() {
+        // 布局高度统一取所有背景的最大屋顶留白：同一行文字下，任何背景的卡片起始位置一致，
+        // 不会因矮屋顶背景（图书馆/西子湖等）留白偏小而把底部卡片整体上移。
+        for (title in listOf(true, false)) {
+            for (step in 0..390) {
+                val right = step / 390f
+                val shared = maxHomeArtReserve(right, title)
+                for (scene in Scene.entries) {
+                    assertTrue(scene.homeArtReserve(right, title) <= shared + 1e-4f)
+                }
+                assertEquals(Scene.entries.maxOf { it.homeArtReserve(right, title) }, shared, 1e-4f)
+            }
+        }
+        // 截图同款文案：地点行右侧占比约 0.44 时，图书馆自身只需 0.562，统一后取樱花大道/最大 0.627。
+        assertEquals(.562f, Scene.Library.homeArtReserve(.44f, isTitle = false), .002f)
+        assertEquals(.627f, maxHomeArtReserve(.44f, isTitle = false), .002f)
+    }
 }

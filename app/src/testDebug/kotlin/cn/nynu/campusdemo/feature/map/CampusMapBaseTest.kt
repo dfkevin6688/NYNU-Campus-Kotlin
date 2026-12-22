@@ -101,7 +101,7 @@ class CampusMapBaseTest {
             latestCalls++
             return latest
         }
-        override fun fetchRange(version: String, file: String, offset: Long, ifRange: String?): HdHttpResponse {
+        override fun fetchRange(version: String, file: String, offset: Long, ifRange: String?, totalBytes: Long): HdHttpResponse {
             rangeCalls++
             if (offset >= payload.size) return HdHttpResponse(416)
             val end = minOf(payload.size.toLong(), offset + chunkSize).toInt()
@@ -346,5 +346,13 @@ class CampusMapBaseTest {
         assertEquals(50, BaseMapUiState(downloadedBytes = 500, totalBytes = 1000).percent)
         assertEquals(100, BaseMapUiState(downloadedBytes = 1200, totalBytes = 1000).percent)
         assertEquals("6.0 MB", BaseMapUiState(totalBytes = 6L * 1048576).sizeLabel)
+        // 错误分类可区分：登录 / 设备凭据 / 网络 / 服务器 / 资源 / 校验 / 存储空间。
+        assertTrue(baseFailureMessage(BaseMapUiState(denied = HdDeniedReason.LOGIN_REQUIRED)).contains("登录"))
+        assertTrue(baseFailureMessage(BaseMapUiState(denied = HdDeniedReason.DEVICE_TOKEN_REQUIRED)).contains("设备凭据"))
+        assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, lastStatus = 0)).contains("网络"))
+        assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, lastStatus = 503)).contains("服务器"))
+        assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, lastStatus = 404)).contains("资源"))
+        assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, message = "校验失败：SHA-256 校验失败")).contains("校验"))
+        assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, message = "存储空间不足：需预留")).contains("存储空间"))
     }
 }

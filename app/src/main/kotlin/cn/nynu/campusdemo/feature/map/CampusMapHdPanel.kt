@@ -218,11 +218,43 @@ internal class MapHdController(
         publish()
         workerScope.launch {
             try {
-                controller.checkForUpdate()
+                checkForUpdateWithRegistration()
             } finally {
                 checking = false
                 publish()
             }
+        }
+    }
+
+    /** 清单检查返回 401 时，独立完成设备登记后重试一次（不依赖用户先进入咪咪模块）。 */
+    private fun checkForUpdateWithRegistration() {
+        controller.checkForUpdate()
+        if (controller.state.denied == HdDeniedReason.DEVICE_TOKEN_REQUIRED && tokenProvider.ensureRegistered(force = true)) {
+            controller.onAuthRefreshed()
+            controller.checkForUpdate(forceRefresh = true)
+        }
+    }
+
+    /** 驱动下载状态机；分片请求 401 时自动完成设备登记并从原偏移续传一次。 */
+    private suspend fun drive(first: () -> HdDownloadState) {
+        var state = first()
+        var authRetried = false
+        publish()
+        while (!disposed) {
+            if (state.phase == HdDownloadPhase.DOWNLOADING) {
+                state = controller.pump()
+                publish()
+                continue
+            }
+            if (!authRetried && state.phase == HdDownloadPhase.FAILED && state.denied == HdDeniedReason.DEVICE_TOKEN_REQUIRED &&
+                tokenProvider.ensureRegistered(force = true)) {
+                authRetried = true
+                controller.onAuthRefreshed()
+                state = controller.retry()
+                publish()
+                continue
+            }
+            break
         }
     }
 
@@ -244,15 +276,12 @@ internal class MapHdController(
         }
         if (pumpJob?.isActive == true) return
         pumpJob = workerScope.launch {
-            var state = when (phase) {
-                HdDownloadPhase.PAUSED -> controller.resume()
-                HdDownloadPhase.FAILED -> controller.retry()
-                else -> controller.startDownload()
-            }
-            publish()
-            while (state.phase == HdDownloadPhase.DOWNLOADING && !disposed) {
-                state = controller.pump()
-                publish()
+            drive {
+                when (phase) {
+                    HdDownloadPhase.PAUSED -> controller.resume()
+                    HdDownloadPhase.FAILED -> controller.retry()
+                    else -> controller.startDownload()
+                }
             }
         }
     }

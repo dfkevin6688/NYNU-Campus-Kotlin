@@ -39,9 +39,10 @@ import kotlin.math.tan
 
 /**
  * 45° 斜视底图（官方公开栅格瓦片，固定视角）的离线包读取。
- * 基础包 z14–z19（WebP，约 5.6MB）随 assets/campus-map/oblique 带入；
- * 高清扩展包 z20（zip，约 11.6MB）不随 APK 或 assets 分发，用户在「图层」里从本机导入后
- * 保存到 files/campus-map/oblique-hd.zip；导入、损坏或删除后都回退到基础底图。
+ * 基础包 z14–z19（WebP）优先读取已安装的在线分发基础地图（`files/campus-map/base/current.json`
+ * 指向的 `campus-map/oblique`）；仅开发构建无安装包时回退 `assets/campus-map/oblique`。
+ * 高清扩展包 z20（zip，约 11.6MB）不随 APK 或 assets 分发，用户下载/导入后
+ * 保存到 files/campus-map/oblique-hd.zip；损坏或删除后都回退到基础底图。
  */
 data class ObliqueTileKey(val z: Int, val x: Int, val y: Int)
 
@@ -394,6 +395,9 @@ private class ObliqueTileCache(budgetBytes: Long) {
 
 class ObliqueTileLoader(context: Context, private val baseVersion: String? = null) {
     private val app = context.applicationContext
+    private val baseStore = BaseMapStore(app.filesDir)
+    // 已安装基础地图的 campus-map/oblique 目录；null 表示未安装（开发构建回退 assets）。
+    @Volatile private var baseObliqueDir: File? = null
     // 高内存设备优先使用 64–96MiB 动态解码字节预算；低内存/可用内存不足自动缩减。缓存按真实位图字节数计量。
     private val cacheBudgetBytes: Long = obliqueCacheBudgetBytes(app)
     val maxCacheBytes: Long get() = cacheBudgetBytes
@@ -462,8 +466,16 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
     suspend fun init(): Boolean = withContext(Dispatchers.IO) {
         if (initialized) return@withContext available
         initialized = true
+        // 正式版不内置地图资源：45° 基础底图来自已安装的在线分发基础包（与 CampusMapRepository 同源）；
+        // 仅开发构建未安装基础包时才回退 APK assets 里的真实/合成样例。
+        val installedOblique = runCatching {
+            baseStore.installed()?.mapDir?.let { File(it, "oblique") }
+        }.getOrNull()?.takeIf { File(it, "manifest.json").isFile }
+        baseObliqueDir = installedOblique
         val text = runCatching {
-            app.assets.open("$ASSET_DIR/manifest.json").bufferedReader().use { it.readText() }
+            val installedManifest = installedOblique?.let { File(it, "manifest.json") }
+            if (installedManifest != null) installedManifest.readText(Charsets.UTF_8)
+            else app.assets.open("$ASSET_DIR/manifest.json").bufferedReader().use { it.readText() }
         }.getOrNull() ?: return@withContext false
         runCatching {
             val root = JSONObject(text)
@@ -1036,6 +1048,12 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
                 val entry = zip.getEntry("oblique-hd/${key.z}/${key.x}/${key.y}.webp") ?: return null
                 return runCatching { zip.getInputStream(entry).use { it.readBytes() } }.getOrNull()
             }
+        }
+        val installedDir = baseObliqueDir
+        if (installedDir != null) {
+            return runCatching {
+                File(installedDir, "${key.z}/${key.x}/${key.y}.webp").takeIf { it.isFile }?.readBytes()
+            }.getOrNull()
         }
         return try {
             app.assets.open("$ASSET_DIR/${key.z}/${key.x}/${key.y}.webp").use { it.readBytes() }

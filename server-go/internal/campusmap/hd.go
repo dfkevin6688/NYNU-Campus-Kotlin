@@ -299,6 +299,28 @@ func allDigits(s string) bool {
 	return true
 }
 
+// RangeIsOpenEnded reports whether a single byte-range request leaves the end
+// unspecified, e.g. "bytes=0-" or "bytes=1024-". Suffix ranges ("bytes=-500")
+// and bounded ranges ("bytes=0-99") return false.
+func RangeIsOpenEnded(header string) bool {
+	trimmed := strings.TrimSpace(header)
+	if len(trimmed) < 6 || !strings.EqualFold(trimmed[:6], "bytes=") {
+		return false
+	}
+	spec := strings.TrimSpace(trimmed[6:])
+	if spec == "" || strings.Contains(spec, ",") {
+		return false
+	}
+	idx := strings.Index(spec, "-")
+	if idx <= 0 {
+		return false
+	}
+	if !allDigits(strings.TrimSpace(spec[:idx])) {
+		return false
+	}
+	return strings.TrimSpace(spec[idx+1:]) == ""
+}
+
 // ParseRange parses a single byte range; returns inclusive [start,end].
 func ParseRange(header string, total int64) (int64, int64, error) {
 	trimmed := strings.TrimSpace(header)

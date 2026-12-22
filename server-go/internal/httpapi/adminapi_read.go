@@ -107,6 +107,12 @@ func (s *Server) adminAPIGet(w http.ResponseWriter, r *http.Request, parts []str
 		}
 	case "appeals", "changes":
 		s.adminGetList(w, r, parts[0])
+	case "courses":
+		if len(parts) == 1 {
+			s.adminGetCourses(w, r)
+		} else {
+			adminAPIErr(w, 404, "not_found", "route not found")
+		}
 	case "update":
 		if len(parts) >= 2 && (parts[1] == "history" || parts[1] == "current") {
 			s.adminGetUpdate(w, r, parts[1])

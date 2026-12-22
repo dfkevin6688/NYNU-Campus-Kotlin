@@ -12,9 +12,19 @@ import (
 	"strconv"
 	"strings"
 
+	"nynu-campus/server-go/internal/apierr"
 	"nynu-campus/server-go/internal/auth"
 	"nynu-campus/server-go/internal/campusmap"
 )
+
+// openRangeCompatChunkBytes caps open-ended Range requests ("bytes=N-") to one
+// 256 KiB segment. Released 0.2.1/0.2.2 Android clients request open-ended
+// ranges but treat any response whose Content-Length exceeds 256 KiB as a
+// network failure, so capping lets them resume segment by segment without an
+// app update. Open-ended range responses are always streamed by Go directly:
+// Nginx would re-apply the client's original open-ended Range on
+// X-Accel-Redirect and send the whole remainder again.
+const openRangeCompatChunkBytes int64 = 256 * 1024
 
 var reDigits10 = regexp.MustCompile(`^[0-9]{1,10}$`)
 
@@ -184,6 +194,13 @@ func (s *Server) packAuthorize(w http.ResponseWriter, r *http.Request, p *packDe
 // before calling; the server only verifies that the device credential exists,
 // is active (not blocked) and is within rate limits. No school password,
 // cookie or self-reported student id is ever accepted.
+//
+// A syntactically valid installation token that is not yet in `devices` is
+// registered on first use, exactly like the other device-credential endpoints
+// (AuthReadDevice / RegisterDeviceTx). This keeps map downloads working for
+// users who never opened the Mimi module (which is the only place the client
+// registers a device), while still rejecting missing/malformed tokens (401)
+// and blocked or retired devices (403).
 func (s *Server) packDeviceAuthorize(w http.ResponseWriter, r *http.Request, p *packDesc, headOnly bool) bool {
 	unauthorized := func() bool {
 		s.packJSON(w, p, 401, map[string]any{"error": "device_token_required"}, headOnly, [2]string{"WWW-Authenticate", p.realm})
@@ -196,6 +213,24 @@ func (s *Server) packDeviceAuthorize(w http.ResponseWriter, r *http.Request, p *
 	token := strings.TrimSpace(hdr[7:])
 	if !auth.ValidToken(token) {
 		return unauthorized()
+	}
+	if s.cats != nil {
+		pkg, channel := auth.ClientMetadata(r.Header.Get("X-NYNU-Package"), r.Header.Get("X-NYNU-Channel"))
+		dev, err := s.cats.AuthReadDevice(r.Context(), token, pkg, channel)
+		if err != nil {
+			var ae *apierr.Error
+			if errors.As(err, &ae) && ae.Status == http.StatusBadRequest {
+				return unauthorized()
+			}
+			s.logger.Error("map pack device auth failed", "request_id", RequestIDFrom(r.Context()), "error", err)
+			s.packJSON(w, p, 503, map[string]any{"error": p.name + "_unavailable"}, headOnly)
+			return false
+		}
+		if dev.Status != "active" {
+			s.packJSON(w, p, 403, map[string]any{"error": "device_blocked"}, headOnly)
+			return false
+		}
+		return true
 	}
 	digest := auth.DeviceHash(token)
 	var status string
@@ -307,6 +342,7 @@ func (s *Server) packFile(w http.ResponseWriter, r *http.Request, p *packDesc, v
 	status := 200
 	start := int64(0)
 	length := total
+	directOpenRange := false
 	headers := [][2]string{
 		{"ETag", etag},
 		{"Accept-Ranges", "bytes"},
@@ -319,15 +355,23 @@ func (s *Server) packFile(w http.ResponseWriter, r *http.Request, p *packDesc, v
 				[2]string{"Content-Range", fmt.Sprintf("bytes */%d", total)}, [2]string{"ETag", etag})
 			return
 		}
+		if campusmap.RangeIsOpenEnded(rangeHeader) {
+			directOpenRange = true
+			if e0-s0+1 > openRangeCompatChunkBytes {
+				e0 = s0 + openRangeCompatChunkBytes - 1
+			}
+		}
 		status = 206
 		start = s0
 		length = e0 - s0 + 1
 		headers = append(headers, [2]string{"Content-Range", fmt.Sprintf("bytes %d-%d/%d", s0, e0, total)})
 	}
-	if accel := p.accel; accel != "" && strings.HasPrefix(accel, "/") && !strings.Contains(accel, "..") && !strings.Contains(accel, "://") {
-		headers = append(headers, [2]string{"X-Accel-Redirect", accel + "/versions/" + version + "/" + file})
-		packWrite(w, status, nil, "application/zip", headers, true)
-		return
+	if !directOpenRange {
+		if accel := p.accel; accel != "" && strings.HasPrefix(accel, "/") && !strings.Contains(accel, "..") && !strings.Contains(accel, "://") {
+			headers = append(headers, [2]string{"X-Accel-Redirect", accel + "/versions/" + version + "/" + file})
+			packWrite(w, status, nil, "application/zip", headers, true)
+			return
+		}
 	}
 	h := w.Header()
 	h.Set("Content-Type", "application/zip")

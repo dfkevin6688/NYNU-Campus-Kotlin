@@ -11,7 +11,7 @@
 | 地图核心 | `map-core/` | 校园地图解析/渲染/相机/手势/定位/导航/静态底图缓存等，被主应用依赖；依赖 `core:designsystem` |
 | 设计系统 | `core/designsystem/` | 主题、Mark/图标、服务界面公共组件，被主应用与 `map-core` 依赖 |
 
-`settings.gradle` 仅包含 `:app`、`:native-shared`、`:map-core`、`:core:designsystem`。主应用包名 `cn.nynu.campus`，当前版本 `0.2.2`（`versionCode 6`）。
+`settings.gradle` 仅包含 `:app`、`:native-shared`、`:map-core`、`:core:designsystem`。主应用包名 `cn.nynu.campus`，当前版本 `0.2.3`（`versionCode 7`）。
 
 ## 主应用源码结构（`app/src/main/kotlin/cn/nynu/campusdemo/`）
 

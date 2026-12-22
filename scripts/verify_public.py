@@ -347,10 +347,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.2.2 (versionCode 6), applicationId cn.nynu.campus",
+    check("version 0.2.3 (versionCode 7), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+6\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.2\.2'", gradle) is not None)
+          and re.search(r"versionCode\s+7\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.2\.3'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -457,11 +457,11 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.2.2", 1)[0]
+    first_screen = readme.split("## 0.2.3", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))
-          and "releases/download/v0.2.2/nynu-campus-0.2.2-6.apk" in first_screen)
+          and "releases/download/v0.2.3/nynu-campus-0.2.3-7.apk" in first_screen)
     check("README has concise Quick Start for both Android and Go",
           "## 快速开始" in readme and "### Android 客户端" in readme and "### Go 服务端" in readme
           and "assembleDebug" in readme and "go run ./cmd/migrate" in readme

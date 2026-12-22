@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 const val POINT_MARKER_VISIBLE_WIDTH = 1050f
 
@@ -74,9 +75,10 @@ object CampusPointsParser {
     }
 }
 
-/** 公共点官方图标（PNG）缓存：从 assets/campus-map/poi 按需加载。 */
+/** 公共点官方图标（PNG）缓存：优先读取已安装基础地图的 campus-map/poi；开发构建未安装时回退 assets/campus-map/poi。 */
 class PointIconStore(context: Context) {
     private val app = context.applicationContext
+    private val baseStore = BaseMapStore(app.filesDir)
     private val cache = HashMap<String, ImageBitmap>()
     var version by mutableIntStateOf(0)
         private set
@@ -85,11 +87,18 @@ class PointIconStore(context: Context) {
         val missing = names.filter { it.isNotBlank() && !cache.containsKey(it) }.distinct()
         if (missing.isEmpty()) return
         val loaded = withContext(Dispatchers.IO) {
+            val installedPoiDir = runCatching {
+                baseStore.installed()?.mapDir?.let { File(it, "poi") }
+            }.getOrNull()?.takeIf { it.isDirectory }
             missing.mapNotNull { name ->
-                runCatching {
-                    app.assets.open("campus-map/poi/$name").use { it.readBytes() }
-                }.getOrNull()?.let { bytes ->
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()?.let { name to it }
+                if (name.contains('/') || name.contains('\\') || name.contains("..")) return@mapNotNull null
+                val bytes = if (installedPoiDir != null) {
+                    runCatching { File(installedPoiDir, name).takeIf { it.isFile }?.readBytes() }.getOrNull()
+                } else {
+                    runCatching { app.assets.open("campus-map/poi/$name").use { it.readBytes() } }.getOrNull()
+                }
+                bytes?.let { data ->
+                    BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()?.let { name to it }
                 }
             }
         }

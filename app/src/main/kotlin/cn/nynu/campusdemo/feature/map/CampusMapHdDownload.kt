@@ -119,8 +119,8 @@ internal fun hdErrorMinVersion(resp: HdHttpResponse): Int? = runCatching {
 internal interface HdDownloadTransport {
     /** GET latest.json；无权限/无基础包时调用方不应调用。 */
     fun fetchLatest(ifNoneMatch: String?): HdHttpResponse
-    /** GET 分片；offset 为已下载字节数，ifRange 仅在强 ETag 时传入。 */
-    fun fetchRange(version: String, file: String, offset: Long, ifRange: String?): HdHttpResponse
+    /** GET 分片；offset 为已下载字节数，totalBytes 为清单声明的整包大小，ifRange 仅在强 ETag 时传入。 */
+    fun fetchRange(version: String, file: String, offset: Long, ifRange: String?, totalBytes: Long): HdHttpResponse
 }
 
 internal interface HdDownloadSink {
@@ -338,7 +338,11 @@ internal class HdDownloadController(
             429 -> rateLimited("检查更新请求过于频繁，请稍后重试")
             503 -> serviceUnavailable(resp)
             0 -> {
-                state = state.copy(message = "检查更新失败（网络不可用），已保留当前底图或旧包", denied = HdDeniedReason.NONE)
+                state = state.copy(message = "检查更新失败（网络不可用或超时），已保留当前底图或旧包", denied = HdDeniedReason.NONE)
+                state
+            }
+            in 500..599 -> {
+                state = state.copy(message = "检查更新失败（HTTP ${resp.status}，服务器暂时异常），已保留当前底图或旧包", denied = HdDeniedReason.NONE)
                 state
             }
             else -> {
@@ -372,7 +376,7 @@ internal class HdDownloadController(
         state = state.copy(
             downloadEnabled = false, available = null, updateAvailable = false,
             denied = HdDeniedReason.DEVICE_TOKEN_REQUIRED,
-            message = "设备凭据未登记或已失效，请完成设备初始化后重试",
+            message = "设备凭据尚未登记或已失效，请点击重试完成设备登记",
         )
         return state
     }
@@ -381,7 +385,7 @@ internal class HdDownloadController(
         state = state.copy(
             downloadEnabled = false, available = null, updateAvailable = false,
             denied = HdDeniedReason.DEVICE_BLOCKED,
-            message = "当前设备已被限制下载高清实景，已保留当前底图或旧包",
+            message = "当前设备已被限制下载地图资源，已保留当前底图或旧包",
         )
         return state
     }
@@ -390,7 +394,7 @@ internal class HdDownloadController(
         state = state.copy(
             downloadEnabled = false, available = null, updateAvailable = false,
             denied = HdDeniedReason.NOT_PUBLISHED,
-            message = "高清实景暂未发布，已保留当前底图",
+            message = "地图资源暂未发布，已保留当前底图",
         )
         return state
     }
@@ -408,18 +412,19 @@ internal class HdDownloadController(
 
     private fun serviceUnavailable(resp: HdHttpResponse): HdDownloadState {
         val error = hdErrorCode(resp)
-        return if (error == "hd_download_disabled") {
+        // 基础地图返回 base_download_disabled，高清返回 hd_download_disabled；两者都表示开关关闭。
+        return if (error.endsWith("_download_disabled")) {
             state = state.copy(
                 downloadEnabled = false, available = null, updateAvailable = false,
                 denied = HdDeniedReason.UNAVAILABLE,
-                message = "高清实景下载暂未开放，已保留当前底图或旧包",
+                message = "地图资源下载暂未开放，已保留当前底图或旧包",
             )
             state
         } else {
             state = state.copy(
                 downloadEnabled = false, available = null, updateAvailable = false,
                 denied = HdDeniedReason.TEMP_UNAVAILABLE,
-                message = "高清实景暂不可用，请稍后重试",
+                message = "地图服务暂时不可用，请稍后重试",
             )
             state
         }
@@ -646,7 +651,7 @@ internal class HdDownloadController(
             )
             return state
         }
-        val resp = transport.fetchRange(meta.version, meta.file, offset, if (offset > 0) boundEtag else null)
+        val resp = transport.fetchRange(meta.version, meta.file, offset, if (offset > 0) boundEtag else null, meta.bytes)
         state = state.copy(lastStatus = resp.status)
         return when (resp.status) {
             206 -> {
@@ -705,12 +710,12 @@ internal class HdDownloadController(
             401 -> {
                 // device_token_required：设备凭据未登记/失效；保留临时文件与绑定，完成设备初始化后可续传。
                 state = state.copy(denied = HdDeniedReason.DEVICE_TOKEN_REQUIRED, canResume = sink.tempLength() > 0)
-                fail("设备凭据未登记或已失效，请完成设备初始化后继续下载", sink.tempLength() > 0)
+                fail("设备凭据尚未登记或已失效，请点击重试完成设备登记后继续下载", sink.tempLength() > 0)
             }
             403 -> {
                 resetTemp()
                 state = state.copy(downloadEnabled = false, downloadedBytes = 0, denied = HdDeniedReason.DEVICE_BLOCKED)
-                fail("当前设备已被限制下载高清实景，已保留当前版本")
+                fail("当前设备已被限制下载地图资源，已保留当前版本")
             }
             426 -> {
                 val min = hdErrorMinVersion(resp)
@@ -730,14 +735,14 @@ internal class HdDownloadController(
             }
             503 -> {
                 val code = hdErrorCode(resp)
-                val disabled = code == "hd_download_disabled"
+                val disabled = code.endsWith("_download_disabled")
                 state = state.copy(
                     downloadEnabled = if (disabled) false else state.downloadEnabled,
                     denied = if (disabled) HdDeniedReason.UNAVAILABLE else HdDeniedReason.TEMP_UNAVAILABLE,
                     canResume = sink.tempLength() > 0,
                 )
                 fail(
-                    if (disabled) "高清实景下载暂未开放，已保留当前版本" else "高清实景暂不可用，请稍后重试，已保留当前版本",
+                    if (disabled) "地图资源下载暂未开放，已保留当前版本" else "地图服务暂时不可用，请稍后重试，已保留当前版本",
                     sink.tempLength() > 0,
                 )
             }
@@ -748,9 +753,10 @@ internal class HdDownloadController(
                     downloadedBytes = 0,
                     denied = if (code == "not_published") HdDeniedReason.NOT_PUBLISHED else HdDeniedReason.NONE,
                 )
-                fail(if (code == "not_published") "高清实景暂未发布，已保留当前版本" else "高清实景文件不存在（404），已保留当前版本")
+                fail(if (code == "not_published") "地图资源暂未发布，已保留当前版本" else "地图文件不存在（404），已保留当前版本")
             }
-            0 -> fail("下载失败（网络不可用或超时），已保留当前版本", sink.tempLength() > 0)
+            0 -> fail("网络连接失败或超时，已保留当前版本，请检查网络后重试", sink.tempLength() > 0)
+            in 500..599 -> fail("服务器暂时异常（HTTP ${resp.status}），已保留当前版本，请稍后重试", sink.tempLength() > 0)
             else -> fail("下载失败（HTTP ${resp.status}），已保留当前版本", sink.tempLength() > 0)
         }
     }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -122,11 +123,11 @@ func TestBaseMapAuthRangeIfRangeAndXAccel(t *testing.T) {
 	latest := "/v1/campus-map/base/latest.json"
 	filePath := "/v1/campus-map/base/" + fx.version + "/" + fx.file
 
-	// Missing / malformed / unknown / spoofed credentials -> 401, blocked -> 403.
+	// Missing / malformed / spoofed credentials -> 401, blocked -> 403.
 	for name, hdr := range map[string]map[string]string{
 		"no header":    nil,
 		"not bearer":   {"Authorization": "Basic abc"},
-		"unknown":      {"Authorization": "Bearer unknown-device-token-0001"},
+		"short token":  {"Authorization": "Bearer short"},
 		"self report":  {"X-NYNU-Package": "cn.nynu.campus", "X-NYNU-Version": "5", "X-Student-Id": "20230001"},
 		"binding only": {"X-NYNU-Binding": "bind-" + strings.Repeat("a", 64)},
 	} {
@@ -137,6 +138,28 @@ func TestBaseMapAuthRangeIfRangeAndXAccel(t *testing.T) {
 		if r.header.Get("WWW-Authenticate") != `Bearer realm="nynu-campus-map"` {
 			t.Fatalf("%s: realm wrong: %v", name, r.header)
 		}
+	}
+	// A syntactically valid installation token that has never been registered
+	// (user never opened the Mimi module) is registered on first map request,
+	// mirroring the other device-credential endpoints.
+	freshToken := "bind-" + strings.Repeat("b", 64)
+	freshAuth := map[string]string{
+		"Authorization":  "Bearer " + freshToken,
+		"X-NYNU-Package": "cn.nynu.campus", "X-NYNU-Version": "6", "X-NYNU-Channel": "release",
+	}
+	if n := e.queryInt("SELECT COUNT(*) FROM devices WHERE device_hash=?", hashToken(freshToken)); n != 0 {
+		t.Fatalf("fresh device should not exist before first request: %d", n)
+	}
+	if r := e.do("GET", latest, nil, freshAuth); r.status != 200 {
+		t.Fatalf("unregistered valid token should auto-register: %d %s", r.status, r.body)
+	}
+	if n := e.queryInt("SELECT COUNT(*) FROM devices WHERE device_hash=? AND status='active' AND client_package='cn.nynu.campus'", hashToken(freshToken)); n != 1 {
+		t.Fatalf("fresh device row should be active with client package, got %d", n)
+	}
+	// Once blocked, the same token is rejected with 403 (auto-registration never unblocks).
+	e.exec("UPDATE devices SET status='blocked' WHERE device_hash=?", hashToken(freshToken))
+	if r := e.do("GET", latest, nil, freshAuth); r.status != 403 || !strings.Contains(string(r.body), "device_blocked") {
+		t.Fatalf("blocked fresh device should be 403: %d %s", r.status, r.body)
 	}
 	r := e.do("GET", latest, nil, map[string]string{"Authorization": "Bearer " + blockToken})
 	if r.status != 403 || !strings.Contains(string(r.body), "device_blocked") {
@@ -362,4 +385,68 @@ func extractCSRF(t *testing.T, html string) string {
 		t.Fatal("csrf token malformed")
 	}
 	return rest[:end]
+}
+
+// Released 0.2.1/0.2.2 clients send open-ended Range requests ("bytes=N-") but
+// treat any response with Content-Length > 256 KiB as a network failure. The
+// server caps open-ended ranges to 256 KiB and streams them directly (Nginx
+// X-Accel would re-apply the client's original Range and send the remainder),
+// while bounded ranges keep using X-Accel-Redirect.
+func TestBaseMapOpenEndedRangeCompatCap(t *testing.T) {
+	const size = 600_000
+	const chunk = 256 * 1024
+	fx := buildBasePack(t, "2026.12.22", size)
+	e := newEnv(t, func(o *envOpts) {
+		o.baseEnabled = true
+		o.baseDir = fx.root
+		o.baseAccel = "/__nynu_map_base_internal"
+		o.hdProvider = "device-token"
+	})
+	filePath := "/v1/campus-map/base/" + fx.version + "/" + fx.file
+
+	// First open-ended segment: 206 with exactly 256 KiB, served by Go (no X-Accel).
+	r := e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer " + userToken, "Range": "bytes=0-"})
+	if r.status != 206 || len(r.body) != chunk || r.header.Get("Content-Length") != strconv.Itoa(chunk) {
+		t.Fatalf("first capped segment wrong: %d len=%d cl=%s", r.status, len(r.body), r.header.Get("Content-Length"))
+	}
+	if r.header.Get("Content-Range") != "bytes 0-262143/600000" {
+		t.Fatalf("first capped Content-Range wrong: %s", r.header.Get("Content-Range"))
+	}
+	if r.header.Get("X-Accel-Redirect") != "" {
+		t.Fatalf("capped segment must not delegate to X-Accel: %v", r.header)
+	}
+	if !bytes.Equal(r.body, fx.content[:chunk]) {
+		t.Fatal("first capped segment bytes mismatch")
+	}
+	strong := `"` + fx.sha + `"`
+	// Second open-ended segment with If-Range.
+	r = e.do("GET", filePath, nil, map[string]string{
+		"Authorization": "Bearer " + userToken, "Range": "bytes=262144-", "If-Range": strong,
+	})
+	if r.status != 206 || len(r.body) != chunk || r.header.Get("Content-Range") != "bytes 262144-524287/600000" {
+		t.Fatalf("second capped segment wrong: %d len=%d cr=%s", r.status, len(r.body), r.header.Get("Content-Range"))
+	}
+	if !bytes.Equal(r.body, fx.content[chunk:2*chunk]) {
+		t.Fatal("second capped segment bytes mismatch")
+	}
+	// Final open-ended segment is smaller than the cap and is still streamed directly by Go.
+	r = e.do("GET", filePath, nil, map[string]string{
+		"Authorization": "Bearer " + userToken, "Range": "bytes=524288-", "If-Range": strong,
+	})
+	if r.status != 206 || len(r.body) != 75_712 || r.header.Get("X-Accel-Redirect") != "" || r.header.Get("Content-Range") != "bytes 524288-599999/600000" {
+		t.Fatalf("final open-ended segment wrong: %d len=%d cr=%s hdr=%v", r.status, len(r.body), r.header.Get("Content-Range"), r.header)
+	}
+	if !bytes.Equal(r.body, fx.content[524288:]) {
+		t.Fatal("final open-ended segment bytes mismatch")
+	}
+	// Explicit bounded ranges keep the existing X-Accel path.
+	r = e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer " + userToken, "Range": "bytes=0-262143"})
+	if r.status != 206 || len(r.body) != 0 || r.header.Get("X-Accel-Redirect") == "" || r.header.Get("Content-Range") != "bytes 0-262143/600000" {
+		t.Fatalf("bounded range should still use X-Accel: %d len=%d hdr=%v", r.status, len(r.body), r.header)
+	}
+	// Suffix ranges are bounded and keep X-Accel.
+	r = e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer " + userToken, "Range": "bytes=-100"})
+	if r.status != 206 || r.header.Get("Content-Range") != "bytes 599900-599999/600000" || r.header.Get("X-Accel-Redirect") == "" {
+		t.Fatalf("suffix range wrong: %d cr=%s hdr=%v", r.status, r.header.Get("Content-Range"), r.header)
+	}
 }

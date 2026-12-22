@@ -26,6 +26,10 @@ func (s *Server) adminAPIWrite(w http.ResponseWriter, r *http.Request, parts []s
 		s.adminDeviceAction(w, r, parts[1])
 	case parts[0] == "feedback" && len(parts) == 3 && parts[2] == "resolve" && r.Method == http.MethodPost:
 		s.adminResolveFeedback(w, r, parts[1])
+	case parts[0] == "courses" && len(parts) == 3 && parts[2] == "review" && r.Method == http.MethodPost:
+		s.adminReviewCourse(w, r, parts[1])
+	case parts[0] == "appeals" && len(parts) == 3 && parts[2] == "cancel" && r.Method == http.MethodPost:
+		s.adminCancelAppeal(w, r, parts[1])
 	case parts[0] == "update" && len(parts) == 2 && r.Method == http.MethodPost:
 		switch parts[1] {
 		case "stage":

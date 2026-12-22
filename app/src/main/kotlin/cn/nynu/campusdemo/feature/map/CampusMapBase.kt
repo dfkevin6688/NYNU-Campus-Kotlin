@@ -141,10 +141,11 @@ internal fun formatBaseProgress(downloaded: Long, total: Long): String {
 
 /**
  * 下载/校验失败原因 → 用户可读文案。绝不暴露技术堆栈、内部路径或无意义错误码。
+ * 明确区分：登录、设备凭据、网络、服务器、资源未发布/不存在、限流、版本门槛、校验/安装/空间问题。
  */
 internal fun baseFailureMessage(state: BaseMapUiState): String = when (state.denied) {
     HdDeniedReason.LOGIN_REQUIRED -> "登录状态已失效，请重新登录校园账号后重试。"
-    HdDeniedReason.DEVICE_TOKEN_REQUIRED -> "设备凭据尚未就绪，请重新登录后再试。"
+    HdDeniedReason.DEVICE_TOKEN_REQUIRED -> "设备凭据尚未登记或已失效，请点击重试完成设备登记。"
     HdDeniedReason.DEVICE_BLOCKED -> "当前设备已被限制下载校园地图，请联系维护者。"
     HdDeniedReason.UNAVAILABLE -> "校园地图下载暂未开放，请稍后再试。"
     HdDeniedReason.TEMP_UNAVAILABLE -> "地图服务暂时不可用，请稍后重试。"
@@ -155,6 +156,13 @@ internal fun baseFailureMessage(state: BaseMapUiState): String = when (state.den
     HdDeniedReason.NONE -> when {
         state.phase == HdDownloadPhase.VERIFYING -> "正在校验地图文件，请稍候…"
         state.canResume -> "下载中断，已保存进度，重试后可继续。"
+        state.message?.contains("校验") == true -> "地图文件校验失败，已保留原有地图，请重新下载。"
+        state.message?.contains("安装失败") == true -> "地图安装失败，已保留原有地图，请重试。"
+        state.message?.contains("存储空间不足") == true -> "存储空间不足，请清理空间后重试。"
+        state.lastStatus == 0 -> "网络连接失败或超时，请检查网络后重试。"
+        state.lastStatus != null && state.lastStatus >= 500 -> "地图服务器暂时异常，请稍后重试。"
+        state.lastStatus == 404 -> "地图资源不存在或暂未发布，请稍后重试。"
+        state.lastStatus != null && state.lastStatus >= 400 -> "地图请求失败，请稍后重试。"
         else -> "下载失败，请检查网络连接后重试。"
     }
 }
@@ -318,7 +326,7 @@ internal class BaseMapController(
         publish()
         pumpJob = workerScope.launch {
             try {
-                controller.checkForUpdate(forceRefresh = forceRefresh)
+                checkForUpdateWithRegistration(forceRefresh)
                 lastCheckedAt = System.currentTimeMillis()
                 prefs.edit().putLong("last_check_ms", lastCheckedAt).apply()
                 if (thenStart && !disposed && controller.state.available != null) {
@@ -328,6 +336,44 @@ internal class BaseMapController(
                 checking = false
                 publish()
             }
+        }
+    }
+
+    /**
+     * 检查清单；若服务端返回 401（设备凭据尚未登记，例如从未打开过咪咪模块），
+     * 先通过 /v2/mimi/device 独立完成设备登记，再重试一次（服务端已登记的旧设备不会触发）。
+     */
+    private fun checkForUpdateWithRegistration(forceRefresh: Boolean) {
+        controller.checkForUpdate(forceRefresh = forceRefresh)
+        if (controller.state.denied == HdDeniedReason.DEVICE_TOKEN_REQUIRED && tokenProvider.ensureRegistered(force = true)) {
+            controller.onAuthRefreshed()
+            controller.checkForUpdate(forceRefresh = true)
+        }
+    }
+
+    /**
+     * 驱动下载状态机直到完成/失败/暂停/销毁；若分片请求因设备凭据未登记返回 401，
+     * 自动完成设备登记后从已下载偏移续传一次（不丢弃临时分片）。
+     */
+    private suspend fun drive(first: () -> HdDownloadState) {
+        var s = first()
+        var authRetried = false
+        publish()
+        while (!disposed) {
+            if (s.phase == HdDownloadPhase.DOWNLOADING) {
+                s = controller.pump()
+                publish()
+                continue
+            }
+            if (!authRetried && s.phase == HdDownloadPhase.FAILED && s.denied == HdDeniedReason.DEVICE_TOKEN_REQUIRED &&
+                tokenProvider.ensureRegistered(force = true)) {
+                authRetried = true
+                controller.onAuthRefreshed()
+                s = controller.retry()
+                publish()
+                continue
+            }
+            break
         }
     }
 
@@ -375,17 +421,11 @@ internal class BaseMapController(
         publish()
         pumpJob = workerScope.launch {
             try {
-                controller.checkForUpdate(forceRefresh = true)
+                checkForUpdateWithRegistration(forceRefresh = true)
                 lastCheckedAt = System.currentTimeMillis()
                 prefs.edit().putLong("last_check_ms", lastCheckedAt).apply()
                 if (!disposed && controller.state.available != null) {
-                    controller.startDownload(force = true)
-                    var s = controller.state
-                    publish()
-                    while (s.phase == HdDownloadPhase.DOWNLOADING && !disposed) {
-                        s = controller.pump()
-                        publish()
-                    }
+                    drive { controller.startDownload(force = true) }
                 }
             } finally {
                 checking = false
@@ -396,39 +436,22 @@ internal class BaseMapController(
 
     private fun pumpExisting(first: () -> HdDownloadState) {
         if (pumpJob?.isActive == true) return
-        pumpJob = workerScope.launch {
-            var s = first()
-            publish()
-            while (s.phase == HdDownloadPhase.DOWNLOADING && !disposed) {
-                s = controller.pump()
-                publish()
-            }
-        }
+        pumpJob = workerScope.launch { drive(first) }
     }
 
     private fun resumeExisting() {
         if (pumpJob?.isActive == true) return
-        pumpJob = workerScope.launch {
-            var s = controller.resume()
-            publish()
-            while (s.phase == HdDownloadPhase.DOWNLOADING && !disposed) {
-                s = controller.pump()
-                publish()
-            }
-        }
+        pumpJob = workerScope.launch { drive { controller.resume() } }
     }
 
     /** 在已持有 worker 协程时推进一步循环（由 launchCheck 内部在 thenStart 时调用）。 */
     private suspend fun runPump() {
-        var s = when (controller.state.phase) {
-            HdDownloadPhase.PAUSED -> controller.resume()
-            HdDownloadPhase.FAILED -> controller.retry()
-            else -> controller.startDownload()
-        }
-        publish()
-        while (s.phase == HdDownloadPhase.DOWNLOADING && !disposed) {
-            s = controller.pump()
-            publish()
+        drive {
+            when (controller.state.phase) {
+                HdDownloadPhase.PAUSED -> controller.resume()
+                HdDownloadPhase.FAILED -> controller.retry()
+                else -> controller.startDownload()
+            }
         }
     }
 

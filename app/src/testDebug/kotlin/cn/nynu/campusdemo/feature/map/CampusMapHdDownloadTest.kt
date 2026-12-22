@@ -70,7 +70,7 @@ class CampusMapHdDownloadTest {
             return latest
         }
 
-        override fun fetchRange(version: String, file: String, offset: Long, ifRange: String?): HdHttpResponse {
+        override fun fetchRange(version: String, file: String, offset: Long, ifRange: String?, totalBytes: Long): HdHttpResponse {
             rangeCalls++; offsets.add(offset); ifRanges.add(ifRange); versions.add(version)
             if (scripted.isNotEmpty()) return scripted.removeFirst()
             if (offset >= payload.size) return HdHttpResponse(416)
@@ -725,5 +725,24 @@ class CampusMapHdDownloadTest {
         assertEquals(null, HdHttpTransport.parseContentRange("bytes 10-59/50"))
         assertEquals(null, HdHttpTransport.parseContentRange("items 0-1/2"))
         assertEquals(null, HdHttpTransport.parseContentRange(null))
+    }
+
+    @Test fun rangeHeaderIsExplicitlyBoundedAndChunkReadToleratesLargerBodies() {
+        // 0.2.2 回归：开放式 Range（bytes=0-）的 206 响应 Content-Length 为整包剩余大小（约 6.4 MiB），
+        // 旧 readBounded(256 KiB) 直接返回 null 并报“网络不可用”，导致任何设备都无法下载首个分片。
+        assertEquals("bytes=0-262143", HdHttpTransport.rangeHeader(0, 6_728_444, 262_144))
+        assertEquals("bytes=262144-524287", HdHttpTransport.rangeHeader(262_144, 6_728_444, 262_144))
+        assertEquals("bytes=6553600-6728443", HdHttpTransport.rangeHeader(6_553_600, 6_728_444, 262_144))
+        assertEquals(null, HdHttpTransport.rangeHeader(6_728_444, 6_728_444, 262_144))
+        assertEquals(null, HdHttpTransport.rangeHeader(-1, 100, 10))
+        assertEquals(null, HdHttpTransport.rangeHeader(0, 100, 0))
+
+        // 服务端返回完整剩余内容（> 单段大小）时只读取本段字节，不判失败。
+        val big = ByteArray(300_000) { (it % 251).toByte() }
+        val got = readLimited(big.inputStream(), 262_144)
+        assertEquals(262_144, got.size)
+        assertTrue(got.contentEquals(big.copyOfRange(0, 262_144)))
+        assertEquals(1000, readLimited(ByteArray(1000) { 7 }.inputStream(), 262_144).size)
+        assertTrue(readLimited(ByteArray(0).inputStream(), 262_144).isEmpty())
     }
 }

@@ -96,7 +96,10 @@ internal fun HomeLandscape(scene: Scene, plan: DailyPlan, artHeight: Dp, editing
                 val block = blocks[index]
                 bottom += block.height
                 val right = (left + block.width).toFloat() / width
-                val reserve = scene.homeArtReserve(right, isTitle = index == 1)
+                // 取所有背景在同一行文字下所需的最大屋顶留白：若按当前背景各自的屋顶高度计算，
+                // 矮屋顶背景（如图书馆/西子湖）的顶部区域更矮，底部卡片整体上移，在卡片与底部导航之间
+                // 留下明显空白；统一取最大留白后，任何背景的卡片位置与底部占空比都保持一致。
+                val reserve = maxHomeArtReserve(right, isTitle = index == 1)
                 height = maxOf(height, bottom + (artHeight * reserve).roundToPx())
             }
             layout(constraints.maxWidth, constraints.constrainHeight(height)) {
@@ -128,3 +131,10 @@ internal fun Scene.homeArtReserve(right: Float, isTitle: Boolean): Float {
     val base = if (isTitle) .58f else roof
     return base + (.78f - base) * ramp(.54f, .60f)
 }
+
+/**
+ * 同一行文字（右侧占比 [right]）在所有首页背景中需要的最大屋顶留白。
+ * 布局高度统一使用该值，底部卡片位置与底部空白占比不再随背景变化。
+ */
+internal fun maxHomeArtReserve(right: Float, isTitle: Boolean): Float =
+    Scene.entries.maxOf { it.homeArtReserve(right, isTitle) }
