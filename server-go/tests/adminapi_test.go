@@ -95,7 +95,7 @@ func TestAdminAPIAuthSessionCapabilitiesAndSummary(t *testing.T) {
 			t.Fatalf("summary missing %s: %s", key, sum.body)
 		}
 	}
-	if obj["service_version"] != "0.1.0-go.20261222k" {
+	if obj["service_version"] != "0.1.0-go.20261222l" {
 		t.Fatalf("unexpected service_version %v", obj["service_version"])
 	}
 	public, _ := obj["public_version"].(map[string]any)
@@ -515,16 +515,16 @@ func TestAdminAPIOpsBackupsDeploymentHealthAndLockedActions(t *testing.T) {
 	// Synthetic app root with current symlink + releases; synthetic backup dir.
 	tmp := t.TempDir()
 	appRoot := filepath.Join(tmp, "app")
-	if err := os.MkdirAll(filepath.Join(appRoot, "releases", "0.1.0-go.20261222k"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(appRoot, "releases", "0.1.0-go.20261222l"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	symlinkOK := true
-	if err := os.Symlink(filepath.Join("releases", "0.1.0-go.20261222k"), filepath.Join(appRoot, "current")); err != nil {
+	if err := os.Symlink(filepath.Join("releases", "0.1.0-go.20261222l"), filepath.Join(appRoot, "current")); err != nil {
 		// Windows without Developer Mode cannot create symlinks; deployment
 		// symlink resolution is covered on Linux/CI and production.
 		symlinkOK = false
 	}
-	_ = os.WriteFile(filepath.Join(appRoot, "releases", "0.1.0-go.20261222k", "notes.txt"), []byte("native admin api"), 0o644)
+	_ = os.WriteFile(filepath.Join(appRoot, "releases", "0.1.0-go.20261222l", "notes.txt"), []byte("native admin api"), 0o644)
 	backupDir := filepath.Join(tmp, "backups")
 	bdir := filepath.Join(backupDir, "backup-20261222-033000")
 	if err := os.MkdirAll(bdir, 0o755); err != nil {
@@ -563,7 +563,7 @@ func TestAdminAPIOpsBackupsDeploymentHealthAndLockedActions(t *testing.T) {
 		t.Fatalf("deployment: %d %s", dep.status, dep.body)
 	}
 	dobj := dep.json(t)
-	if symlinkOK && dobj["current_version"] != "0.1.0-go.20261222k" {
+	if symlinkOK && dobj["current_version"] != "0.1.0-go.20261222l" {
 		t.Fatalf("unexpected current_version: %s", dep.body)
 	}
 	rels := dobj["releases"].([]any)

@@ -235,9 +235,11 @@ func TestHDMapXAccelAndCorruptStore(t *testing.T) {
 	if r.header.Get("Content-Disposition") == "" || r.header.Get("Etag") == "" {
 		t.Fatalf("accel headers missing: %v", r.header)
 	}
+	// Range requests are streamed directly by Go with a strong ETag (no X-Accel).
 	r = e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer campus-token-1234", "Range": "bytes=10-19"})
-	if r.status != 206 || r.header.Get("Content-Range") != "bytes 10-19/5000" || r.header.Get("X-Accel-Redirect") == "" {
-		t.Fatalf("accel range wrong: %d %v", r.status, r.header)
+	if r.status != 206 || len(r.body) != 10 || r.header.Get("Content-Range") != "bytes 10-19/5000" ||
+		r.header.Get("X-Accel-Redirect") != "" || r.header.Get("Etag") == "" || r.header.Get("Etag")[0] != '"' {
+		t.Fatalf("range response wrong: %d len=%d %v", r.status, len(r.body), r.header)
 	}
 
 	// tampered pack file (size mismatch) -> latest becomes not_published

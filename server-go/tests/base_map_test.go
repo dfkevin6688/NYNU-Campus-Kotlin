@@ -189,7 +189,7 @@ func TestBaseMapAuthRangeIfRangeAndXAccel(t *testing.T) {
 		t.Fatalf("HEAD latest wrong: %d len=%d", r.status, len(r.body))
 	}
 
-	// File: X-Accel delegated response, no Go body bytes.
+	// File: full non-range response delegated via X-Accel, no Go body bytes.
 	r = e.do("GET", filePath, nil, auth)
 	if r.status != 200 || len(r.body) != 0 || r.header.Get("X-Accel-Redirect") != "/__nynu_map_base_internal/versions/"+fx.version+"/"+fx.file {
 		t.Fatalf("base accel GET wrong: %d len=%d hdr=%v", r.status, len(r.body), r.header)
@@ -199,9 +199,11 @@ func TestBaseMapAuthRangeIfRangeAndXAccel(t *testing.T) {
 		r.header.Get("Cache-Control") != "private, no-store" || r.header.Get("Vary") != "Authorization" {
 		t.Fatalf("base file headers wrong: %v", r.header)
 	}
+	// Bounded Range: streamed directly by Go so the strong ETag survives to the client.
 	r = e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer " + userToken, "Range": "bytes=0-99"})
-	if r.status != 206 || r.header.Get("Content-Range") != "bytes 0-99/5000" || r.header.Get("X-Accel-Redirect") == "" {
-		t.Fatalf("base accel range wrong: %d %v", r.status, r.header)
+	if r.status != 206 || len(r.body) != 100 || r.header.Get("Content-Range") != "bytes 0-99/5000" ||
+		r.header.Get("Etag") != `"`+fx.sha+`"` || r.header.Get("X-Accel-Redirect") != "" {
+		t.Fatalf("base bounded range wrong: %d len=%d %v", r.status, len(r.body), r.header)
 	}
 	// If-Range: exact strong match -> 206; weak/mismatch -> full 200 even with Range.
 	strong := `"` + fx.sha + `"`
@@ -389,9 +391,9 @@ func extractCSRF(t *testing.T, html string) string {
 
 // Released 0.2.1/0.2.2 clients send open-ended Range requests ("bytes=N-") but
 // treat any response with Content-Length > 256 KiB as a network failure. The
-// server caps open-ended ranges to 256 KiB and streams them directly (Nginx
-// X-Accel would re-apply the client's original Range and send the remainder),
-// while bounded ranges keep using X-Accel-Redirect.
+// server caps open-ended ranges to 256 KiB and streams all Range responses
+// directly (Nginx X-Accel would re-apply the client's original Range, send the
+// remainder, and drop the strong ETag required for resumable downloads).
 func TestBaseMapOpenEndedRangeCompatCap(t *testing.T) {
 	const size = 600_000
 	const chunk = 256 * 1024
@@ -439,14 +441,20 @@ func TestBaseMapOpenEndedRangeCompatCap(t *testing.T) {
 	if !bytes.Equal(r.body, fx.content[524288:]) {
 		t.Fatal("final open-ended segment bytes mismatch")
 	}
-	// Explicit bounded ranges keep the existing X-Accel path.
+	// Explicit bounded ranges are streamed directly by Go (no X-Accel) and keep the
+	// strong ETag so the Android client can resume with If-Range.
 	r = e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer " + userToken, "Range": "bytes=0-262143"})
-	if r.status != 206 || len(r.body) != 0 || r.header.Get("X-Accel-Redirect") == "" || r.header.Get("Content-Range") != "bytes 0-262143/600000" {
-		t.Fatalf("bounded range should still use X-Accel: %d len=%d hdr=%v", r.status, len(r.body), r.header)
+	if r.status != 206 || len(r.body) != chunk || r.header.Get("X-Accel-Redirect") != "" ||
+		r.header.Get("Content-Range") != "bytes 0-262143/600000" || r.header.Get("Etag") != strong {
+		t.Fatalf("bounded range wrong: %d len=%d hdr=%v", r.status, len(r.body), r.header)
 	}
-	// Suffix ranges are bounded and keep X-Accel.
+	if !bytes.Equal(r.body, fx.content[:chunk]) {
+		t.Fatal("bounded range bytes mismatch")
+	}
+	// Suffix ranges are bounded and streamed directly with strong ETag too.
 	r = e.do("GET", filePath, nil, map[string]string{"Authorization": "Bearer " + userToken, "Range": "bytes=-100"})
-	if r.status != 206 || r.header.Get("Content-Range") != "bytes 599900-599999/600000" || r.header.Get("X-Accel-Redirect") == "" {
-		t.Fatalf("suffix range wrong: %d cr=%s hdr=%v", r.status, r.header.Get("Content-Range"), r.header)
+	if r.status != 206 || len(r.body) != 100 || r.header.Get("Content-Range") != "bytes 599900-599999/600000" ||
+		r.header.Get("X-Accel-Redirect") != "" || r.header.Get("Etag") != strong {
+		t.Fatalf("suffix range wrong: %d len=%d cr=%s hdr=%v", r.status, len(r.body), r.header.Get("Content-Range"), r.header)
 	}
 }

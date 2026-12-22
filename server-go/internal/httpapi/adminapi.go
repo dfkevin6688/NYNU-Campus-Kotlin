@@ -11,7 +11,7 @@ import (
 )
 
 const adminAPIVersion = "1.0"
-const adminAPIServiceVersion = "0.1.0-go.20261222k"
+const adminAPIServiceVersion = "0.1.0-go.20261222l"
 
 func (s *Server) adminStagingDir() string {
 	if s.cfg.AdminStagingDir != "" {

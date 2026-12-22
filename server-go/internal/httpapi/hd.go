@@ -342,7 +342,6 @@ func (s *Server) packFile(w http.ResponseWriter, r *http.Request, p *packDesc, v
 	status := 200
 	start := int64(0)
 	length := total
-	directOpenRange := false
 	headers := [][2]string{
 		{"ETag", etag},
 		{"Accept-Ranges", "bytes"},
@@ -356,7 +355,6 @@ func (s *Server) packFile(w http.ResponseWriter, r *http.Request, p *packDesc, v
 			return
 		}
 		if campusmap.RangeIsOpenEnded(rangeHeader) {
-			directOpenRange = true
 			if e0-s0+1 > openRangeCompatChunkBytes {
 				e0 = s0 + openRangeCompatChunkBytes - 1
 			}
@@ -366,7 +364,13 @@ func (s *Server) packFile(w http.ResponseWriter, r *http.Request, p *packDesc, v
 		length = e0 - s0 + 1
 		headers = append(headers, [2]string{"Content-Range", fmt.Sprintf("bytes %d-%d/%d", s0, e0, total)})
 	}
-	if !directOpenRange {
+	// Range/206 responses (all resumable Android chunk downloads, bounded or open-ended)
+	// are streamed directly by Go so strong ETag, Content-Range and Content-Disposition
+	// always reach the client. Nginx X-Accel-Redirect internal responses do not carry
+	// Go's ETag; the internal locations also set etag off, so delegating a 206 would
+	// drop the strong ETag and break the client's If-Range resume check.
+	// Full non-range GET responses (status 200) may still delegate to X-Accel.
+	if status == 200 {
 		if accel := p.accel; accel != "" && strings.HasPrefix(accel, "/") && !strings.Contains(accel, "..") && !strings.Contains(accel, "://") {
 			headers = append(headers, [2]string{"X-Accel-Redirect", accel + "/versions/" + version + "/" + file})
 			packWrite(w, status, nil, "application/zip", headers, true)
