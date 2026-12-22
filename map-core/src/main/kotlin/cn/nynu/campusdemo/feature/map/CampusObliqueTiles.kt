@@ -15,11 +15,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -949,43 +951,55 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
     }
 
     private suspend fun decodeWorker() {
-        while (true) {
-            wakeup.receive()
+        try {
             while (true) {
-                val item = synchronized(decodeLock) {
-                    var picked: PendingTile? = null
-                    while (pendingQueue.isNotEmpty()) {
-                        val p = pendingQueue.poll()!!
-                        if (p.cancelled || pendingByKey[p.key] !== p) continue
-                        p.running = true
-                        picked = p
-                        break
-                    }
-                    picked
-                } ?: break
-                var bitmap: ImageBitmap? = null
+                // close() closes the wakeup channel to stop workers; that is a normal shutdown,
+                // never an app-fatal uncaught exception on a Dispatchers.IO worker thread.
                 try {
-                    val bytes = readBytes(item.key)
-                    if (bytes != null) {
-                        bitmap = runCatching {
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        }.getOrNull()
-                        if (bitmap != null && !item.cancelled) {
-                            cache.put(item.key, bitmap)
-                            version++
+                    wakeup.receive()
+                } catch (_: ClosedReceiveChannelException) {
+                    break
+                }
+                while (true) {
+                    val item = synchronized(decodeLock) {
+                        var picked: PendingTile? = null
+                        while (pendingQueue.isNotEmpty()) {
+                            val p = pendingQueue.poll()!!
+                            if (p.cancelled || pendingByKey[p.key] !== p) continue
+                            p.running = true
+                            picked = p
+                            break
                         }
+                        picked
+                    } ?: break
+                    var bitmap: ImageBitmap? = null
+                    try {
+                        val bytes = readBytes(item.key)
+                        if (bytes != null) {
+                            bitmap = runCatching {
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            }.getOrNull()
+                            if (bitmap != null && !item.cancelled) {
+                                cache.put(item.key, bitmap)
+                                version++
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // 读包/解码异常按缺图处理，保留旧层级与父级补位。
+                    } finally {
+                        val result = if (item.cancelled) null else bitmap
+                        synchronized(decodeLock) {
+                            if (pendingByKey[item.key] === item) pendingByKey.remove(item.key)
+                            item.running = false
+                        }
+                        item.deferred.complete(result)
                     }
-                } catch (_: Throwable) {
-                    // 读包/解码异常按缺图处理，保留旧层级与父级补位。
-                } finally {
-                    val result = if (item.cancelled) null else bitmap
-                    synchronized(decodeLock) {
-                        if (pendingByKey[item.key] === item) pendingByKey.remove(item.key)
-                        item.running = false
-                    }
-                    item.deferred.complete(result)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // 瓦片解码是尽力而为：任何后台异常都不得逃逸并终止整个应用进程。
         }
     }
 

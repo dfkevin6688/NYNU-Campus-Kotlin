@@ -205,7 +205,7 @@ private fun WaterSurface(modifier: Modifier, dark: Boolean, active: Boolean, ref
     })
 }
 
-/** Bright outline behind the pouring cup: near-white in both themes so the cup never blends into the panel. */
+/** Bright outline for the enamel cup under the tap (idle home icon and pouring state), near-white in both themes so it never blends into the panel. */
 internal fun flowCupHalo(dark: Boolean): Color = if (dark) Color(0xFFF2FDFF) else Color(0xFFFBFFFF)
 
 /** Original 148 × 148 illustration: clear carboy, smiling panel, two taps and an enamel mug. */
@@ -239,16 +239,16 @@ internal fun DrawScope.dispenser(dark: Boolean, flow: Float? = null, hot: Boolea
     }
     // Left tap is red. Move the cup and stream together when hot water is selected.
     val spout = if (hot) 48f else 72f
-    box(spout - 10f, 94f, 19f, 15f, 4f, milk)
+    // The cup sits inside the spout block, so the block's colour is what outlines it.
+    // In dark mode `milk` is pale blue (#B9E3EB), almost the same as the recessed panel
+    // (#B4E4ED), which erased the cup in both the idle home icon and the pouring state.
+    // Always paint the cup with a bright near-white halo; when pouring, the water and cup
+    // body are drawn over it.
+    box(spout - 10f, 94f, 19f, 15f, 4f, flowCupHalo(dark))
     if (flow != null) {
         // No stream in the waiting state. These ripples are decorative, not a volume gauge.
         val water = Color(0xFF129DD0)
         val pulse = sin(2 * PI * flow).toFloat()
-        // The cup sits inside the spout block, so the block's colour is what outlines it.
-        // In dark mode `milk` is pale blue (#B9E3EB), almost the same as the recessed panel
-        // (#B4E4ED), which erases the halo and makes the pouring cup fade into the machine.
-        // Repaint the spout block behind the cup with a bright halo in both themes.
-        box(spout - 10f, 94f, 19f, 15f, 4f, flowCupHalo(dark))
         box(spout - 2.4f, 84f, 4.8f, 13f, 2f, water)
         repeat(3) {
             val t = (flow * 2 + it / 3f) % 1f

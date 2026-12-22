@@ -8,9 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The pouring cup is drawn inside the spout block, so the block colour is its outline.
- * Dark mode's casing colour (#B9E3EB) is almost the recessed panel (#B4E4ED); the halo must
- * stay near-white in both themes so the "cup under the tap" effect remains visible.
+ * The enamel cup is drawn inside the spout block, so the block colour is its outline in both
+ * the idle home-card icon and the pouring state. Dark mode's casing colour (#B9E3EB) is almost
+ * the same as the recessed panel (#B4E4ED); the halo must stay near-white in both themes so the
+ * cup under the tap remains visible.
  */
 class WaterCupHaloTest {
     private val panel = Color(0xFFB4E4ED)
