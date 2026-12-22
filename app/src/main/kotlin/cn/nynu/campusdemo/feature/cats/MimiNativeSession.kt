@@ -464,7 +464,7 @@ internal class MimiNativeSession(
 
     fun tap(rendered: String) {
         if (!actionsReady()) return
-        val action = MimiActionTokens.resolve(rendered, selectedVisit ?: return)
+        val action = MimiActionTokens.resolve(rendered, selectedVisit)
             ?: return
         val cat = toPanelCat(selectedCat)
         if (action.startsWith(MimiActionTokens.FOLLOW_PREFIX) && cat != null) {

@@ -55,6 +55,13 @@ class MimiSessionHelpersTest {
         assertNull(MimiActionTokens.resolve("native-vote|visit:2", "visit:1"))
         assertNull(MimiActionTokens.resolve("cat-local-follow-native-true", "visit:1"))
         assertEquals("ranking", MimiActionTokens.resolve("ranking", "visit:1"))
+        // List-page entries have no detail visit: they must stay clickable on the directory screen.
+        for (route in listOf("ranking", "review", "mine", "more")) {
+            assertEquals(route, MimiActionTokens.resolve(route, null))
+        }
+        assertNull(MimiActionTokens.resolve("native-vote", null))
+        assertNull(MimiActionTokens.resolve("native-vote|visit:1", null))
+        assertNull(MimiActionTokens.resolve("cat-local-follow-native-true", null))
         assertEquals("cat-local-follow-native-false", MimiActionTokens.followAction(false))
         assertTrue(MimiFollowRules.accepts("cat-local-follow-native-true", true))
         assertTrue(!MimiFollowRules.accepts("cat-local-follow-native-false", true))

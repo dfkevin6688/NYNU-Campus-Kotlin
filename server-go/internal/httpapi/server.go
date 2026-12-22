@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -36,6 +37,7 @@ type Server struct {
 	monitor   *monitor.Metrics
 	uploadSem chan struct{}
 	logger    *slog.Logger
+	startedAt time.Time
 }
 
 // acquireUpload reserves one of the bounded in-flight upload slots. It rejects
@@ -74,7 +76,7 @@ func NewServer(cfg *config.Config, db *database.DB, store *media.Store, catSvc *
 	s := &Server{
 		cfg: cfg, db: db, media: store, cats: catSvc, fb: fbSvc, upd: updSvc,
 		hdRoot: cfg.HDDir, baseRoot: cfg.MapBaseDir, ident: ident, limiter: newRateLimiter(), monitor: mon,
-		uploadSem: make(chan struct{}, workers+queue), logger: logger,
+		uploadSem: make(chan struct{}, workers+queue), logger: logger, startedAt: time.Now(),
 	}
 	s.admin = admin.NewHandler(cfg, db, catSvc, updSvc, store, logger)
 	s.admin.SetMonitor(mon)
@@ -107,6 +109,10 @@ func (s *Server) Router() http.Handler {
 	r.HandleFunc("/v1/campus-map/base/*", s.mapPackAny)
 	r.HandleFunc("/v1/campus-map/base", s.mapPackAny)
 	r.HandleFunc("/v2/mimi/*", s.v2Any)
+	// Native admin JSON API must be registered before the legacy /admin HTML
+	// wildcard routes so chi prefers the more specific static prefix.
+	r.HandleFunc("/admin/api", s.adminAPI)
+	r.HandleFunc("/admin/api/*", s.adminAPI)
 	r.Get("/admin/static/*", s.adminStatic)
 	r.Get("/admin/media/thumb/*", s.adminThumb)
 	r.Get("/admin/monitor.json", s.adminMonitorData)

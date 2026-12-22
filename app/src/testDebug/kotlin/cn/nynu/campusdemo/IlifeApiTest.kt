@@ -1,7 +1,7 @@
 package cn.nynu.campusdemo
 
-import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** Pure regressions for the migrated IlifeApi wire helpers; no network or account data is used. */
@@ -21,18 +21,9 @@ class IlifeApiTest {
             IlifeApi.captchaUrl("0.123", 1_700_000_000_000L))
     }
 
-    @Test fun signatureFailureOnlyMatchesSignatureMessages() {
-        assertTrue(IlifeApi.isSignatureFailure(JSONObject().put("msg", "验签失败")))
-        assertTrue(IlifeApi.isSignatureFailure(JSONObject().put("msg", "签名错误")))
-        assertFalse(IlifeApi.isSignatureFailure(JSONObject().put("msg", "操作太频繁")))
-        assertFalse(IlifeApi.isSignatureFailure(JSONObject().put("code", -98)))
-        assertFalse(IlifeApi.isSignatureFailure(null))
-    }
-
-    @Test fun gatewayIsTheKotlinApiWithThreeScoreCandidates() {
+    @Test fun gatewayIsTheKotlinApi() {
         val gateway: IlifeGateway = IlifeApi
         assertSame(IlifeApi, gateway)
-        assertEquals(3, IlifePointsFlow.CANDIDATE_COUNT)
         assertEquals("https://i.ilife798.com/api/v1", IlifeApi.BASE)
     }
 }

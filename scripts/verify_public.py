@@ -115,6 +115,33 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/web/static/admin/admin.css",
     "server-go/web/static/admin/admin.js",
     "server-go/web/templates/admin/layout.html",
+    "server-go/internal/httpapi/adminapi.go",
+    "server-go/internal/httpapi/adminapi_apk.go",
+    "server-go/internal/httpapi/adminapi_apk_test.go",
+    "server-go/internal/httpapi/adminapi_basic.go",
+    "server-go/internal/httpapi/adminapi_cats.go",
+    "server-go/internal/httpapi/adminapi_cover.go",
+    "server-go/internal/httpapi/adminapi_disk_unix.go",
+    "server-go/internal/httpapi/adminapi_disk_windows.go",
+    "server-go/internal/httpapi/adminapi_dispatch.go",
+    "server-go/internal/httpapi/adminapi_export.go",
+    "server-go/internal/httpapi/adminapi_feedback.go",
+    "server-go/internal/httpapi/adminapi_helper.go",
+    "server-go/internal/httpapi/adminapi_map.go",
+    "server-go/internal/httpapi/adminapi_misc.go",
+    "server-go/internal/httpapi/adminapi_ops.go",
+    "server-go/internal/httpapi/adminapi_ota.go",
+    "server-go/internal/httpapi/adminapi_photo.go",
+    "server-go/internal/httpapi/adminapi_read.go",
+    "server-go/internal/httpapi/adminapi_reviews.go",
+    "server-go/internal/httpapi/adminapi_update.go",
+    "server-go/internal/httpapi/adminapi_upload.go",
+    "server-go/internal/httpapi/adminapi_write.go",
+    "server-go/internal/httpapi/adminapi_write_cats.go",
+    "server-go/internal/httpapi/adminapi_write_misc.go",
+    "server-go/internal/httpapi/adminapi_write_photos.go",
+    "server-go/tests/adminapi_test.go",
+
 })
 
 GO_MODULES = (
@@ -320,10 +347,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.2.1 (versionCode 5), applicationId cn.nynu.campus",
+    check("version 0.2.2 (versionCode 6), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+5\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.2\.1'", gradle) is not None)
+          and re.search(r"versionCode\s+6\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.2\.2'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -420,6 +447,7 @@ def main():
         "docs/README.md", "docs/从源码构建与验证.md", "docs/KOTLIN_PROJECT_LAYOUT.md",
         "docs/服务端接口总览.md", "docs/咪咪原生HTTP接口契约.md", "docs/历史版本与兼容性.md",
         "docs/接口逆向与致谢.md",
+        "docs/Windows管理API.md", "docs/Windows管理API-联调交接.md", "docs/openapi-admin-api.yaml",
         "docs/images/home-preview.png",
         "docs/images/timetable-preview.png",
         "docs/images/laundry-preview.png",
@@ -429,11 +457,11 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.2.1", 1)[0]
+    first_screen = readme.split("## 0.2.2", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))
-          and "releases/download/v0.2.1/nynu-campus-0.2.1-5.apk" in first_screen)
+          and "releases/download/v0.2.2/nynu-campus-0.2.2-6.apk" in first_screen)
     check("README has concise Quick Start for both Android and Go",
           "## 快速开始" in readme and "### Android 客户端" in readme and "### Go 服务端" in readme
           and "assembleDebug" in readme and "go run ./cmd/migrate" in readme

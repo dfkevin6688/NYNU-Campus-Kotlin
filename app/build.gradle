@@ -17,8 +17,8 @@ android {
         applicationId 'cn.nynu.campus'
         minSdk 26
         targetSdk 34
-        versionCode 5
-        versionName '0.2.1'
+        versionCode 6
+        versionName '0.2.2'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
@@ -170,5 +170,59 @@ tasks.matching { it.name == 'mergeReleaseAssets' }.configureEach {
                 delete(sample)
             }
         }
+    }
+}
+
+// ---- 正式签名证书指纹防错（Kotlin 正式线） --------------------------------
+// 2026-12-22：0.2.2 候选曾误用旧 nynu-release.p12（CN=NYNU Campus Release）；
+// 正式 Kotlin 发布证书必须固定为下方 SHA-256（CN=NYNU Campus Kotlin，
+// keystore: Desktop/NYNU-Campus-签名/nynu-campus-release.jks，alias: nynu-campus）。
+// 如未来确需轮换签名证书，必须同步修改此处、Go OTA 信任配置与发布文档，禁止为兼容错误包改动。
+def kotlinReleaseCertSha256 = '27ee0941ac6fa72d382868e1adb6c9160a00aacaac196d96356f9fcbecf67d32'
+tasks.register('verifyKotlinReleaseSigningCert') {
+    doLast {
+        def ksPath = System.getenv('NYNU_KEYSTORE')
+        if (!ksPath) {
+            logger.lifecycle('NYNU_KEYSTORE 未设置：Release 将以未签名形式输出（仅供评审，不能作为正式发布候选）')
+            return
+        }
+        def alias = System.getenv('NYNU_KEY_ALIAS')
+        def storePass = System.getenv('NYNU_KEYSTORE_PASSWORD')
+        if (!alias || !storePass) {
+            throw new GradleException('NYNU_KEY_ALIAS / NYNU_KEYSTORE_PASSWORD 未设置，无法校验正式签名证书')
+        }
+        def ksFile = new File(ksPath)
+        if (!ksFile.isFile()) {
+            throw new GradleException('NYNU_KEYSTORE 指向的签名证书库不存在')
+        }
+        java.security.KeyStore ks = null
+        for (def type : ['PKCS12', 'JKS']) {
+            try {
+                def candidate = java.security.KeyStore.getInstance(type)
+                ksFile.withInputStream { ins -> candidate.load(ins, storePass.toCharArray()) }
+                ks = candidate
+                break
+            } catch (Exception ignored) {
+                ks = null
+            }
+        }
+        if (ks == null) {
+            throw new GradleException('无法加载 NYNU_KEYSTORE（密码错误或证书库损坏）')
+        }
+        def cert = ks.getCertificate(alias)
+        if (cert == null) {
+            throw new GradleException('NYNU_KEY_ALIAS 不存在，期望 Kotlin 正式签名别名')
+        }
+        def digest = java.security.MessageDigest.getInstance('SHA-256').digest(cert.encoded)
+        def actual = digest.collect { String.format('%02x', it) }.join('')
+        if (!actual.equals(kotlinReleaseCertSha256)) {
+            throw new GradleException("正式签名证书 SHA-256 不匹配：实际=${actual}，期望=${kotlinReleaseCertSha256}；拒绝构建正式 Release 候选")
+        }
+        logger.lifecycle("正式签名证书校验通过：${actual} (alias=${alias})")
+    }
+}
+afterEvaluate {
+    tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+        dependsOn tasks.named('verifyKotlinReleaseSigningCert')
     }
 }

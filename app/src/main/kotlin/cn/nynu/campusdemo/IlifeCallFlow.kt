@@ -4,15 +4,15 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * 慧生活非只读操作的应用侧编排：会话、短信登录、退出、设备授权、打开链接与积分动作分发。
+ * 慧生活非只读操作的应用侧编排：会话、短信登录、退出、设备授权与打开链接。
  *
- * 迁移自 MainActivity.AccountBridge.ilifeCall 的 switch 分支；只读操作仍由 [IlifeReadBridge] 处理。
- * 上游请求经 [IlifeGateway] 发出（生产为 [IlifeApi]）；会话与积分状态经 [IlifeStore] 持久化。
+ * 迁移自 MainActivity.AccountBridge.ilifeCall 的非积分分支；只读操作仍由 [IlifeReadBridge] 处理。
+ * 上游请求经 [IlifeGateway] 发出（生产为 [IlifeApi]）；会话经 [IlifeStore] 持久化。
+ * 刷积分/领分任务已按产品决定永久移除，不再接受相关动作。
  */
 internal class IlifeCallFlow(
     private val gateway: IlifeGateway,
     private val store: IlifeStore,
-    private val points: IlifePointsFlow,
     private val opener: IlifeUrlOpener,
 ) {
     data class Reply(val data: JSONObject, val issue: String)
@@ -45,7 +45,6 @@ internal class IlifeCallFlow(
                     if (code == 0) {
                         val al = reply.optJSONObject("data")?.optJSONObject("al")
                         val newToken = al?.optString("token") ?: ""
-                        val uid = al?.optString("uid") ?: ""
                         if (newToken.isEmpty()) {
                             issue = "登录没有返回凭证，请重试"
                         } else {
@@ -53,8 +52,7 @@ internal class IlifeCallFlow(
                             try {
                                 gateway.setUseScore(newToken, 1)
                             } catch (_: Exception) { }
-                            if (uid.isNotEmpty()) store.saveUid(uid)
-                            data.put("loggedIn", true).put("phone", target).put("uid", uid)
+                            data.put("loggedIn", true).put("phone", target)
                         }
                     } else {
                         issue = authIssue(reply, "登录")
@@ -94,21 +92,8 @@ internal class IlifeCallFlow(
                     }
                 }
                 "points" -> {
-                    if (token.isEmpty()) {
-                        issue = "请先登录慧生活"
-                    } else {
-                        try {
-                            val action = args.optString("action", "load")
-                            data = when (action) {
-                                "signin" -> points.signIn(token, args)
-                                "run" -> points.run(token)
-                                "status" -> points.status()
-                                else -> points.load(token)
-                            }
-                        } catch (error: IlifePointsException) {
-                            issue = error.message ?: ""
-                        }
-                    }
+                    // Retired feature: reject every legacy points action (load/signin/run/status).
+                    issue = "积分任务功能已移除，仅保留积分余额与账单抵扣展示"
                 }
                 else -> issue = "未知操作"
             }
@@ -132,18 +117,10 @@ internal class IlifeCallFlow(
         fun live(
             context: Context,
             vault: LearningVault?,
-            progress: IlifeProgress,
             opener: IlifeUrlOpener,
         ): IlifeCallFlow {
             val store = IlifePrefsStore(context, vault)
-            val points = IlifePointsFlow(
-                IlifeApi,
-                store,
-                progress,
-                IlifeClock { System.currentTimeMillis() },
-                IlifeSleeper(::sleepInterruptibly),
-            )
-            return IlifeCallFlow(IlifeApi, store, points, opener)
+            return IlifeCallFlow(IlifeApi, store, opener)
         }
     }
 }

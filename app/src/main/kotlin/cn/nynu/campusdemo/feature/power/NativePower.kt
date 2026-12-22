@@ -103,7 +103,7 @@ internal fun NativePower(
                                 if (estimate != null)
                                     PowerMetric("预计可用", "%.1f 天".format(Locale.CHINA, estimate), Modifier.weight(1f))
                             }
-                            Text("按近 7 天查询记录估算，余额增加的时段不计入；仅供参考。",
+                            Text("按最近 15 天窗口内有效记录估算；超出窗口期的记录自动移出，余额增加的时段不计入；仅供参考。",
                                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                         if (recentCharge != null) {

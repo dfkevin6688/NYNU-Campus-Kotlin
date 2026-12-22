@@ -447,6 +447,11 @@ func TestV2GalleryPaginationAndUpdate(t *testing.T) {
 	if stale["append"] != false || stale["reset"] != true {
 		t.Fatalf("stale cursor should reset: %v", stale)
 	}
+	// updates: known is optional and defaults to {} (omitting it must not panic/500)
+	updDefault := e.v2("updates", userToken, 200, map[string]any{})
+	if len(updDefault["cats"].([]any)) != 1 || updDefault["removed"] == nil {
+		t.Fatalf("omitted known should behave like empty known: %v", updDefault)
+	}
 	// updates: known with old revision returns the cat with photo_delta
 	upd := e.v2("updates", userToken, 200, map[string]any{"known": map[string]any{cat: []any{"", 0}}, "version": "1"})
 	if len(upd["cats"].([]any)) != 1 {

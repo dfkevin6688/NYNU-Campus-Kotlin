@@ -68,12 +68,16 @@ internal fun waterReceiptTitle(raw: String): String {
 @Composable
 internal fun WaterReceiptTile(state: WaterNativeState, modifier: Modifier, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val recent = remember(state.bills) { state.bills.sortedByDescending { it.millis }.take(2) }
-    CampusServiceCard(modifier.heightIn(min = 134.dp)
-        .clickable(role = Role.Button, onClickLabel = "查看消费记录", onClick = onOpen)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("消费记录", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Mark(Glyph.arrow, 14.dp, colors.primary)
+    val recent = remember(state.bills) { state.bills.sortedByDescending { it.millis }.take(3) }
+    CampusServiceCard(modifier.clickable(role = Role.Button, onClickLabel = "查看消费记录", onClick = onOpen)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("消费记录", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            state.todayCents?.let {
+                Text("今日 ¥" + String.format(Locale.ROOT, "%.2f", it / 100.0), color = colors.primary,
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+            Mark(Glyph.arrow, 16.dp, colors.primary)
         }
         if (recent.isEmpty()) {
             Text(when {
@@ -84,18 +88,22 @@ internal fun WaterReceiptTile(state: WaterNativeState, modifier: Modifier, onOpe
             }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         } else for (row in recent) {
             val date = row.millis.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(shanghai) }
-            val time = date?.let { "${it.monthValue}/${it.dayOfMonth}" }
+            val time = date?.let { "${it.monthValue}月${it.dayOfMonth}日" }
                 ?: row.time.substringAfterLast(' ').ifBlank { "日期未知" }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp),
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(time, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(row.amount, style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(waterReceiptTitle(row.msg), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(time, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(row.amount, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1)
             }
         }
-        Spacer(Modifier.weight(1f))
-        Text("查看全部", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+        if (recent.isNotEmpty()) Text("查看全部", Modifier.align(Alignment.End),
+            style = MaterialTheme.typography.labelMedium, color = colors.primary)
     }
 }
 

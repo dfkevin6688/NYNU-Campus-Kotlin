@@ -1,6 +1,6 @@
 # 南师一览文档索引
 
-> 当前公开版本：**0.2.1（versionCode 5，2026-12-22）**，下载与更新说明以 [GitHub Releases](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest) 为准。
+> 当前公开版本：**0.2.2（versionCode 6，2026-12-22）**，下载与更新说明以 [GitHub Releases](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest) 为准。
 
 ## 用户
 
@@ -19,5 +19,6 @@
 | 构建、真实地图注入、正式候选、Perf 与自检 | [从源码构建与验证](从源码构建与验证.md) |
 | Go 服务端运行、管理后台、WebP、备份恢复与自建 HTTPS | [Go 服务端说明](../server-go/README.md) |
 | 自有服务 HTTP 接口参考 | [服务端接口总览](服务端接口总览.md) |
+| 服务端管理中心 HTTP API 与 OpenAPI | [Windows 管理 API](Windows管理API.md)、[OpenAPI](openapi-admin-api.yaml)、[联调交接](Windows管理API-联调交接.md) |
 | 咪咪原生 HTTP（v2）契约 | [咪咪原生HTTP接口契约](咪咪原生HTTP接口契约.md) |
 | 接口逆向来源与致谢 | [接口逆向与致谢](接口逆向与致谢.md) |

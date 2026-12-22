@@ -38,13 +38,6 @@ class WaterPresentationTest {
         assertNull(ended.copy(authorized = true).finishedVolume())
     }
 
-    @Test fun missingPointsAreNotShownAsZero() {
-        assertNull(waterCardPoints(null))
-        assertNull(waterCardPoints(-1))
-        assertEquals("0", waterCardPoints(0))
-        assertEquals("25", waterCardPoints(25))
-    }
-
     @Test fun displayEstimateRequiresReadingsAndKeepsTheSessionPeak() {
         assertNull(estimatedWaterLiters(null, 1.0, null))
         assertNull(estimatedWaterLiters(1.0, Double.NaN, null))

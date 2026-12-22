@@ -78,7 +78,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Native 慧生活798 (喝水) page: terms → login (captcha + SMS) → scan/device → authorize → live
- * reading → today/bills/points/favorites. Water and settlement remain on the terminal.
+ * reading → today/bills/favorites. Water and settlement remain on the terminal.
  */
 @Composable
 internal fun WaterNativePage(onExit: () -> Unit) {
@@ -119,13 +119,6 @@ internal fun WaterNativePage(onExit: () -> Unit) {
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, state.pointsDeadline) {
-        val deadline = state.pointsDeadline
-        if (deadline > 0L) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            delay((deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
-            controller.refreshPointsDeadline(deadline) // only local status, never claim automatically
-        }
-    }
     LaunchedEffect(lifecycle, state.authorized, state.did) {
         if (!state.authorized || state.did.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -158,7 +151,6 @@ internal fun WaterNativePage(onExit: () -> Unit) {
                     onToggleFavorite = controller::toggleFavorite,
                     onOpenBill = controller::openBill,
                     onCloseBill = controller::closeBill,
-                    onClaimPoints = controller::claimPoints,
                 ),
                 onPick = { localError = ""; scanning = true; picker.launch("image/*") },
                 onCamera = scanCamera,
@@ -309,7 +301,6 @@ internal data class WaterReadyActions(
     val onToggleFavorite: () -> Unit,
     val onOpenBill: (String) -> Unit,
     val onCloseBill: () -> Unit,
-    val onClaimPoints: () -> Unit,
 )
 
 @Composable
@@ -333,26 +324,8 @@ internal fun WaterReadyContent(
         onRemove = { actions.onRemoveFavorite(it.did) },
     )
     var historyOpen by rememberSaveable { mutableStateOf(false) }
-    var confirmPoints by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        WaterReceiptTile(state, Modifier.weight(1f).fillMaxHeight()) { historyOpen = true }
-        WaterPoints(state, isPreview = isPreview, modifier = Modifier.weight(1f).fillMaxHeight()) { confirmPoints = true }
-    }
+    WaterReceiptTile(state, Modifier.fillMaxWidth()) { historyOpen = true }
     if (historyOpen) WaterHistoryPage(state, actions.onOpenBill) { historyOpen = false }
-    if (confirmPoints) {
-        AlertDialog(
-            onDismissRequest = { confirmPoints = false },
-            title = { Text("确认领取今日积分") },
-            text = {
-                Text(if (isPreview) "只增加本次演示中的积分，不会请求慧生活。"
-                    else "接下来会逐条请求慧生活今日积分任务。请求成功不代表一定到账，是否继续？\n\n领取过程中请保持「南师一览」在前台，不要锁屏或切到其他应用；离开可能导致任务中断。")
-            },
-            confirmButton = {
-                TextButton({ confirmPoints = false; actions.onClaimPoints() }) { Text("确认领取") }
-            },
-            dismissButton = { TextButton({ confirmPoints = false }) { Text("取消") } },
-        )
-    }
     state.billDetail?.let { detail ->
         AlertDialog(
             onDismissRequest = actions.onCloseBill,
@@ -512,108 +485,6 @@ internal fun WaterFavorites(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WaterPoints(
-    state: WaterNativeState,
-    isPreview: Boolean,
-    modifier: Modifier = Modifier,
-    onClaim: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val deadline = state.pointsDeadline
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var waitMinutes by remember(deadline) {
-        mutableStateOf(waterRemainingMinutes(deadline, android.os.SystemClock.elapsedRealtime()))
-    }
-    LaunchedEffect(lifecycle, deadline) {
-        if (deadline > 0L) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                val now = android.os.SystemClock.elapsedRealtime()
-                waitMinutes = waterRemainingMinutes(deadline, now)
-                if (waitMinutes == 0L) break
-                delay(((deadline - now - 1L) % 60_000L) + 1L)
-            }
-        }
-    }
-    val status = when {
-        state.pointsBusy -> "正在领取，请保持页面在前台"
-        state.pointsDone && state.pointsGained > 0 -> "领取完成，本次获得 ${state.pointsGained} 分"
-        state.pointsDone && state.pointsItems.any { it.status !in setOf("ok", "skipped") } -> "部分任务未能领取"
-        state.pointsDone -> "任务完成，本次没有新增积分"
-        state.pointsDayLocked -> "今日已达领取上限"
-        waitMinutes > 0 -> "${waitMinutes} 分钟后可再领"
-        state.pointsNote.isNotBlank() -> "领取失败"
-        else -> ""
-    }
-    var detailsOpen by remember { mutableStateOf(false) }
-    val detailsAvailable = state.pointsItems.isNotEmpty() || state.pointsNote.isNotBlank()
-    CampusServiceCard(modifier.heightIn(min = 134.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            WaterCoin(24.dp)
-            Text("慧生活积分", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        }
-        waterCardPoints(state.score)?.let {
-            Text("$it 分", color = colors.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-        }
-        if (status.isNotEmpty()) Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (status == "领取失败") colors.error else colors.primary)
-        if (detailsAvailable) Text(
-            "领取详情", Modifier.clickable(role = Role.Button) { detailsOpen = true }.padding(vertical = 4.dp),
-            style = MaterialTheme.typography.labelMedium, color = colors.primary,
-        )
-        Spacer(Modifier.weight(1f))
-        FilledTonalButton(
-            onClick = onClaim,
-            enabled = !state.working && !state.pointsBusy && !state.pointsDayLocked && waitMinutes == 0L,
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text(when {
-            state.pointsBusy -> "领取中…"
-            state.pointsDayLocked -> "明天再来"
-            waitMinutes > 0 -> "稍后再领"
-            else -> "领取今日积分"
-        }, style = MaterialTheme.typography.labelMedium) }
-    }
-    if (detailsOpen && detailsAvailable) {
-        AlertDialog(
-            onDismissRequest = { detailsOpen = false },
-            title = { Text("领取详情") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    for (item in state.pointsItems.takeLast(12)) {
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(item.name + if (item.reason.isNotBlank()) "（${item.reason}）" else "",
-                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            Text(when (item.status) { "ok" -> "+${item.score}"; "skipped" -> "跳过"; else -> "失败" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (item.status in setOf("ok", "skipped")) colors.onSurfaceVariant else colors.error)
-                        }
-                    }
-                    if (state.pointsNote.isNotBlank()) Text(state.pointsNote, style = MaterialTheme.typography.bodySmall)
-                    Text(if (isPreview) "演示积分不会加入真实账号。" else "实际到账以慧生活 App 为准。",
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton({ detailsOpen = false }) { Text("关闭") } },
-        )
-    }
-}
-
-@Composable
-private fun WaterCoin(size: androidx.compose.ui.unit.Dp) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(Color(0xFFB66D24), radius = this.size.minDimension * .39f, center = center + Offset(1.dp.toPx(), 2.dp.toPx()))
-            drawCircle(Color(0xFFFFCE72), radius = this.size.minDimension * .39f)
-            drawCircle(Color(0xFFF5A941), radius = this.size.minDimension * .30f, style = Stroke(1.dp.toPx()))
-        }
-        Mark("M12 4L14.2 9.5L20 10L15.5 13.8L17 20L12 16.7L7 20L8.5 13.8L4 10L9.8 9.5Z", 15.dp, Color(0xFF8C4D13))
     }
 }
 

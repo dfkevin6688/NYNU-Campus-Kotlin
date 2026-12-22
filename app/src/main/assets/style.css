@@ -1650,24 +1650,6 @@ body.card-dragging { overflow:hidden; overscroll-behavior:none; }
 }
 .water-favorites strong { padding-block: 6px; overflow-wrap: anywhere; }
 .water-current-device { padding: 4px 6px; border-radius: 8px; background: var(--soft); }
-.water-ready > .water-points-card { padding-block: 5px; }
-.water-points-toggle, .water-points-label { display: flex; align-items: center; gap: 6px; }
-.water-points-toggle { width: 100%; min-height: 44px; justify-content: space-between; text-align: left; }
-.water-points-label { flex: none; color: var(--accent); font-size: calc(13px * var(--font-scale)); }
-.water-points-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 225ms cubic-bezier(.22,.7,.34,1), opacity 170ms ease;
-}
-.water-points-body.expanded { grid-template-rows: 1fr; opacity: 1; }
-.water-points-body > div { min-height: 0; overflow: hidden; }
-.water-points-content .water-actions { margin-top: 6px; }
-.water-points-content .tinybtn { min-height: 44px; white-space: normal; }
-.water-points-content .water-points-claim { flex-grow: 2; background: var(--accent); color: Canvas; }
-.water-points-label .ico { transition: transform 225ms ease; }
-.water-points-toggle[aria-expanded="true"] .ico { transform: rotate(90deg); }
-.water-points-note { margin-block: 8px; }
 .water-footer { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 20px; }
 .water-ready button:focus-visible {
   outline: none;
@@ -1679,9 +1661,6 @@ body.card-dragging { overflow:hidden; overscroll-behavior:none; }
   outline: 2px solid currentColor;
   outline-offset: -2px;
   border-radius: 8px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .water-points-body, .water-points-label .ico { transition: none; }
 }
 /* U净洗衣 */
 .ujing-ready { display: grid; gap: 12px; }
@@ -1843,10 +1822,6 @@ body.card-dragging { overflow:hidden; overscroll-behavior:none; }
   font-size: 17px; font-weight: 600; color: #fff; background: var(--accent); }
 .login-submit[disabled] { opacity: .55; }
 .login-note { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
-/* 慧生活积分 */
-.points-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.points-tasks li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.points-tasks small { color: var(--muted); }
 .water-login-sub { margin: 2px 0 0; color: var(--muted); font-size: calc(13px * var(--font-scale)); }
 
 /* 咪咪 · 校园猫档案 */

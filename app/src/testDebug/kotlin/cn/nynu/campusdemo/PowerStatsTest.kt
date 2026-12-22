@@ -21,10 +21,40 @@ class PowerStatsTest {
 
         val stats = powerStats(listOf(p0, p1, p2, p3, p4))
 
-        assertEquals(10.0, stats.consumed, 1e-9)
-        assertEquals(8.0, stats.daily!!, 1e-9)
-        assertEquals(13.125, stats.daysLeft!!, 1e-9)
+        // 24h clean epoch + 9h clean epoch after the recharge; the 3h tail merges into the 6h span.
+        assertEquals(15.0, stats.consumed, 1e-9)
+        assertEquals(15.0 * 24.0 / 33.0, stats.daily!!, 1e-9)
+        assertEquals(105.0 / (15.0 * 24.0 / 33.0), stats.daysLeft!!, 1e-9)
+        assertEquals(2, stats.sampledIntervals)
+        assertEquals(33 * HOUR_MS, stats.sampledMillis)
         assertEquals(listOf(PowerPoint(p2.at, 20.0)), stats.charges)
+    }
+
+    @Test
+    fun powerStatsMergesFrequentShortReadingsIntoOneCleanEpoch() {
+        val points = (0..25).map { i -> PowerPoint(base + i * 2 * HOUR_MS, 50.0 - i * 0.4) }
+        val stats = powerStats(points)
+        assertEquals(10.0, stats.consumed, 1e-9)
+        assertEquals(10.0 * 24.0 / 50.0, stats.daily!!, 1e-9)
+        assertEquals(40.0 / (10.0 * 24.0 / 50.0), stats.daysLeft!!, 1e-9)
+        assertEquals(1, stats.sampledIntervals)
+        assertEquals(50 * HOUR_MS, stats.sampledMillis)
+        assertTrue(stats.charges.isEmpty())
+    }
+
+    @Test
+    fun powerStatsSplitsOnlyAtRechargeGapAndKeepsOtherShortIntervals() {
+        val points = (0..32).map { i ->
+            val power = if (i <= 15) 40.0 - i * 0.25 else 60.0 - (i - 16) * 0.25
+            PowerPoint(base + i * 3 * HOUR_MS, power)
+        }
+        val stats = powerStats(points)
+        assertEquals(7.75, stats.consumed, 1e-9)
+        assertEquals(2.0, stats.daily!!, 1e-9)
+        assertEquals(56.0 / 2.0, stats.daysLeft!!, 1e-9)
+        assertEquals(2, stats.sampledIntervals)
+        assertEquals(93 * HOUR_MS, stats.sampledMillis)
+        assertEquals(listOf(PowerPoint(base + 48 * HOUR_MS, 23.75)), stats.charges)
     }
 
     @Test

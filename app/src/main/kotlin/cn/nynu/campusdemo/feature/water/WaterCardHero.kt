@@ -36,9 +36,6 @@ import cn.nynu.campusdemo.Mark
 import kotlin.math.PI
 import kotlin.math.sin
 
-internal fun waterCardPoints(score: Int?): String? =
-    score?.takeIf { it >= 0 }?.toString()
-
 internal val WaterNativeState.dispensing: Boolean
     get() = authorized && running == 1 && online != 0 && did.isNotEmpty()
 

@@ -737,7 +737,11 @@ func (s *Server) dispatchV2(ctx context.Context, op string, spec *v2Route, token
 		})
 		return res, "", err
 	case "updates":
-		knownRaw := args["known"].(map[string]any)
+		knownRaw, _ := args["known"].(map[string]any)
+		if knownRaw == nil {
+			// `known` is optional and defaults to {} (contract); do not panic on omission.
+			knownRaw = map[string]any{}
+		}
 		known := make(map[string]cats.KnownEntry, len(knownRaw))
 		for cat, item := range knownRaw {
 			list := item.([]any)

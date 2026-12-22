@@ -73,6 +73,16 @@ type Config struct {
 	// MonitoringEnabled toggles the in-process business monitor.
 	MonitoringEnabled bool
 
+	// Operations/release paths used by the native admin API (read-only status
+	// by default; write/publish stays locked unless explicitly enabled).
+	AppRoot           string // NYNU_APP_ROOT, default /opt/nynu-campus-go
+	BackupDir         string // NYNU_BACKUP_DIR, default /var/backups/nynu-campus-go
+	ReleaseAPKDir     string // NYNU_RELEASE_APK_DIR, default /var/www/nynu-releases
+	AdminStagingDir   string // NYNU_ADMIN_STAGING_DIR, default <data dir>/admin-staging
+	ReleaseWrite      bool   // NYNU_ADMIN_RELEASE_WRITE=1 enables high-risk publish/rollback
+	SigningCertSHA256 string // NYNU_ADMIN_SIGNING_CERT_SHA256 pins trusted APK signing cert
+	TLSCertPath       string // NYNU_TLS_CERT_PATH (optional; derived from NYNU_ORIGIN host)
+
 	LogLevel string
 }
 
@@ -110,6 +120,13 @@ func Load() (*Config, error) {
 		SQLiteCacheKB:        envIntOr("NYNU_SQLITE_CACHE_KB", 2000),
 		DBReadPoolMax:        envIntOr("NYNU_DB_READ_POOL", 4),
 		MonitoringEnabled:    envEnabled("NYNU_MONITOR_ENABLED", true),
+		AppRoot:              envOr("NYNU_APP_ROOT", "/opt/nynu-campus-go"),
+		BackupDir:            envOr("NYNU_BACKUP_DIR", "/var/backups/nynu-campus-go"),
+		ReleaseAPKDir:        envOr("NYNU_RELEASE_APK_DIR", "/var/www/nynu-releases"),
+		AdminStagingDir:      strings.TrimSpace(os.Getenv("NYNU_ADMIN_STAGING_DIR")),
+		ReleaseWrite:         os.Getenv("NYNU_ADMIN_RELEASE_WRITE") == "1",
+		SigningCertSHA256:    strings.ToLower(strings.TrimSpace(os.Getenv("NYNU_ADMIN_SIGNING_CERT_SHA256"))),
+		TLSCertPath:          strings.TrimSpace(os.Getenv("NYNU_TLS_CERT_PATH")),
 		LogLevel:             envOr("NYNU_LOG_LEVEL", "info"),
 	}
 	c.Env = strings.ToLower(strings.TrimSpace(c.Env))

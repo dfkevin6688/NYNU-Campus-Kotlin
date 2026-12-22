@@ -23,7 +23,6 @@ internal var demoWaterPours by mutableStateOf("")
 
 private fun initialWaterDemo() = WaterNativeState(
     stage = WaterStage.READY,
-    score = 5,
     favorites = demoMachines.take(2),
     bills = listOf(1, 2).map { daysAgo ->
         val millis = System.currentTimeMillis() - daysAgo * 86_400_000L
@@ -101,10 +100,6 @@ internal fun WaterFlowPreview(onExit: () -> Unit) {
                         }
                     },
                     onCloseBill = { state = state.copy(billDetail = null) },
-                    onClaimPoints = {
-                        if (!state.pointsDayLocked) state = state.copy(score = (state.score ?: 0) + 1,
-                            pointsDayLocked = true, pointsGained = 1, pointsDone = true)
-                    },
                 ),
                 onPick = { scanMode = "相册选码" },
                 onCamera = { scanMode = "扫码接水" },

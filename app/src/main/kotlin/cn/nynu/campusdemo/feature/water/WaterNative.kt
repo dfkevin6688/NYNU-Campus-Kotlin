@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import cn.nynu.campusdemo.CampusServiceMessages
 import cn.nynu.campusdemo.IlifeCallFlow
-import cn.nynu.campusdemo.IlifeProgress
 import cn.nynu.campusdemo.IlifeReadApi
 import cn.nynu.campusdemo.IlifeReadResponses
 import cn.nynu.campusdemo.IlifeUrlOpener
@@ -28,7 +27,7 @@ internal class WaterNativeController(
     private val app = context.applicationContext
     private val vault = LearningVault(app, "ilife")
     private val prefs: SharedPreferences = app.getSharedPreferences("water-native", Context.MODE_PRIVATE)
-    private val callFlow = IlifeCallFlow.live(app, vault, IlifeProgress { item -> onPointsProgress(item) }, IlifeUrlOpener { })
+    private val callFlow = IlifeCallFlow.live(app, vault, IlifeUrlOpener { })
     private val executor = Executors.newSingleThreadExecutor()
     private val zone = ZoneId.of("Asia/Shanghai")
     private var state = WaterNativeState()
@@ -177,7 +176,6 @@ internal class WaterNativeController(
                     bills = emptyList(),
                     billsLoaded = false,
                     todayCents = null,
-                    score = null,
                     message = "已退出登录",
                     error = "",
                 )
@@ -399,95 +397,6 @@ internal class WaterNativeController(
         submit { refreshHomeInternal() }
     }
 
-    /**
-     * 一键领取今日积分: runs the existing IlifePointsFlow task sequence (same as the old page's
-     * “确认领取” → `points` run). Progress items arrive through IlifeProgress; the final result
-     * carries gained/score/wait/dayLocked/note. Success only means the requests were sent — the
-     * official App is still the source of truth for credits landing.
-     */
-    fun refreshPointsDeadline(expected: Long) {
-        if (expected <= 0 || state.pointsDeadline != expected || state.stage != WaterStage.READY) return
-        submit {
-            val raw = callFlow.handle("points", JSONObject().put("action", "status")).data
-            if (raw?.has("wait") == true && raw.has("dayLocked")) update {
-                if (it.pointsDeadline != expected || it.stage != WaterStage.READY) it
-                else it.copy(pointsDayLocked = raw.optBoolean("dayLocked"), pointsDeadline = waterDeadline(raw.optLong("wait")))
-            }
-        }
-    }
-
-    fun claimPoints() {
-        if (busy() || state.pointsBusy) return
-        if (state.pointsDayLocked) { update { it.copy(pointsNote = "今天已经跑满，明天再来") }; return }
-        update {
-            it.copy(
-                pointsBusy = true, pointsItems = emptyList(), pointsDone = false,
-                pointsGained = 0, pointsNote = "", error = "", message = "正在领取今日积分，请保持 App 在前台…",
-            )
-        }
-        submit {
-            val reply = callFlow.handle("points", JSONObject().put("action", "run"))
-            if (reply.issue.isNotEmpty()) {
-                val issue = reply.issue
-                update {
-                    val locked = issue.contains("跑满") || it.pointsDayLocked
-                    val minutes = Regex("还要等\\s*(\\d+)\\s*分钟").find(issue)?.groupValues?.getOrNull(1)?.toLongOrNull()
-                    it.copy(
-                        busy = false,
-                        pointsBusy = false,
-                        pointsNote = issue,
-                        pointsDayLocked = locked,
-                        pointsDeadline = if (locked) 0L else waterDeadline((minutes ?: 0L).coerceIn(0L,1440L) * 60_000L),
-                        message = "",
-                        error = issue,
-                    )
-                }
-                return@submit
-            }
-            val data = reply.data
-            val gained = data.optInt("gained", 0)
-            val nextScore = data.opt("score")?.toString()?.toIntOrNull()
-            val nextItems = data.optJSONArray("items")?.let { rows ->
-                val list = ArrayList<WaterPointItem>()
-                for (i in 0 until rows.length()) {
-                    val row = rows.optJSONObject(i) ?: continue
-                    list += WaterPointItem(
-                        name = row.optString("name").ifBlank { "任务" },
-                        score = row.optInt("score", 0),
-                        status = row.optString("status"),
-                        reason = row.optString("reason"),
-                    )
-                }
-                list
-            }
-            update {
-                it.copy(
-                    busy = false,
-                    pointsBusy = false,
-                    pointsDone = true,
-                    pointsGained = gained,
-                    pointsItems = if (!nextItems.isNullOrEmpty()) nextItems else it.pointsItems,
-                    pointsNote = data.optString("message").ifBlank { it.pointsNote },
-                    pointsDayLocked = data.optBoolean("dayLocked", it.pointsDayLocked),
-                    pointsDeadline = if (data.has("wait")) waterDeadline(data.optLong("wait")) else it.pointsDeadline,
-                    score = nextScore ?: it.score,
-                    message = if (gained > 0) "本次获得 $gained 分（请求成功不代表到账，以官方 App 为准）" else "",
-                    error = "",
-                )
-            }
-        }
-    }
-
-    private fun onPointsProgress(item: JSONObject) {
-        val entry = WaterPointItem(
-            name = item.optString("name").ifBlank { "任务" },
-            score = item.optInt("score", 0),
-            status = item.optString("status"),
-            reason = item.optString("reason"),
-        )
-        update { it.copy(pointsBusy = true, pointsItems = it.pointsItems + entry) }
-    }
-
     // ------------------------------------------------------------------ internals
 
     private fun scanDid(did: String) {
@@ -546,7 +455,6 @@ internal class WaterNativeController(
         var bills: List<WaterBillRow> = state.bills
         var loaded = state.billsLoaded
         var issue = ""
-        var score: Int? = state.score
         var expired = false
 
         val billsReply = runCatching { reads.bills(token) }.getOrNull()
@@ -582,27 +490,19 @@ internal class WaterNativeController(
             }
         }
 
-        val scoreReply = runCatching { reads.scoreBalance(token) }.getOrNull()
-        if (scoreReply != null) {
-            if (scoreReply.optInt("code", 0) in listOf(-21, -99)) expired = true
-            val mapped = IlifeReadResponses.score(scoreReply)
-            if (mapped.issue.isEmpty()) score = mapped.data.optInt("score", 0)
-        }
-
         if (expired) {
             callFlow.handle("logout", JSONObject())
             resetDevice()
             update {
                 it.copy(
                     busy = false, silent = false, stage = WaterStage.LOGIN, phone = "", sentPhone = "",
-                    bills = emptyList(), billsLoaded = false, todayCents = null, score = null,
+                    bills = emptyList(), billsLoaded = false, todayCents = null,
                     message = "登录已过期，请重新登录", error = "",
                 )
             }
             refreshCaptchaInternal()
             return
         }
-        val pointsStatus = runCatching { callFlow.handle("points", JSONObject().put("action", "status")) }.getOrNull()?.data
         update {
             it.copy(
                 // 静默刷新结束时不覆盖期间用户新发起的可见请求（其 busy/silent 已被改写）。
@@ -613,10 +513,7 @@ internal class WaterNativeController(
                 bills = bills,
                 billsLoaded = loaded,
                 billsIssue = if (loaded) "" else issue,
-                score = score,
                 favorites = loadFavorites(),
-                pointsDayLocked = pointsStatus?.optBoolean("dayLocked", it.pointsDayLocked) ?: it.pointsDayLocked,
-                pointsDeadline = if (pointsStatus?.has("wait") == true) waterDeadline(pointsStatus.optLong("wait")) else it.pointsDeadline,
                 message = if (issue.isEmpty()) "" else issue,
             )
         }

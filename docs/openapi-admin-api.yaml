@@ -1,0 +1,630 @@
+openapi: 3.0.3
+info:
+  title: NYNU Campus Windows Admin API
+  version: "1.0"
+  description: |
+    南师一览 Go 后端为 Windows 管理中心提供的原生 JSON 管理接口。
+    全部路径位于服务端 `/admin/api/*`，公网经 Nginx 前缀 `/nynu/` 暴露。
+    认证：HTTP Basic Auth（admin / NYNU_ADMIN_PASSWORD）。
+    写操作（POST/PATCH）必须同时携带与 NYNU_ORIGIN 同源的 `Origin` 头及 `X-NYNU-CSRF` 头；
+    CSRF 令牌从 `GET /admin/api/summary` 的 `csrf_token`（或 `/session` 的 `csrf`）获取。
+    完整字段与锁定策略见 `server-go/docs/Windows管理API.md`。
+servers:
+  - url: /nynu
+  - url: /
+security:
+  - basicAuth: []
+paths:
+  /admin/api/summary:
+    get:
+      summary: 管理总览与 CSRF 令牌
+      responses:
+        "200":
+          description: 总览
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generated_at: { type: string }
+                  csrf_token: { type: string }
+                  service_version: { type: string }
+                  feedback_total: { type: integer }
+                  pending_reviews: { type: integer }
+                  pending_photo_reviews: { type: integer }
+                  pending_appeals: { type: integer }
+                  suggestions_total: { type: integer }
+                  devices_total: { type: integer }
+                  cats_total: { type: integer }
+                  public_version:
+                    nullable: true
+                    type: object
+                    properties:
+                      versionName: { type: string }
+                      versionCode: { type: integer }
+                  photos:
+                    type: object
+                    properties:
+                      pending: { type: integer }
+                      approved: { type: integer }
+                      rejected: { type: integer }
+                      cancelled: { type: integer }
+        "401": { description: 未认证 }
+        "429": { $ref: "#/components/responses/Error" }
+  /admin/api/session:
+    get:
+      summary: 会话与 CSRF 探测
+      responses:
+        "200": { description: 会话信息 }
+        "401": { description: 未认证 }
+  /admin/api/capabilities:
+    get:
+      summary: 能力标志与限制
+      responses:
+        "200":
+          description: 能力
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service_version: { type: string }
+                  api_version: { type: string }
+                  features:
+                    type: object
+                    additionalProperties: { type: boolean }
+                  limits:
+                    type: object
+                    properties:
+                      page_size_default: { type: integer }
+                      page_size_max: { type: integer }
+                      upload_max_bytes: { type: integer }
+        "401": { description: 未认证 }
+  /admin/api/cats:
+    get:
+      summary: 猫咪档案列表（分页/搜索/状态）
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [campus, adopted, missing, pending, deceased] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 猫咪列表 }
+        "401": { description: 未认证 }
+    post:
+      summary: 新增猫咪档案
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatWrite" }
+      responses:
+        "201": { description: 创建成功 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/api/cats/{cat_id}:
+    parameters:
+      - { name: cat_id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 猫咪档案详情（含照片与变更记录）
+      responses:
+        "200": { description: 详情 }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      summary: 编辑猫咪档案（部分字段）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatWrite" }
+      responses:
+        "200": { description: 已更新字段 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/cats/{cat_id}/cover:
+    parameters:
+      - { name: cat_id, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 设置猫咪封面（以该猫已通过照片生成版本化封面）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photo_id]
+              properties:
+                photo_id: { type: string }
+      responses:
+        "200": { description: 封面已更新 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/api/photos:
+    get:
+      summary: 照片列表
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, cancelled] } }
+        - { name: cat_id, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 照片列表 }
+  /admin/api/photos/{photo_id}:
+    parameters:
+      - { name: photo_id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 照片详情
+      responses:
+        "200": { description: 详情 }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/photos/{photo_id}/action:
+    parameters:
+      - { name: photo_id, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 照片审核动作
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [approve, reject, restore, delete] }
+                confirm: { type: string, description: delete 时必须为 PERMANENT_DELETE }
+      responses:
+        "200": { description: 操作成功 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/api/photos/{photo_id}/tags:
+    parameters:
+      - { name: photo_id, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 设置多猫关联（人工确认）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cat_ids]
+              properties:
+                cat_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 8
+                  items: { type: string }
+                group_photo: { type: boolean }
+      responses:
+        "200": { description: 标签已更新 }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/photos/upload:
+    post:
+      summary: 单张照片流式上传（已压缩 JPEG，直接 approved）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [cat_ids, image]
+              properties:
+                cat_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 8
+                  items: { type: string }
+                group_photo: { type: boolean }
+                caption: { type: string, maxLength: 120 }
+                image: { type: string, format: binary }
+                client_sha256: { type: string }
+      responses:
+        "201": { description: 上传成功 }
+        "200": { description: 重复图片去重返回 }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/api/feedback:
+    get:
+      summary: 反馈列表（正文摘要，不含 device_hash）
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, cancelled] } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 反馈列表 }
+  /admin/api/feedback/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: 反馈详情
+      responses:
+        "200": { description: 详情 }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/feedback/{id}/resolve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 标记/恢复反馈处理状态
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [handled, dismiss, cancel, restore] }
+      responses:
+        "200": { description: 已更新 }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/devices:
+    get:
+      summary: 设备列表（不含 device_hash/token）
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, blocked] } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 设备列表 }
+  /admin/api/devices/{device_code}/action:
+    parameters:
+      - { name: device_code, in: path, required: true, schema: { type: string } }
+    post:
+      summary: 设备封禁/解封与权限调整
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [ban, unban, admin, reviewer, user] }
+      responses:
+        "200": { description: 已更新 }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/errors:
+    get:
+      summary: 错误报告列表（脱敏摘要）
+      parameters:
+        - { name: client_version, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 错误报告列表 }
+  /admin/api/reviews:
+    get:
+      summary: 公审任务列表；status=history 返回历史
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 公审列表或历史 }
+  /admin/api/appeals:
+    get:
+      summary: 纠错/申诉记录
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 申诉列表 }
+  /admin/api/changes:
+    get:
+      summary: 档案变更记录
+      parameters:
+        - { name: cat_id, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 变更记录 }
+  /admin/api/export/cats:
+    get:
+      summary: 导出猫咪档案与关系
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv, zip], default: json } }
+      responses:
+        "200":
+          description: 导出文件（json/csv/zip）
+          content:
+            application/json: { schema: { type: object } }
+            text/csv: { schema: { type: string } }
+            application/zip: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Error" }
+  /admin/api/update/current:
+    get:
+      summary: 当前 OTA 清单
+      parameters:
+        - { name: channel, in: query, schema: { type: string, enum: [kotlin, legacy], default: kotlin } }
+      responses:
+        "200": { description: 当前版本信息 }
+  /admin/api/update/history:
+    get:
+      summary: OTA 版本历史
+      parameters:
+        - { name: channel, in: query, schema: { type: string, enum: [kotlin, legacy], default: kotlin } }
+      responses:
+        "200": { description: "{channel,current,items,total}" }
+  /admin/api/update/stage:
+    post:
+      summary: APK 流式暂存与服务端签名/清单校验（不发布）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [apk, versionCode, versionName]
+              properties:
+                apk: { type: string, format: binary }
+                channel: { type: string, enum: [kotlin, legacy] }
+                versionCode: { type: integer }
+                versionName: { type: string }
+                minVersionCode: { type: integer }
+                notes: { type: string }
+                sha256: { type: string }
+                expected_signing_cert_sha256: { type: string }
+      responses:
+        "201": { description: 暂存且校验通过 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /admin/api/update/publish:
+    post:
+      summary: 发布已暂存 APK 并原子切换更新清单（默认锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, staged_id, confirm]
+              properties:
+                channel: { type: string, enum: [kotlin, legacy] }
+                versionCode: { type: integer }
+                staged_id: { type: string }
+                confirm: { type: string, description: "必须为 PUBLISH OTA <channel> <versionCode>" }
+      responses:
+        "200": { description: 发布成功 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /admin/api/update/rollback:
+    post:
+      summary: 回滚更新清单到历史版本（默认锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, to_versionCode, confirm]
+              properties:
+                channel: { type: string, enum: [kotlin, legacy] }
+                to_versionCode: { type: integer }
+                confirm: { type: string, description: "必须为 ROLLBACK OTA <channel> <to_versionCode>" }
+      responses:
+        "200": { description: 回滚成功 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/map/packs:
+    get:
+      summary: 基础/高清地图包状态与历史
+      responses:
+        "200": { description: "{generated_at,write_enabled,packs[]}" }
+  /admin/api/map/packs/{kind}:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [base, oblique-hd] } }
+    get:
+      summary: 单个地图包状态
+      responses:
+        "200": { description: 地图包状态 }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/map/packs/{kind}/history:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [base, oblique-hd] } }
+    get:
+      summary: 地图包版本历史
+      responses:
+        "200": { description: 历史版本 }
+  /admin/api/map/packs/{kind}/stage:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [base, oblique-hd] } }
+    post:
+      summary: 地图包流式暂存与清单校验
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [pack, version]
+              properties:
+                pack: { type: string, format: binary }
+                version: { type: string }
+                file: { type: string }
+                sha256: { type: string }
+                notes: { type: string }
+                requires: { type: string }
+                base_version: { type: string }
+                min_app_version_code: { type: integer }
+                min_zoom: { type: integer }
+                max_zoom: { type: integer }
+                tile_count: { type: integer }
+      responses:
+        "201": { description: 已暂存并校验 }
+        "400": { $ref: "#/components/responses/Error" }
+  /admin/api/map/packs/{kind}/publish:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [base, oblique-hd] } }
+    post:
+      summary: 发布暂存地图包（默认锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [staged_id, confirm]
+              properties:
+                staged_id: { type: string }
+                confirm: { type: string, description: "必须为 PUBLISH MAP <kind> <version>" }
+      responses:
+        "200": { description: 已发布 }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/api/map/packs/{kind}/rollback:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [base, oblique-hd] } }
+    post:
+      summary: 回滚地图 latest.json（默认锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, confirm]
+              properties:
+                version: { type: string }
+                confirm: { type: string, description: "必须为 ROLLBACK MAP <kind> <version>" }
+      responses:
+        "200": { description: 已回滚 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/api/backups:
+    get:
+      summary: 服务器备份列表（只读扫描）
+      responses:
+        "200": { description: "{keep,items[]}" }
+  /admin/api/ops/deployment:
+    get:
+      summary: 部署版本与证书状态
+      responses:
+        "200": { description: NativeDeployment }
+  /admin/api/ops/cert:
+    get:
+      summary: TLS 证书状态
+      responses:
+        "200": { description: 证书信息 }
+  /admin/api/ops/health:
+    get:
+      summary: 服务器只读健康指标
+      responses:
+        "200": { description: Go/内存/Swap/磁盘/网络/备份状态 }
+  /admin/api/ops/service/restart:
+    post:
+      summary: 受控服务重启（始终锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/api/ops/nginx/reload:
+    post:
+      summary: 受控 Nginx 重载（始终锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/api/ops/nginx/check:
+    post:
+      summary: 受控 Nginx 配置检查（始终锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "403": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+  parameters:
+    Csrf:
+      name: X-NYNU-CSRF
+      in: header
+      required: true
+      schema: { type: string }
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: 统一错误结构
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, code]
+            properties:
+              error: { type: string }
+              code: { type: string }
+  schemas:
+    CatWrite:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        status: { type: string, enum: [campus, adopted, missing, pending, deceased] }
+        aliases: { type: string }
+        note: { type: string }

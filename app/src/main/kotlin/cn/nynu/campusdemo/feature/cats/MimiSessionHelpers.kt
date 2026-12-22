@@ -27,12 +27,15 @@ internal object MimiActionTokens {
 
     /**
      * Strips the `|<visit>` suffix from a native/follow action. Non-native actions pass through
-     * unchanged; a scoped action whose visit does not match returns `null` (stale click).
+     * unchanged (they are page-level entries such as ranking/review/mine/more and do not belong
+     * to a detail visit); a scoped action without a current visit or with a mismatched visit
+     * returns `null` (stale click).
      */
-    fun resolve(rendered: String, visit: String): String? {
+    fun resolve(rendered: String, visit: String?): String? {
         if (!rendered.startsWith("native-") && !rendered.startsWith(FOLLOW_PREFIX)) return rendered
-        if (!rendered.endsWith("|$visit")) return null
-        return rendered.removeSuffix("|$visit")
+        val current = visit ?: return null
+        if (!rendered.endsWith("|$current")) return null
+        return rendered.removeSuffix("|$current")
     }
 
     fun followAction(followed: Boolean): String = "$FOLLOW_PREFIX$followed"

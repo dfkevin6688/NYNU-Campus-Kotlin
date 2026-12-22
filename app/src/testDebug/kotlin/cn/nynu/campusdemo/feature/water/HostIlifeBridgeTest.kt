@@ -1,9 +1,6 @@
 package cn.nynu.campusdemo
 
 import android.webkit.JavascriptInterface
-import java.lang.reflect.Modifier
-import org.json.JSONObject
-import org.json.JSONTokener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,45 +33,12 @@ class HostIlifeBridgeTest {
         assertEquals(listOf("extra", "extra", "page"), events)
     }
 
-    @Test fun localProgressStaysQueuedAndChecksCurrentVisiblePageWhenDelivered() {
-        val fixture = PageFixture()
-        fixture.page.progress(JSONObject().put("state", "demo"))
-        assertTrue(fixture.emitted.isEmpty())
-        fixture.target = "restored"
-        fixture.tasks.removeFirst().run()
-        assertEquals(listOf("restored"), fixture.emitted.map { it.first })
-    }
-
-    @Test fun missingPageOrDestroyedHostCannotRenderLateQueuedProgress() {
-        val fixture = PageFixture()
-        fixture.page.progress(JSONObject())
-        fixture.target = null
-        fixture.tasks.removeFirst().run()
-        fixture.target = "restored"
-        fixture.alive = false
-        fixture.page.progress(JSONObject())
-        fixture.tasks.removeFirst().run()
-        assertTrue(fixture.emitted.isEmpty())
-    }
-
     @Test fun emissionRechecksAvailabilityEvenAfterAnEarlierReplyCheckSucceeded() {
         val fixture = PageFixture()
         assertTrue(fixture.page.canReply())
         fixture.alive = false
         fixture.page.evaluate("demo")
         assertTrue(fixture.emitted.isEmpty())
-    }
-
-    @Test fun progressPreservesBothCompatibilityCallbacksAndQuotesOneObject() {
-        val obj = JSONObject().put("label", "quoted \"phrase\"\n括号 )\\")
-        val script = HostIlifeBridge.progressScript(obj)
-        val eventNames = "(function(i){window.waterPointsProgress&&window.waterPointsProgress(i);" +
-            "window.pointsProgress&&window.pointsProgress(i)})(JSON.parse("
-        assertTrue(script.startsWith(eventNames))
-        assertTrue(script.endsWith("))"))
-        val javaScriptString = script.removePrefix(eventNames).removeSuffix("))")
-        val recovered = JSONTokener(javaScriptString).nextValue() as String
-        assertEquals(obj.getString("label"), JSONObject(recovered).getString("label"))
     }
 
     @Test fun browserRunsOnceOnUiAndOnlyExpectedFailureGetsFeedback() {

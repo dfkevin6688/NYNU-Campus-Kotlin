@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import cn.nynu.campusdemo.CampusServiceMessages
 import cn.nynu.campusdemo.IlifeCallFlow
-import cn.nynu.campusdemo.IlifeProgress
 import cn.nynu.campusdemo.IlifeReadApi
 import cn.nynu.campusdemo.IlifeReadResponses
 import cn.nynu.campusdemo.IlifeUrlOpener
@@ -47,7 +46,6 @@ internal fun waterTemperature(name: String, remark: String = ""): String? {
 
 internal data class WaterFav(val did: String, val label: String, val deviceName: String = label)
 
-internal data class WaterPointItem(val name: String, val score: Int, val status: String, val reason: String)
 
 internal data class WaterBillDetail(
     val id: String,
@@ -88,15 +86,7 @@ internal data class WaterNativeState(
     val billsIssue: String = "",
     val todayCents: Long? = null,
     val todayDay: LocalDate? = null,
-    val score: Int? = null,
     val favorites: List<WaterFav> = emptyList(),
-    val pointsBusy: Boolean = false,
-    val pointsItems: List<WaterPointItem> = emptyList(),
-    val pointsDone: Boolean = false,
-    val pointsGained: Int = 0,
-    val pointsNote: String = "",
-    val pointsDayLocked: Boolean = false,
-    val pointsDeadline: Long = 0L,
     val billDetail: WaterBillDetail? = null,
 ) {
     /** 界面可见的忙碌状态：静默刷新不算。 */

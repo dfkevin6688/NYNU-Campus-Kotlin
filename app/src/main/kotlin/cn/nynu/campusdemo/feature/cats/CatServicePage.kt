@@ -349,7 +349,7 @@ internal fun CatServicePage(
                         if (foot.isNotBlank()) {
                             Text(foot, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         } else if (isDetail && photoCount == 0 && album?.info?.busy != true && !hasMoreControl) {
-                            Text("暂无公开照片。", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            Text("还没有公开照片，点「上传照片」分享第一张吧。", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                         }
                         if (album != null && album.canRequestPage() && (!isDetail || album.info.retryable)) {
                             FilledTonalButton(

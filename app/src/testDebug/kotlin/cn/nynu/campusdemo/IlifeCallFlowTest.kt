@@ -57,20 +57,18 @@ class IlifeCallFlowTest {
         assertEquals(CampusServiceMessages.water(-2, null), rig.flow.handle("start", JSONObject()).issue)
     }
 
-    @Test fun loginStoresVaultAndUidWhileToleratingScoreSwitchFailure() {
+    @Test fun loginStoresVaultAndToleratesScoreSwitchFailure() {
         val rig = IlifeTestRig()
         rig.gateway.onLogin = { _, _ ->
             JSONObject().put("code", 0).put("data", JSONObject().put("al",
-                JSONObject().put("token", "new-synthetic-token").put("uid", "uid-1")))
+                JSONObject().put("token", "new-synthetic-token")))
         }
         rig.gateway.onSetUseScore = { _, _ -> throw IOException("synthetic score switch failure") }
         val reply = rig.flow.handle("login", args("phone" to "13800000000", "sms" to "123456"))
         assertEquals("", reply.issue)
         assertTrue(reply.data.getBoolean("loggedIn"))
         assertEquals("13800000000", reply.data.getString("phone"))
-        assertEquals("uid-1", reply.data.getString("uid"))
         assertEquals(listOf("13800000000" to "new-synthetic-token"), rig.store.savedSessions)
-        assertEquals("uid-1", rig.store.uidValue)
         assertEquals(listOf("setUseScore:1"), rig.gateway.log.filter { it.startsWith("setUseScore") })
     }
 
@@ -150,29 +148,15 @@ class IlifeCallFlowTest {
         assertEquals(listOf("https://example.invalid/water", "http://example.invalid/water"), rig.opened)
     }
 
-    @Test fun pointsRequiresSignInAndDispatchesByAction() {
+    @Test fun retiredPointsActionsAreRejectedWithoutAnyUpstreamRequest() {
         val rig = IlifeTestRig()
-        val withoutSession = rig.flow.handle("points", args("action" to "status"))
-        assertEquals("请先登录慧生活", withoutSession.issue)
-
         rig.store.session = arrayOf("13800000000", "synthetic-token")
-        rig.store.lastAt = rig.clock.now() - 1000L
-        val status = rig.flow.handle("points", args("action" to "status"))
-        assertEquals("", status.issue)
-        assertFalse(status.data.getBoolean("dayLocked"))
-        assertEquals(599000L, status.data.getLong("wait"))
-
-        rig.gateway.onMissions = { _ -> JSONObject().put("code", -21).put("msg", "synthetic") }
-        val failedLoad = rig.flow.handle("points", args("action" to "load"))
-        assertEquals(CampusServiceMessages.water(-21, "synthetic"), failedLoad.issue)
-        assertTrue(failedLoad.emptyData())
-        assertTrue(rig.gateway.log.contains("missions"))
-
-        rig.store.fullDay = "2026-12-15"
-        assertEquals("今天已经跑满，明天再来",
-            rig.flow.handle("points", args("action" to "signin")).issue)
-        assertEquals("今天已经跑满，明天再来",
-            rig.flow.handle("points", args("action" to "run")).issue)
+        for (action in listOf("status", "load", "signin", "run")) {
+            val reply = rig.flow.handle("points", args("action" to action))
+            assertEquals("积分任务功能已移除，仅保留积分余额与账单抵扣展示", reply.issue)
+            assertTrue(reply.emptyData())
+        }
+        assertTrue(rig.gateway.log.isEmpty())
     }
 
     @Test fun unknownOperationReturnsExistingMessage() {
@@ -189,9 +173,9 @@ class IlifeCallFlowTest {
             rig.flow.handle("sendCode", args("phone" to "13800000000")).issue)
 
         rig.store.session = arrayOf("13800000000", "synthetic-token")
-        rig.gateway.onMissions = { _ -> throw IOException("synthetic source failure") }
+        rig.gateway.onLogin = { _, _ -> throw IOException("synthetic source failure") }
         assertEquals("网络异常，请稍后重试",
-            rig.flow.handle("points", args("action" to "load")).issue)
+            rig.flow.handle("login", args("phone" to "13800000000", "sms" to "123456")).issue)
     }
 
 }

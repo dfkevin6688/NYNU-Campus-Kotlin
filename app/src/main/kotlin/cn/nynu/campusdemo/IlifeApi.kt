@@ -9,22 +9,14 @@ import org.json.JSONObject
  *
  * 只做三件事：短信登录、设备授权、查询状态与账单。
  * 出水和结算必须在饮水机上手动完成，这里不做任何自动放水。
- *
- * 签名（登录盐、领分候选协议、30 秒时间桶）沿用既有实现原样迁入本文件；
- * 现有资料里没有服务方公开的接口规范或 SDK，本轮没有重建或猜测任何签名、认证规则。
+ * 刷积分/领分接口（/acc/score/score-send、/acc/score/acc-score、/acc/score/score-lst、
+ * /acc/view-info）已永久移除；正常积分余额查询由 [IlifeReadApi] 负责。
  */
 internal object IlifeApi : IlifeGateway {
     const val BASE = "https://i.ilife798.com/api/v1"
     private const val UA = "Android_ilife798_3.1.9"
     private const val VERSION = "3.1.9"
     private const val SALT = "AbCdEfGhIjKlMnOpQrStUvWxYz12345"
-
-    /** 旧版 10 秒通用签名盐；作为领分签名回退候选。 */
-    private const val LEGACY_SCORE_SALT = "aslkdvcniu34h9tgufh278wv2"
-
-    /** 服务端 Date 头与本地时钟的差值，用于 App 端 30 秒签名桶。 */
-    @Volatile
-    private var serverOffsetMillis = 0L
 
     fun md5(text: String): String = digest("MD5", text)
 
@@ -61,8 +53,6 @@ internal object IlifeApi : IlifeGateway {
     @Throws(Exception::class)
     private fun read(connection: HttpURLConnection): JSONObject {
         connection.responseCode
-        val date = connection.date
-        if (date > 0) serverOffsetMillis = date - System.currentTimeMillis()
         return IlifeJsonEnvelope.decode(Http.text(connection))
     }
 
@@ -120,71 +110,5 @@ internal object IlifeApi : IlifeGateway {
         query["did"] = did
         query["rcp"] = "false"
         return get("/dev/end", query, token)
-    }
-
-    @Throws(Exception::class)
-    override fun missions(token: String): JSONObject = get("/acc/score/mission-lst", null, token)
-
-    @Throws(Exception::class)
-    override fun accScore(token: String): JSONObject = get("/acc/score/acc-score", null, token)
-
-    /** uid：/acc/view-info 的 data.id，App 登录与领分都用这个值。 */
-    override fun uidOf(token: String): String = try {
-        val reply = get("/acc/view-info", null, token)
-        reply.optJSONObject("data")?.optString("id") ?: ""
-    } catch (_: Exception) {
-        ""
-    }
-
-    @Throws(Exception::class)
-    override fun scoreLedger(token: String): JSONObject = IlifeReadApi.live.scoreLedger(token)
-
-    private fun tail(value: String?): String {
-        if (value == null) return ""
-        return if (value.length <= 8) value else value.substring(value.length - 8)
-    }
-
-    /**
-     * 领一次分。
-     *
-     * 0：App 3.1.9，30 秒时间桶，盐与 App 登录相同，s=1（life-798 v5.5.0 的实现）。
-     * 1：App 3.1.9，30 秒时间桶，指南里的旧领分盐，s=1。
-     * 2：旧版 10 秒时间桶，旧领分盐，s=0（指南原文）。
-     *
-     * 只有验签失败才切换候选；业务错误不重试。
-     */
-    @Throws(Exception::class)
-    override fun scoreSend(
-        token: String, uid: String, adId: String,
-        signIn: Boolean, weekday: Int, score: Int, candidate: Int,
-    ): JSONObject {
-        val query = LinkedHashMap<String, String>()
-        query["sign"] = scoreSign(candidate, adId, token, uid)
-        query["s"] = if (candidate == 2) "0" else "1"
-        val body = JSONObject().put("adId", adId).put("addScore", score)
-        if (signIn) {
-            // 现行 App 签到不带 type；旧版 10 秒协议按指南带 type=101。
-            if (candidate == 2) body.put("type", 101)
-            body.put("weekday", weekday).put("addScoreType", 1)
-        } else {
-            body.put("type", 101)
-            body.put("addScoreType", if ("1705776998" == adId) 2 else 4)
-        }
-        return post("/acc/score/score-send", query, body, token)
-    }
-
-    /** 接口返回是否明确指向签名/验签问题。 */
-    override fun isSignatureFailure(response: JSONObject?): Boolean {
-        if (response == null) return false
-        val message = response.optString("msg", "")
-        return message.contains("验签") || message.contains("签名")
-    }
-
-    private fun scoreSign(candidate: Int, adId: String, token: String, uid: String): String {
-        val now = System.currentTimeMillis() + serverOffsetMillis
-        val bucketSeconds = if (candidate == 2) 10 else 30
-        val n = bucketSeconds * (now / (bucketSeconds * 1000L))
-        val salt = if (candidate == 0) SALT else LEGACY_SCORE_SALT
-        return md5(adId + n + tail(token) + tail(uid) + salt)
     }
 }

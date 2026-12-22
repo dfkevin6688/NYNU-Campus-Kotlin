@@ -22,7 +22,6 @@ class IlifeReadApiTest {
         assertSame(response, client.bills("sample-session", -2))
         assertSame(response, client.deviceHome("", "sample-session"))
         assertSame(response, client.billFull(" synthetic bill ", "sample-session"))
-        assertSame(response, client.scoreLedger("sample-session"))
         assertSame(response, client.scoreBalance("sample-session"))
         assertEquals(listOf(
             listOf("did" to " synthetic identifier "),
@@ -30,10 +29,9 @@ class IlifeReadApiTest {
             listOf("page" to "-2", "size" to "3"),
             listOf("did" to ""),
             listOf("id" to " synthetic bill "),
-            listOf("page" to "0", "size" to "50", "hasCount" to "1", "src" to ""),
             null,
         ), calls.map { it.query })
-        assertEquals(6, calls.map { it.path }.toSet().size)
+        assertEquals(5, calls.map { it.path }.toSet().size)
         assertTrue(calls.all { it.session == "sample-session" })
     }
 

@@ -39,10 +39,7 @@ internal class IlifeReadApi(private val read: Reader) {
     fun billFull(id: String, session: String): JSONObject =
         read.get(BILL, linkedMapOf("id" to id), session)
 
-    @Throws(Exception::class)
-    fun scoreLedger(session: String): JSONObject =
-        read.get(LEDGER, linkedMapOf("page" to "0", "size" to "50", "hasCount" to "1", "src" to ""), session)
-
+    /** 仅查询积分余额（正常查询，保留）；不再调用领分流水/任务接口。 */
     @Throws(Exception::class)
     fun scoreBalance(session: String): JSONObject = read.get(BALANCE, null, session)
 
@@ -51,7 +48,6 @@ internal class IlifeReadApi(private val read: Reader) {
         private const val BILLS = "/bill/lst-owner"
         private const val DEVICE = "/ui/app/dev/home/1"
         private const val BILL = "/bill/view-full"
-        private const val LEDGER = "/acc/score/score-lst"
         private const val BALANCE = "/acc/score/mission-lst"
         private val zone = ZoneId.of("Asia/Shanghai")
 

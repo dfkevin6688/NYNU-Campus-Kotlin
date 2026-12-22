@@ -250,7 +250,7 @@ private fun PowerContent(item: HomeItem, owner: String, now: Long, accent: Color
             usage?.daysLeft?.let {
                 Text(String.format(Locale.CHINA, "预计使用 %.1f 天", it), color = accent,
                     fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp)
-            } ?: Text("数据不足，无法估计", fontSize = 13.sp, lineHeight = 18.sp,
+            } ?: Text("有效记录不足，无法估计", fontSize = 13.sp, lineHeight = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Info(powerTime(reading.at) + " 更新")
         }
@@ -281,7 +281,7 @@ private fun PowerContent(item: HomeItem, owner: String, now: Long, accent: Color
                 }
             }
         }
-        Info(usage?.let { "日均 ${powerAmount(it.daily)} 度" } ?: "记录不足，暂无法估算日均用电")
+        Info(usage?.let { "日均 ${powerAmount(it.daily)} 度" } ?: "窗口内有效记录不足，暂无法估算")
     }
     usage?.daysLeft?.let { Info(String.format(Locale.CHINA, "预计可用 %.1f 天", it), color = accent) }
     Info(powerTime(reading.at) + " 更新")
