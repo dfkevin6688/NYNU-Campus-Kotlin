@@ -409,12 +409,12 @@ func TestHDDeviceTokenAuthAndRateLimit(t *testing.T) {
 	latest := "/v1/campus-map/oblique-hd/latest.json"
 	filePath := "/v1/campus-map/oblique-hd/" + version + "/" + file
 
-	// Missing / malformed / unknown credentials.
+	// Missing / malformed credentials. Unknown valid-format tokens are
+	// auto-registered on first use (see below), like other device endpoints.
 	for name, hdr := range map[string]map[string]string{
 		"no header":    nil,
 		"not bearer":   {"Authorization": "Basic abc"},
 		"short token":  {"Authorization": "Bearer short"},
-		"unknown":      {"Authorization": "Bearer unknown-device-token-0001"},
 		"self report":  {"X-NYNU-Package": "cn.nynu.campus", "X-NYNU-Version": "4", "X-Student-Id": "20230001"},
 		"binding only": {"X-NYNU-Binding": "bind-" + strings.Repeat("a", 64)},
 		"token query":  nil,
@@ -427,6 +427,18 @@ func TestHDDeviceTokenAuthAndRateLimit(t *testing.T) {
 		if r.header.Get("X-Accel-Redirect") != "" {
 			t.Fatalf("%s: must not accel before auth", name)
 		}
+	}
+	// A fresh valid installation token is registered on first HD request too.
+	freshToken := "bind-" + strings.Repeat("c", 64)
+	freshAuth := map[string]string{"Authorization": "Bearer " + freshToken, "X-NYNU-Package": "cn.nynu.campus", "X-NYNU-Version": "6"}
+	if n := e.queryInt("SELECT COUNT(*) FROM devices WHERE device_hash=?", hashToken(freshToken)); n != 0 {
+		t.Fatalf("fresh HD device should not exist before first request: %d", n)
+	}
+	if r := e.do("GET", latest, nil, freshAuth); r.status != 200 {
+		t.Fatalf("unregistered valid HD token should auto-register: %d %s", r.status, r.body)
+	}
+	if n := e.queryInt("SELECT COUNT(*) FROM devices WHERE device_hash=? AND status='active'", hashToken(freshToken)); n != 1 {
+		t.Fatalf("fresh HD device row should be active, got %d", n)
 	}
 	// Blocked device -> 403 device_blocked.
 	r := e.do("GET", latest, nil, map[string]string{"Authorization": "Bearer " + blockToken})

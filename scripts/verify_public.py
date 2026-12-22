@@ -121,6 +121,7 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/httpapi/adminapi_basic.go",
     "server-go/internal/httpapi/adminapi_cats.go",
     "server-go/internal/httpapi/adminapi_cover.go",
+    "server-go/internal/httpapi/adminapi_courses.go",
     "server-go/internal/httpapi/adminapi_disk_unix.go",
     "server-go/internal/httpapi/adminapi_disk_windows.go",
     "server-go/internal/httpapi/adminapi_dispatch.go",
