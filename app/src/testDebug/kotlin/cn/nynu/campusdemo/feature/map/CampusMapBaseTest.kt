@@ -248,6 +248,27 @@ class CampusMapBaseTest {
         }
     }
 
+    @Test fun hdBaseVersionUsesReleaseVersionInsteadOfManifestDataVersion() {
+        val flow = BaseFlow()
+        try {
+            val payload = baseZip()
+            val tmp = File(flow.filesDir, "base.zip").apply { writeBytes(payload) }
+            assertTrue(flow.store.installValidated(tmp, "2026.12.22", tmp.length(), sha256(payload)).ok)
+            val installed = flow.store.installed()
+            assertNotNull(installed)
+            // 发布版本（current.json）与地图内层数据构建版本（manifest.json）不同；
+            // 高清清单 baseVersion 对齐的是发布版本，必须用它比较/重建加载器。
+            assertEquals("2026.12.22", installed!!.version)
+            assertEquals("map-v1", installed.mapVersion)
+            assertEquals("2026.12.22", hdBaseVersion(installed.version, installed.mapVersion))
+            // 未安装基础包（开发样例）时回退到内层数据版本。
+            assertEquals("map-v1", hdBaseVersion(null, "map-v1"))
+            assertEquals("map-v1", hdBaseVersion("  ", "map-v1"))
+        } finally {
+            flow.cleanup()
+        }
+    }
+
     @Test fun failedUpdateOrCorruptPackKeepsInstalledVersionAndRetainsOldData() {
         val flow = BaseFlow()
         try {

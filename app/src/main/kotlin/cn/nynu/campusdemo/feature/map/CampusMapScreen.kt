@@ -289,7 +289,12 @@ private fun MapContent(
         }
     }
     // 高清扩展包依赖基础地图版本：基础版本变化时重建加载器，旧高清包不兼容则停用并保留文件。
-    val obliqueLoader = remember(context, manifest.version) { ObliqueTileLoader(context, manifest.version) }
+    // 比较对象是已安装基础包的“发布版本”（current.json 的 version，如 2026.12.22），
+    // 不是包内 manifest.version 的数据构建版本，否则高清清单 baseVersion 永远匹配不上。
+    val baseReleaseVersion = remember(context, manifest, baseUi.changeGeneration) {
+        hdBaseVersion(BaseMapStore(context.filesDir).installed()?.version, manifest.version)
+    }
+    val obliqueLoader = remember(context, baseReleaseVersion) { ObliqueTileLoader(context, baseReleaseVersion) }
     val pointIcons = remember(context) { PointIconStore(context) }
     var obliqueReady by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(obliqueLoader) {
@@ -297,7 +302,7 @@ private fun MapContent(
         mapPerfLog(context, "obliqueCache ready=$obliqueReady budgetKB=${obliqueLoader.maxCacheBytes / 1024}")
     }
     // 高清实景控制器：随地图页存活，关闭图层/管理面板不中断下载；退出页面保留临时分片供下次续传。
-    val hdController = rememberMapHdController(context, scope, obliqueLoader, manifest.version, manifest.demo) {
+    val hdController = rememberMapHdController(context, scope, obliqueLoader, baseReleaseVersion, manifest.demo) {
         obliqueReady == true && obliqueLoader.georef != null
     }
     rememberObliqueLoaderLifecycle(context, obliqueLoader, pointIcons, state.points)

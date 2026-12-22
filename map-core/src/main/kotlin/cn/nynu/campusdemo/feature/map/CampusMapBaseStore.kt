@@ -43,6 +43,17 @@ data class InstalledBaseMap(
     val mapDir: File get() = File(dir, "campus-map")
 }
 
+/**
+ * 高清扩展包与 45° 加载器使用的 `baseVersion`：取已安装基础地图的“发布版本”
+ * （`current.json` 的 `version`，如 `2026.12.22`，与服务端高清清单 `baseVersion` 一致），
+ * 而不是包内 `manifest.json` 的数据构建版本（如 `20261220-1b3a5549`）。
+ * 未安装基础地图（仅开发构建内嵌样例）时回退到内层数据版本。
+ */
+fun hdBaseVersion(installedReleaseVersion: String?, mapDataVersion: String): String {
+    val release = installedReleaseVersion?.trim().orEmpty()
+    return if (release.isNotEmpty()) release else mapDataVersion
+}
+
 data class BaseInstallResult(val ok: Boolean, val message: String)
 
 /** 基础地图包安装失败：携带用户可读原因。 */
