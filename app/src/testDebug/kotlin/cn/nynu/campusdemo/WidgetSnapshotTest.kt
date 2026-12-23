@@ -48,6 +48,28 @@ class WidgetSnapshotTest {
         assertEquals("R", lesson.getString("room"))
     }
 
+    @Test fun roomProjectionMatchesSerializedWindowsAndRefreshTimes() {
+        val first = LocalDate.of(2025, 3, 3)
+        val schedule = Schedule("synthetic-owner", first, Instant.EPOCH, setOf(1, 2), listOf(
+            Occurrence(1, 1, 1, 1, "Period 1", "Room A", "08:00–08:45"),
+            Occurrence(1, 1, 2, 1, "Period 2", "Room B", "08:55–09:40"),
+            Occurrence(1, 1, 3, 1, "Approximate", "Room C", "10:00–10:45（所属时段）"),
+            Occurrence(1, 6, 1, 1, "Saturday", "Room A", "08:00–08:45"),
+        ))
+        for (input in listOf(schedule, null)) {
+            val direct = widgetProjection(input)
+            val serialized = JSONObject(widgetPayload(input))
+            for (day in listOf(first, first.plusDays(5), first.plusWeeks(1), first.plusWeeks(2))) {
+                for (minute in listOf(479L, 485L, 525L, 570L)) {
+                    val now = day.atStartOfDay(campusZone).plusMinutes(minute).toInstant().toEpochMilli()
+                    for (weekly in listOf(false, true)) {
+                        assertEquals(widgetWindow(serialized, weekly, now), widgetWindow(direct, weekly, now))
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun crossYearSundayAndUncoveredWeek() {
         val start = LocalDate.of(2024, 12, 30)
         val s = Schedule(owner = "o", termStart = start, synced = Instant.EPOCH, covered = setOf(1, 2),

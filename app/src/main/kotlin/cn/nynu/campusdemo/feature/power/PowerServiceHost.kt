@@ -179,6 +179,12 @@ internal class PowerServiceHost(private val bridge: Bridge) {
             else {
                 val prefs = bridge.services()
                 val key = nativeDormScope(serviceOwner, epoch)?.plus(".summary") ?: return@use false
+                if (!display.busy && display.issue != null) {
+                    val base = key.removeSuffix(".summary")
+                    val selected = NativeDormBinding.from(prefs.getString(base, "").orEmpty())
+                    prefs.edit().putLong("$base.failedAtSelection",
+                        if (display.issue.isNotBlank()) selected?.selectedAt ?: 0L else 0L).apply()
+                }
                 if (prefs.getString(key, null) != summary) prefs.edit().putString(key, summary).apply()
                 true
             }
@@ -284,6 +290,7 @@ internal class PowerServiceHost(private val bridge: Bridge) {
 
     /** State sink for [PowerNativePage]; also refreshes the existing scoped home summary on a reading. */
     private fun publishPowerNative(next: PowerNativeState) {
+        val completed = powerNativeState.readingBusy && !next.readingBusy
         powerNativeState = next
         val entry = powerHomeSummary(
             serviceOwner,
@@ -296,6 +303,11 @@ internal class PowerServiceHost(private val bridge: Bridge) {
             if (!powerNativeCurrent(serviceOwner, epoch, revision)) false
             else {
                 val prefs = bridge.services()
+                if (completed && next.binding != null) {
+                    val base = entry.first.removeSuffix(".summary")
+                    prefs.edit().putLong("$base.failedAtSelection",
+                        if (next.issue.isNullOrBlank()) 0L else next.binding.selectedAt).apply()
+                }
                 if (prefs.getString(entry.first, null) != entry.second) {
                     prefs.edit().putString(entry.first, entry.second).apply()
                 }

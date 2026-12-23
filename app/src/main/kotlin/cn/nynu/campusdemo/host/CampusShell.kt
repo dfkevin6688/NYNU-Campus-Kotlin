@@ -39,21 +39,11 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
     val prefs = remember { HomePreferences(context.applicationContext) }
     // Startup restore already read the saved scene/layout from DataStore before publishing state.
     val desktop by prefs.desktop.collectAsStateWithLifecycle(initialValue = vm.homeDesktop ?: Desktop())
+    LaunchedEffect(desktop.scene) { CampusWidget.refreshSaved(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var target by rememberSaveable {
         mutableStateOf(if (closeTimetable != null) Destination.Schedule else
             Destination.entries.find { it.name == context.services().getString("launch", "") } ?: Destination.Home)
-    }
-    LaunchedEffect(shortcut) {
-        if (shortcut != null) {
-            if (state.page != null) vm.leave(gateway)
-            when (shortcut) {
-                CampusShortcut.GRID -> target = Destination.Schedule
-                CampusShortcut.HOME -> target = Destination.Home
-                CampusShortcut.WATER, CampusShortcut.LIBRARY, CampusShortcut.CLIMATE -> context.openService(shortcut.page)
-            }
-            consume()
-        }
     }
     var editing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
@@ -92,6 +82,9 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
     var navAnimating by remember { mutableStateOf(false) }
     // Glass samples the page only when the blur/optics path is active (API 31+, accelerated).
     val canSampleBackdrop = android.os.Build.VERSION.SDK_INT >= 31 && view.isHardwareAccelerated
+    LaunchedEffect(shortcut, state.page) {
+        if (shortcut != null && state.page != null) vm.leave(gateway)
+    }
     if (state.page != null) {
         val back = { vm.leave(gateway) }
         BackHandler(onBack = back)
@@ -126,6 +119,28 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
                     .setPackage("com.eg.android.AlipayGphone")
                 runCatching { context.startActivity(intent) }.onFailure { note = "无法打开支付宝，请确认已安装。" }
             }
+        }
+    }
+    LaunchedEffect(shortcut) {
+        if (shortcut != null) {
+            editing = false
+            when (shortcut) {
+                CampusShortcut.HOME -> go(Destination.Home)
+                CampusShortcut.GRID -> service(Tile.Agenda)
+                CampusShortcut.TASKS -> service(Tile.Tasks)
+                CampusShortcut.GRADES -> service(Tile.Grades)
+                CampusShortcut.ROOMS -> vm.open(Academic.Rooms)
+                CampusShortcut.POWER -> service(Tile.Power)
+                CampusShortcut.WASH -> service(Tile.Laundry)
+                CampusShortcut.WATER -> service(Tile.Water)
+                CampusShortcut.LIBRARY -> service(Tile.Library)
+                CampusShortcut.CLIMATE -> service(Tile.Climate)
+                CampusShortcut.CATS -> service(Tile.Cats)
+                CampusShortcut.DRYER -> service(Tile.Dryer)
+                CampusShortcut.MAP -> if (state.login == LoginState.SignedIn) context.openCampusMap()
+                    else note = "请重新登录后打开校园地图"
+            }
+            consume()
         }
     }
     Box(Modifier.fillMaxSize().background(color.background)) {

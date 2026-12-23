@@ -23,7 +23,7 @@ internal fun DormPowerScene(night: Boolean, modifier: Modifier) {
     }
 }
 
-private fun DrawScope.dormCourtyard(night: Boolean) {
+internal fun DrawScope.dormCourtyard(night: Boolean) {
     fun ink(day: Long, evening: Long) = Color(if (night) evening else day)
     fun block(c: Color, x: Int, y: Int, w: Int, h: Int, radius: Float = 0f) =
         drawRoundRect(c, Offset(x.toFloat(), y.toFloat()), Size(w.toFloat(), h.toFloat()), CornerRadius(radius))

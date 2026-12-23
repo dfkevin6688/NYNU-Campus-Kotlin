@@ -24,14 +24,13 @@ import cn.nynu.campusdemo.feature.power.displayLabel
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.Locale
 
 internal fun HomeItem.description(): String = when {
     width == 1 -> if (tile == Tile.Tasks) "入口和待办数" else "快捷入口"
     tile == Tile.Agenda -> when {
         width == 2 -> "下一节课和上课提醒"
-        height == 1 -> "课程、时间和地点"
+        height == 1 -> "顶部课程之后的安排和今日余课"
         height == 2 -> "当前及后续课程"
         else -> "全天课表"
     }
@@ -96,6 +95,7 @@ internal fun HomeTile(item: HomeItem, plan: DailyPlan, now: Instant, state: Camp
         HomeLaundryAvailabilityCard(editing, compact = item.height == 1)
         return
     }
+    val strip = if (tile == Tile.Agenda && item.width == 4 && item.height == 1) plan.strip(now) else null
     val tall = item.height > 1
     val wide = item.width == 4
     val background = Brush.linearGradient(listOf(accent.copy(if (tall) .10f else .05f), Color.Transparent))
@@ -119,13 +119,23 @@ internal fun HomeTile(item: HomeItem, plan: DailyPlan, now: Instant, state: Camp
                     else -> Unit
                 }
             }
-            if (wide && tile == Tile.Agenda && plan.available && plan.today.isNotEmpty())
+            if (strip != null) Info(strip.hint, 1, accent)
+            else if (wide && tile == Tile.Agenda && plan.available && plan.today.isNotEmpty())
                 Info("共 ${plan.today.size} 门", 1, accent)
             else if (wide && ready && journal != null) Info("今日截止 ${journal.today} 项", 1, accent)
             else if (wide && tile == Tile.Power) Info("近 7 天", 1, accent)
         }
         when (tile) {
-            Tile.Agenda -> AgendaContent(item, plan, now, accent)
+            Tile.Agenda -> if (strip == null) AgendaContent(item, plan, now, accent)
+            else if (strip.course == null) Value(strip.title)
+            else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(strip.title, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Info(strip.course.periodLabel(), 1, accent)
+                }
+                Info(strip.course.room.ifBlank { "地点待定" }, 1)
+            }
             Tile.Power -> PowerContent(item, state.session.owner, now.toEpochMilli(), accent)
             Tile.Water -> WaterContent(plan.date, tall, accent)
             Tile.Tasks -> if (tasks != null && journal != null) {
@@ -163,11 +173,7 @@ internal fun HomeTile(item: HomeItem, plan: DailyPlan, now: Instant, state: Camp
 @Composable
 private fun AgendaContent(item: HomeItem, plan: DailyPlan, now: Instant, accent: Color) {
     if (!plan.available) { Value("待同步课表"); return }
-    val clock = now.atZone(campusZone).toLocalTime()
-    val remaining = plan.today.filter { row ->
-        row.time.contains("所属时段") || LocalTime.parse(row.time.substring(6, 11)) > clock
-    }
-    fun Occurrence.period() = if (time.contains("所属时段")) "第 ${start} 节" else time
+    val remaining = plan.remaining(now)
     val next = remaining.firstOrNull() ?: plan.featured
     val status = when {
         remaining.isEmpty() && plan.today.isNotEmpty() -> "今日课程已结束"
@@ -178,19 +184,10 @@ private fun AgendaContent(item: HomeItem, plan: DailyPlan, now: Instant, accent:
     if (item.width == 2 || item.height == 1 || (remaining.isEmpty() && item.height != 3)) {
         if (next == null) { Value(status); return }
         val whenText = if (remaining.isEmpty()) plan.status else status
-        if (item.width == 4 && item.height == 1) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(next.name, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                Info(if (remaining.isEmpty()) whenText else next.period(), 1, accent)
-            }
-            Info(listOfNotNull(if (remaining.isEmpty()) next.period() else null, next.room.ifBlank { "地点待定" }).joinToString(" · "))
-        } else {
-            if (remaining.isEmpty()) Info(status)
-            Info(whenText, color = accent)
-            Value(next.name)
-            Info(next.period() + " · " + next.room.ifBlank { "地点待定" })
-        }
+        if (remaining.isEmpty()) Info(status)
+        Info(whenText, color = accent)
+        Value(next.name)
+        Info(next.periodLabel() + " · " + next.room.ifBlank { "地点待定" })
         return
     }
     val rows = if (item.height == 3) plan.today else remaining.take(2)
@@ -199,7 +196,7 @@ private fun AgendaContent(item: HomeItem, plan: DailyPlan, now: Instant, accent:
         if (index > 0) HorizontalDivider(color = accent.copy(.12f))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column {
-                Text(if (course.time.contains("所属时段")) "待定" else course.time.take(5), fontSize = 15.sp,
+                Text(if (lessonMinutes(course.time) == null) "待定" else course.time.take(5), fontSize = 15.sp,
                     fontWeight = FontWeight.Bold, color = accent)
                 val end = course.start + course.length - 1
                 Info(if (end == course.start) "第 ${course.start} 节" else "${course.start}–$end 节")

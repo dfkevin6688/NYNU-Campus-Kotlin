@@ -2,9 +2,16 @@
 <resources>
     <string name="app_name">&#x5357;&#x5E08;&#x4E00;&#x89C8;</string>
     <string name="widget_week">本周课表</string>
-    <string name="widget_next">今日课表</string>
-    <string name="widget_homework">学习通作业 DDL</string>
+    <string name="widget_next">今日课程</string>
+    <string name="widget_signed_out">请先登录</string>
+    <string name="widget_homework">学习待办</string>
     <string name="shortcut_water">喝水</string>
     <string name="shortcut_library">图书馆</string>
     <string name="shortcut_ac">空调</string>
+    <string name="widget_mini">下一节课</string>
+    <string name="widget_power">宿舍电量</string>
+    <string name="widget_water">今日饮水</string>
+    <string name="widget_laundry">常用洗衣机</string>
+    <string name="widget_quick">校园快捷服务</string>
+    <string name="widget_scenic">校园风景课程</string>
 </resources>

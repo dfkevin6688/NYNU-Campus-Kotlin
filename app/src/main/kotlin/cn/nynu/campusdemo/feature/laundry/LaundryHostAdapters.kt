@@ -246,6 +246,7 @@ internal class UjingReadGateway(
     private val legacy: LaundryLegacyControl,
     private val executor: Executor,
     private val favorites: LaundryFavoritesBackend? = null,
+    private val onAvailability: ((String, Int, JSONObject) -> Unit)? = null,
 ) : LaundryReadGateway {
     override fun readBuilding(keyword: String, sink: LaundryReadSink): Boolean =
         read(sink) { token -> reader.hostQuery("buildingStores", JSONObject().put("keyword", keyword), token) }
@@ -258,6 +259,9 @@ internal class UjingReadGateway(
             val args = JSONObject().put("storeId", storeId).put("name", name)
             if (deviceTypeId > 0) args.put("deviceTypeId", deviceTypeId)
             val reply = reader.hostQuery("storeAvailability", args, token)
+            if (onAvailability != null && reply is LaundryReadReply.Ok) runCatching {
+                if (session.token() == token) onAvailability?.invoke(storeId, deviceTypeId, reply.data)
+            }
             // Some scanned washers are no longer in U净's room index: reserve returns 1614 and
             // store-info returns 500. Their saved QR still resolves single-machine status.
             if (reply is LaundryReadReply.Failed && deviceTypeId == 0) {

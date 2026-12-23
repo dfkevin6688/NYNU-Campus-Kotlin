@@ -20,7 +20,6 @@ import androidx.compose.ui.layout.*
 import androidx.compose.ui.unit.*
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 internal data class DailyPlan(
@@ -36,14 +35,11 @@ internal fun plan(schedule: Schedule?, now: Instant): DailyPlan {
     if (schedule == null || week == null || week !in schedule.covered)
         return DailyPlan(day, week, emptyList(), null, "本机暂无本周课表", false)
     val rows = agenda(schedule.rows, week, day.dayOfWeek.value)
-    for (row in rows) {
-        if (row.time.contains("所属时段")) continue
-        val from = LocalTime.parse(row.time.take(5)).toSecondOfDay() / 60
-        val end = LocalTime.parse(row.time.substring(6, 11)).toSecondOfDay() / 60
-        if (minute < end) return DailyPlan(day, week, rows, row,
-            if (minute >= from) "正在上课" else (from - minute).toString() + " 分钟后上课", true)
-    }
-    if (rows.any { it.time.contains("所属时段") })
+    val timed = rows.mapNotNull { row -> lessonMinutes(row.time)?.let { row to it } }
+    val next = timed.filter { minute <= it.second.last }.minByOrNull { it.second.first }
+    if (next != null) return DailyPlan(day, week, rows, next.first,
+        courseCountdown(next.second.first - minute), true)
+    if (timed.size != rows.size)
         return DailyPlan(day, week, rows, null, "今天有课程时间待确认", true)
     val upcoming = schedule.rows.filter {
         (it.week > week || (it.week == week && it.day > day.dayOfWeek.value)) &&

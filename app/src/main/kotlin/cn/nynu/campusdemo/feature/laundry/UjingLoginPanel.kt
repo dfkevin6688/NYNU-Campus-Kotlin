@@ -31,7 +31,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cn.nynu.campusdemo.CampusServiceMessages
-import cn.nynu.campusdemo.LearningVault
 import cn.nynu.campusdemo.UjingApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,6 +48,7 @@ internal fun UjingLoginPanel(onClose: () -> Unit, onLoggedIn: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
+    val backend = remember(app) { UjingVaultSessionBackend(app) }
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) }
@@ -135,6 +135,7 @@ internal fun UjingLoginPanel(onClose: () -> Unit, onLoggedIn: () -> Unit) {
                         error = ""
                         busy = true
                         message = "正在登录…"
+                        val expected = backend.revision()
                         scope.launch {
                             val reply = withContext(Dispatchers.IO) { runCatching { UjingApi.login(target, sms) }.getOrNull() }
                             if (reply == null) {
@@ -158,11 +159,10 @@ internal fun UjingLoginPanel(onClose: () -> Unit, onLoggedIn: () -> Unit) {
                                 message = ""
                                 return@launch
                             }
-                            runCatching {
-                                LearningVault(app, "ujing").save(target, token)
-                                app.getSharedPreferences(UjingSessionRules.PREFS, Context.MODE_PRIVATE)
-                                    .edit().putString("serviceSubjectId", subject).apply()
-                            }.onFailure {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { backend.saveSession(expected, target, token, subject) }.getOrDefault(false)
+                            }
+                            if (!saved) {
                                 busy = false
                                 error = "登录凭证未能保存，请重试"
                                 message = ""

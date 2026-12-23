@@ -107,7 +107,9 @@ internal class LearningForeground(
                 val term = schedule.termStart.toString()
                 val scope = prefs.getString("scope", null) ?: return@launch
                 val raw = prefs.getString(LEARNING_CACHE, null) ?: return@launch
-                var lease = LearningCacheLease(scope, NativeExit.gate.revision, raw)
+                val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+                if (learningLoginPending(identity)) return@launch
+                var lease = LearningCacheLease(scope, NativeExit.gate.revision, raw, identity)
                 val cache = withContext(Dispatchers.Default) { JSONObject(raw) }
                 fun current(): Boolean {
                     val live = vm.state.value
@@ -115,6 +117,7 @@ internal class LearningForeground(
                         live.schedule === schedule && eligible(live) &&
                         prefs.getString("scope", null) == scope && prefs.getString("auto", "") == "true" &&
                         prefs.getString(LEARNING_CACHE, null) == lease.raw &&
+                        prefs.getString(LEARNING_IDENTITY_LEASE, null) == lease.identity &&
                         NativeExit.gate.revision == lease.revision && !NativeExit.blocked(activity)
                 }
                 if (cache.optString("scope") != scope || !current()) return@launch

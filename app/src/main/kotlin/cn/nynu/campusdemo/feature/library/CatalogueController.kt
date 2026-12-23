@@ -80,7 +80,7 @@ internal class CatalogueController(
         }
     }
 
-    private val cachedFields = arrayOf("title","recordId","author","publishYear","publisher",
+    private val cachedFields = arrayOf("title","recordId","author","publishYear","publisher","physicalCount",
         "onShelfCountI","isbn","isbns","chiClassNo","subjectWord","price","pagesNum","bookPage",
         "adstract","abstract")
 
@@ -243,7 +243,8 @@ internal class CatalogueController(
                     .put("entrance", JSONObject.NULL).put("recordId", id).put("isUnify", true)
                 val response = fetch("items", request)
                 if (version != selection) return@launch
-                val result = shelfPage(response, page, previous)
+                val result = shelfPage(response, page, previous,
+                    searchReportsNoCopies = book.opt("physicalCount")?.toString() == "0")
                 val groups = groupShelves(JSONArray(result.rows))
                 val state = current
                 // The detail endpoint is unfiltered. Never replace a location-filtered result

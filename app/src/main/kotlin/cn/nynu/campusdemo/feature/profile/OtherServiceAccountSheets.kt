@@ -189,16 +189,8 @@ private fun readWaterAccount(context: Context): Pair<String, Boolean> {
     }
 }
 
-/** 与喝水页退出登录一致：删除本机慧生活凭证并清掉当前账号的今日喝水统计。 */
-private fun clearWaterAccount(context: Context) {
-    runCatching { LearningVault(context.applicationContext, "ilife").forget() }
-    context.services().edit {
-        remove("waterToday")
-        remove("waterCost")
-        remove("waterPours")
-        remove("waterEstimatedPours")
-    }
-}
+private fun clearWaterAccount(context: Context, vault: LearningVault, expected: Long): Boolean =
+    cn.nynu.campusdemo.IlifePrefsStore(context, vault).forgetSession(expected)
 
 @Composable
 private fun WaterAccountSheet(dismiss: () -> Unit) {
@@ -219,9 +211,11 @@ private fun WaterAccountSheet(dismiss: () -> Unit) {
         if (working) return
         working = true
         message = ""
+        val vault = LearningVault(context.applicationContext, "ilife")
+        val expected = vault.revision()
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { clearWaterAccount(context) }.isSuccess
+                runCatching { clearWaterAccount(context, vault, expected) }.getOrDefault(false)
             }
             working = false
             if (ok) {

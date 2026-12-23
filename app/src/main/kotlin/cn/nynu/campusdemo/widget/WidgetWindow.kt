@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 internal data class WidgetLesson(
     val date: LocalDate, val from: Int, val to: Int, val name: String,
-    val room: String, val time: String, val start: Long
+    val room: String, val time: String, val start: Long, val end: Long = 0
 )
 
 internal enum class WidgetAvailability {
@@ -60,14 +60,21 @@ internal fun widgetWindow(data: JSONObject, weekly: Boolean, now: Long): WidgetW
         val raw = row.optString("date")
         if (raw < earliest || raw > latest) continue
         val start = row.optLong("start")
-        if (!weekly && start <= now) continue
         val from = row.optInt("from")
         val to = row.optInt("to")
         val name = (row.opt("name") as? String)?.trim().orEmpty()
         if (from !in 1..24 || to !in from..24 || name.isBlank()) continue
         val date = runCatching { LocalDate.parse(raw) }.getOrNull() ?: continue
-        lessons += WidgetLesson(date, from, to, name, row.optString("room"), row.optString("time"), start)
-        if (date == today && start > now && start < refresh) refresh = minOf(refresh, start + 1000L)
+        val time = row.optString("time")
+        val span = lessonMinutes(time)
+        val midnight = date.atStartOfDay(campusZone).toInstant().toEpochMilli()
+        val end = span?.let { midnight + (it.last + 1) * 60000L } ?: 0L
+        val begins = if (span != null) midnight + span.first * 60000L else start
+        if (!weekly && (if (span == null) start > 0 && start <= now && !time.contains("所属时段") else end <= now)) continue
+        lessons += WidgetLesson(date, from, to, name, row.optString("room"), time, begins, end)
+        if (end > now && end < refresh) refresh = end + 1000L
+        if (date == today && begins > now && begins < refresh && !time.contains("所属时段"))
+            refresh = minOf(refresh, begins + 1000L)
     }
     lessons.sortWith(if (weekly) compareBy<WidgetLesson> { it.date }.thenBy { it.from }
         else compareBy<WidgetLesson> { it.start }.thenBy { it.from })

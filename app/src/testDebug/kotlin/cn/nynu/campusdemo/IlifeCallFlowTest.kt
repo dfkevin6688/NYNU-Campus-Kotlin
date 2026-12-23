@@ -93,6 +93,29 @@ class IlifeCallFlowTest {
         assertTrue(reply.emptyData())
     }
 
+    @Test fun logoutFailureKeepsTheFailureVisible() {
+        val rig = IlifeTestRig()
+        rig.store.session = arrayOf("synthetic-a", "session-a")
+        rig.store.allowForget = false
+        val reply = rig.flow.handle("logout", JSONObject())
+        assertTrue(reply.issue.isNotBlank())
+        assertFalse(reply.data.has("loggedIn"))
+        assertEquals("session-a", rig.store.session?.get(1))
+    }
+
+    @Test fun lateLoginOrExpiryDoesNotReplaceAnotherWaterSession() {
+        val rig = IlifeTestRig()
+        val captured = rig.store.sessionRevision()
+        rig.gateway.onLogin = { _, _ ->
+            rig.store.saveSession("synthetic-b", "session-b", captured)
+            JSONObject().put("code", 0).put("data", JSONObject()
+                .put("al", JSONObject().put("token", "session-a")))
+        }
+        assertTrue(rig.flow.handle("login", args("phone" to "synthetic-a", "sms" to "000000")).issue.isNotBlank())
+        assertTrue(rig.flow.handle("logout", JSONObject(), captured).issue.isNotBlank())
+        assertEquals("session-b", rig.store.session?.get(1))
+    }
+
     @Test fun logoutForgetsSavedSessionAndReportsSignedOut() {
         val rig = IlifeTestRig()
         rig.store.session = arrayOf("13800000000", "synthetic-token")

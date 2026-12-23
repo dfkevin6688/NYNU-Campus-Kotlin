@@ -42,9 +42,12 @@ internal object NativeLearningLinks {
     fun handle(context: Context, scope: String): AccountSync.WorkUrls {
         val epoch = NativeExit.gate.revision
         val scoped = scope.takeIf(String::isNotBlank)
+        val prefs = context.services()
+        val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
         fun <T> run(default: T, work: (String) -> T): T =
             NativeExit.gate.use(epoch, { context.identityPrefs().getBoolean("pendingLogout", false) }, default) {
-                if (scoped == null || context.services().getString("scope", null) != scoped) default
+                if (scoped == null || prefs.getString("scope", null) != scoped || learningLoginPending(identity) ||
+                    prefs.getString(LEARNING_IDENTITY_LEASE, null) != identity) default
                 else work(scoped)
             }
         return object : AccountSync.WorkUrls {

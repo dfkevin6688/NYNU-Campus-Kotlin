@@ -213,15 +213,7 @@ internal fun ProfilePage(
                 ProfilePanel.RandomScene -> RandomSceneChoices(randomScene) { enabled ->
                     scope.launch { runCatching { homePrefs.setRandomScene(enabled) } }
                 }
-                ProfilePanel.Widgets -> {
-                    for ((kind, title) in listOf("today" to "今日课表", "week" to "本周课表")) {
-                        OptionRow(Glyph.grid, lakeBlue, title, "添加") {
-                            panel = null
-                            if (!runCatching { CampusWidget.requestPin(context, kind) }.getOrDefault(false))
-                                android.widget.Toast.makeText(context, "请从桌面小组件列表添加", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                ProfilePanel.Widgets -> WidgetGallery()
                 ProfilePanel.Logs -> {
                     info.scheduleStamp?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = color.primary) }
                     ServiceSyncRecords()

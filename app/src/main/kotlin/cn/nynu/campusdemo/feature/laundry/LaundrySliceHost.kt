@@ -2,6 +2,12 @@ package cn.nynu.campusdemo.feature.laundry
 
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.annotation.SuppressLint
+import cn.nynu.campusdemo.NativeExit
+import cn.nynu.campusdemo.activeWasherUntil
+import cn.nynu.campusdemo.identityPrefs
+import java.security.MessageDigest
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -13,18 +19,23 @@ import java.util.Arrays
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/**
- * 真实会话后端：直接复用现有 `LearningVault("ujing")`（同一 AES/GCM + Keystore 凭据库、同一 `ujing-credentials.v1`
- * 文件与 `nynu.ujing.credentials.v1` 别名）与 `getSharedPreferences("ujing")`；不新增存储、不改键名。
- *
- * 语义对照 `MainActivity.java`：
- *  - `session()`：L525-538（`pair` 读完立即 `Arrays.fill`；token 为空 → 未登录；`orderId/orderPending` 仅已登录时有效）；
- *  - `signOut()`：L569-573（`vault.forget()` 失败即失败；成功后清订单 prefs + `serviceSubjectId`）；
- *  - `expire(token)`：L743-750（仅当 vault 中保存的 token 仍等于请求所用 token 才清理；否则不动新会话）。
- *
- * 线程：`session()`/`token()`/`signOut()`/`expire()` 同步执行；`token()` 在读取线程调用，`session()`/`signOut()` 在
- * 状态机调用线程执行（当前接线均为主线程/读取线程上的小体量本地操作）。
- */
+internal const val UJING_ORDER_OWNER = "orderSession"
+
+internal fun currentLaundryOrder(session: String, currentSession: String, order: String, currentOrder: String): Boolean =
+    session.isNotEmpty() && session == currentSession && order.isNotEmpty() && order == currentOrder
+
+internal fun SharedPreferences.Editor.removeLaundryOrder(): SharedPreferences.Editor {
+    for (key in UjingSessionRules.ORDER_KEYS) remove(key)
+    return remove("homeOrder").remove(UJING_ORDER_OWNER)
+}
+
+@SuppressLint("UseKtx")
+internal fun clearLaundrySessionPrefs(context: Context): Boolean =
+    context.getSharedPreferences(UjingSessionRules.PREFS, Context.MODE_PRIVATE)
+        .edit().removeLaundryOrder().remove("serviceSubjectId").commit()
+
+/** Persisted order fields are accepted only with proof of the current U净 session. */
+@SuppressLint("UseKtx")
 internal class UjingVaultSessionBackend(
     context: Context,
     private val checkoutEnabled: () -> Boolean = { true },
@@ -32,54 +43,71 @@ internal class UjingVaultSessionBackend(
     private val app = context.applicationContext
     private val vault = LearningVault(app, UjingSessionRules.PREFS)
     private val prefs = app.getSharedPreferences(UjingSessionRules.PREFS, Context.MODE_PRIVATE)
+    private val exitRevision = NativeExit.gate.revision
 
-    override fun session(): LaundryHostSession = withPair { phone, token ->
-        val signedIn = token.isNotEmpty()
-        UjingSessionRules.session(
-            phone = phone,
-            token = token,
-            checkoutEnabled = checkoutEnabled(),
-            orderId = if (signedIn) prefs.getString("orderId", "").orEmpty() else "",
-            orderPending = signedIn && prefs.getBoolean("orderPending", false),
-        )
-    }
+    private fun <T> guarded(fallback: T, action: () -> T): T =
+        NativeExit.gate.use(exitRevision, { app.identityPrefs().getBoolean("pendingLogout", false) }, fallback, action)
 
-    override fun token(): String = withPair { _, token -> token }
+    fun revision() = vault.revision()
+    fun current(expected: Long) = guarded(false) { expected == revision() }
 
-    override fun signOut(): Boolean {
-        if (!vault.forget()) return false
-        clearOrder()
-        return true
-    }
-
-    override fun expire(token: String): Boolean {
-        if (token.isEmpty()) return false
-        return withPair { _, stored ->
-            if (!UjingSessionRules.tokenMatches(stored, token)) {
-                false
-            } else {
-                vault.forget()
-                clearOrder()
-                true
-            }
+    override fun session(): LaundryHostSession = guarded(UjingSessionRules.session("", "", false, "", false)) {
+        withPair { phone, token ->
+            val bound = ownsOrder(token)
+            UjingSessionRules.session(phone, token, checkoutEnabled(),
+                if (bound) prefs.getString("orderId", "").orEmpty() else "",
+                bound && prefs.getBoolean("orderPending", false))
         }
     }
 
-    /** 读取 Vault 后立即擦除明文数组（与 MainActivity 现有做法一致）；读取失败按无会话处理。 */
+    fun activeOrderUntil(): Long = guarded(0L) {
+        val token = token()
+        if (!ownsOrder(token)) 0L else activeWasherUntil(prefs.getString("orderId", null), prefs.getString("homeOrder", null))
+    }
+
+    override fun token(): String = withPair { _, token -> token }
+    fun token(expected: Long): String = guarded("") { if (revision() == expected) token() else "" }
+
+    fun saveSession(expected: Long, phone: String, token: String, subject: String): Boolean = guarded(false) {
+        if (revision() != expected || !clearLaundrySessionPrefs(app) || !vault.save(phone, token)) return@guarded false
+        if (prefs.edit().putString("serviceSubjectId", subject).commit()) return@guarded true
+        vault.forget()
+        false
+    }
+
+    override fun signOut(): Boolean = guarded(false) {
+        clearLaundrySessionPrefs(app) && vault.forget()
+    }
+
+    override fun expire(token: String): Boolean = guarded(false) {
+        UjingSessionRules.tokenMatches(token(), token) && signOut()
+    }
+
+    fun writeOrder(expected: Long, token: String, orderId: String? = null,
+                   action: (SharedPreferences.Editor) -> Boolean): Boolean = guarded(false) {
+        if (revision() != expected || !UjingSessionRules.tokenMatches(token(), token)) return@guarded false
+        val owner = orderOwner(token)
+        val bound = prefs.getString(UJING_ORDER_OWNER, "") == owner
+        if (orderId != null && !currentLaundryOrder(owner, prefs.getString(UJING_ORDER_OWNER, "").orEmpty(),
+                orderId, prefs.getString("orderId", "").orEmpty())) return@guarded false
+        val editor = prefs.edit()
+        if (!bound) editor.removeLaundryOrder()
+        action(editor.putString(UJING_ORDER_OWNER, owner))
+    }
+
+    private fun ownsOrder(token: String): Boolean =
+        token.isNotEmpty() && prefs.getString(UJING_ORDER_OWNER, null) == orderOwner(token)
+
+    private fun orderOwner(token: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(("ujing-order/v1:" + token).toByteArray()).joinToString("") { "%02x".format(it) }
+
     private inline fun <T> withPair(block: (String, String) -> T): T {
-        val pair = try { vault.read() } catch (_: Exception) { null } ?: return block("", "")
+        val pair = vault.read() ?: return block("", "")
         return try {
             block(pair.getOrNull(0).orEmpty(), pair.getOrNull(1).orEmpty())
         } finally {
             Arrays.fill(pair, null)
         }
-    }
-
-    /** 与 `MainActivity.clearUjingOrder`（L806-812）+ `remove("serviceSubjectId")` 完全一致。 */
-    private fun clearOrder() {
-        val editor = prefs.edit()
-        for (key in UjingSessionRules.ORDER_KEYS) editor.remove(key)
-        editor.remove("homeOrder").remove("serviceSubjectId").apply()
     }
 }
 
@@ -227,7 +255,10 @@ internal class LaundrySliceHost private constructor(
             val legacy = WebViewLaundryLegacyControl(tracked)
             val session = UjingVaultSessionBackend(app, checkoutEnabled)
             val port = UjingHostPort(session, legacy)
-            val reads = UjingReadGateway(session, UjingApiReader, legacy, scheduler, PrefsLaundryFavoritesBackend(app))
+            val revision = cn.nynu.campusdemo.NativeExit.gate.revision
+            val reads = UjingReadGateway(session, UjingApiReader, legacy, scheduler, PrefsLaundryFavoritesBackend(app)) {
+                storeId, type, reply -> observeFavoriteRoom(app, revision, storeId, type, reply, session.session())
+            }
             val machine = LaundrySliceMachine(
                 host = port,
                 reads = reads,

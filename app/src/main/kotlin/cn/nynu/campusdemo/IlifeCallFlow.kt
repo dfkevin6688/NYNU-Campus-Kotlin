@@ -17,7 +17,7 @@ internal class IlifeCallFlow(
 ) {
     data class Reply(val data: JSONObject, val issue: String)
 
-    fun handle(op: String, args: JSONObject): Reply {
+    fun handle(op: String, args: JSONObject, expected: Long = store.sessionRevision()): Reply {
         var data = JSONObject()
         var issue = ""
         try {
@@ -47,8 +47,9 @@ internal class IlifeCallFlow(
                         val newToken = al?.optString("token") ?: ""
                         if (newToken.isEmpty()) {
                             issue = "登录没有返回凭证，请重试"
+                        } else if (!store.saveSession(target, newToken, expected)) {
+                            issue = "登录未能安全保存，请重试"
                         } else {
-                            store.saveSession(target, newToken)
                             try {
                                 gateway.setUseScore(newToken, 1)
                             } catch (_: Exception) { }
@@ -59,11 +60,11 @@ internal class IlifeCallFlow(
                     }
                 }
                 "logout" -> {
-                    store.forgetSession()
-                    data.put("loggedIn", false)
+                    if (store.forgetSession(expected)) data.put("loggedIn", false)
+                    else issue = "退出登录失败或会话已变化，请重试"
                 }
                 "start" -> {
-                    if (token.isEmpty()) {
+                    if (token.isEmpty() || expected != store.sessionRevision()) {
                         issue = "请先登录慧生活"
                     } else {
                         try {
@@ -75,7 +76,7 @@ internal class IlifeCallFlow(
                     }
                 }
                 "end" -> {
-                    if (token.isEmpty()) {
+                    if (token.isEmpty() || expected != store.sessionRevision()) {
                         issue = "请先登录慧生活"
                     } else {
                         val reply = gateway.end(args.optString("did"), token)

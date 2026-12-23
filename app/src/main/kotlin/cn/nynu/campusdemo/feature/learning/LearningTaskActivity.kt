@@ -125,9 +125,15 @@ internal class LearningTaskSession(
         )
     }
     private val watcher = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "scope" || key == LEARNING_CACHE || key == null) activity.runOnUiThread {
+        if (key == "scope" || key == LEARNING_CACHE || key == LEARNING_IDENTITY_LEASE || key == null) activity.runOnUiThread {
             if (scope.isNotEmpty() && !current()) finish()
-            else if (key == LEARNING_CACHE || key == null) {
+            else if (key == LEARNING_CACHE || key == LEARNING_IDENTITY_LEASE || key == null) {
+                if (key == LEARNING_IDENTITY_LEASE) {
+                    rows = null
+                    state = null
+                    work?.cancel()
+                    reload()
+                }
                 localResume.changed()
                 restoreVisibleCache()
             }
@@ -220,8 +226,9 @@ internal class LearningTaskSession(
     }
 
     private fun reload() {
-        val raw = prefs.getString(LEARNING_CACHE, null)
-        if (!version.observe(raw)) return
+        val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+        val raw = if (learningLoginPending(identity)) null else prefs.getString(LEARNING_CACHE, null)
+        if (!version.observe(raw) && (raw == null || state != null)) return
         val cached = scopedLearningState(raw, scope)
         state = cached
         if (authenticationMessage && learningAuthRestored(cached, scope)) {
@@ -262,7 +269,6 @@ internal class LearningTaskSession(
             coroutineScope = jobs,
             onVerification = { visible -> overlay.visibility = if (visible) View.INVISIBLE else View.VISIBLE },
             onProgress = { step -> if (accountPage) accountProgress = step },
-            onConnected = { markAccountConnected() },
             onChanged = {
                 if (accountPage) {
                     accountFeedback = null
@@ -304,21 +310,25 @@ internal class LearningTaskSession(
     private fun refreshAccountStatus() {
         val active = accountMachine ?: return
         if (accountChecking || !accountPage || active.state.busy || busy) return
+        val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+        if (learningLoginPending(identity)) { accountFeedback = "请重新登录以确认当前学习通账号"; return }
         accountChecking = true
         accountProgress = "正在核对学习通登录状态…"
         accountFeedback = null
         val job = jobs.launch {
             try {
                 val result = checkLearningSession(activity, root, scope,
-                    learningAccountLoginOptions(term?.start ?: campusDay())) { current() && accountPage }
-                if (!accountPage || accountMachine !== active) return@launch
+                    learningAccountLoginOptions(term?.start ?: campusDay())) {
+                    current() && accountPage && currentLearningIdentity(identity)
+                }
+                if (!accountPage || accountMachine !== active || !currentLearningIdentity(identity)) return@launch
                 if (result.connected) {
-                    markAccountConnected()
+                    markAccountConnected(identity)
                     active.updateSession(learningAccountSession(state))
                     active.showNotice(result.message)
                 } else {
                     if (result.authRequired) {
-                        save { base -> markManualLearningLoginRequired(base, scope) }
+                        save(identity) { base -> markManualLearningLoginRequired(base, scope) }
                         active.updateSession(active.state.session.copy(reauthRequired = true))
                     }
                     accountFeedback = result.message
@@ -349,10 +359,10 @@ internal class LearningTaskSession(
      * 登录成功后（catalog 模式只确认登录、不读作业）把当前 scope 的 native 缓存标为 connected/authRequired=false；
      * 保留已有 homework/pick，返回待办后由现有同步流程刷新。CAS 失败时重试一次，仍失败也不改判登录失败。
      */
-    private suspend fun markAccountConnected(): Boolean {
+    private suspend fun markAccountConnected(identity: String?): Boolean {
         repeat(2) {
             if (!current()) return false
-            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null))
+            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null), identity)
             val next = learningAccountConnectedState(scopedLearningState(lease.raw, lease.scope), scope)
             val rawNext = next.toString()
             if (activity.publishLearningCache(lease, "scope", rawNext, null)) {
@@ -368,18 +378,23 @@ internal class LearningTaskSession(
         return false
     }
 
-    private fun run(mode: LearningManualMode) = launchTask { ctx ->
-        execute(ctx, mode)
+    private fun run(mode: LearningManualMode) = launchTask { ctx, identity ->
+        execute(ctx, mode, identity)
     }
 
-    private fun launchTask(action: suspend (LearningTerm) -> Unit) {
+    private fun currentLearningIdentity(identity: String?): Boolean =
+        !learningLoginPending(identity) && prefs.getString(LEARNING_IDENTITY_LEASE, null) == identity
+
+    private fun launchTask(action: suspend (LearningTerm, String?) -> Unit) {
         if (busy || !current()) return
         val ctx = term ?: run { message = "当前不在可同步的学期内"; return }
+        val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+        if (learningLoginPending(identity)) { message = "请重新登录以确认当前学习通账号"; return }
         busy = true
         message = ""
         authenticationMessage = false
         work = jobs.launch {
-            try { appLearningReads.manual { if (current()) action(ctx) } }
+            try { appLearningReads.manual { if (current() && currentLearningIdentity(identity)) action(ctx, identity) } }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 if (current()) message = "数据暂不可用，已保留上次同步结果"
@@ -392,19 +407,20 @@ internal class LearningTaskSession(
         }
     }
 
-    private suspend fun execute(ctx: LearningTerm, mode: LearningManualMode) {
+    private suspend fun execute(ctx: LearningTerm, mode: LearningManualMode, identity: String?) {
         reload()
         val received = when (val fetched = fetchManualLearning(state, ctx, mode,
-            { current() && CampusClock.week(ctx.start, campusDay()) != null }, ::read)) {
+            { current() && currentLearningIdentity(identity) && CampusClock.week(ctx.start, campusDay()) != null }, ::read)) {
             LearningManualRead.Inactive -> return
             LearningManualRead.NoSelection -> { message = "未选课程，未发起作业查询"; return }
             is LearningManualRead.Received -> fetched
         }
+        if (!currentLearningIdentity(identity)) return
         val result = received.result
         val data = result.data
         if (data == null || !result.error.isNullOrBlank() || result.auth) {
             val needsLogin = manualLearningNeedsLogin(result)
-            if (needsLogin) save { base -> markManualLearningLoginRequired(base, scope) }
+            if (needsLogin) save(identity) { base -> markManualLearningLoginRequired(base, scope) }
             authenticationMessage = needsLogin
             message = when {
                 needsLogin -> "需要重新完成学习通认证；已保留上次同步结果"
@@ -416,11 +432,11 @@ internal class LearningTaskSession(
         if (mode == LearningManualMode.Courses) {
             val listing = data.getJSONArray("courseCatalog")
             learningChoices(listing, learningPick(state, ctx.start))
-            save { base -> (base?.let { JSONObject(it.toString()) } ?: JSONObject())
+            save(identity) { base -> (base?.let { JSONObject(it.toString()) } ?: JSONObject())
                 .put("scope", scope).put("connected", true).put("authRequired", false) }
             if (current()) rows = listing
         } else {
-            if (!save { base ->
+            if (!save(identity) { base ->
                     require(checkedLearningSelection(base, ctx) == received.selectedAtStart)
                     manualLearningResult(base, data, scope, ctx, mode)
                 }) {
@@ -435,21 +451,21 @@ internal class LearningTaskSession(
         }
     }
 
-    private fun saveChoices(selected: JSONArray?) = launchTask { ctx ->
+    private fun saveChoices(selected: JSONArray?) = launchTask { ctx, identity ->
         val listing = rows ?: return@launchTask
         val choice = if (selected == null) null else nativeLearningPick(listing, selected, ctx)
-        if (!save { old -> commitLearningPick(old, scope, choice).put("connected", true) }) {
+        if (!save(identity) { old -> commitLearningPick(old, scope, choice).put("connected", true) }) {
             if (current()) message = "课程名单没有保存，请重试"
             return@launchTask
         }
         rows = null
-        execute(ctx, LearningManualMode.Sync)
+        execute(ctx, LearningManualMode.Sync, identity)
     }
 
-    private suspend fun save(transform: (JSONObject?) -> JSONObject): Boolean {
+    private suspend fun save(identity: String?, transform: (JSONObject?) -> JSONObject): Boolean {
         repeat(2) {
             if (!current()) return false
-            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null))
+            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null), identity)
             val next = withContext(Dispatchers.Default) {
                 transform(scopedLearningState(lease.raw, lease.scope))
             }

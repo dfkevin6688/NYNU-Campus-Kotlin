@@ -187,7 +187,7 @@ private fun DrawScope.bubble(x: Float, y: Float, r: Float) {
     drawCircle(Color.White, r * .24f, Offset(x - r * .35f, y - r * .42f))
 }
 
-private fun DrawScope.machine(scene: WasherScene, phase: Float) {
+internal fun DrawScope.machine(scene: WasherScene, phase: Float) {
     val dim = scene == WasherScene.Offline
     val shell = if (dim) Color(0xFFCAD7DE) else Color(0xFFFFFDF3)
     val ink = Color(0xFF245269)

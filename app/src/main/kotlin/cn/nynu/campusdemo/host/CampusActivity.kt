@@ -45,7 +45,7 @@ open class CampusActivity : ComponentActivity() {
     private var shortcut by mutableStateOf<ShortcutTap?>(null)
 
     private fun readShortcut(intent: android.content.Intent) {
-        if (intent.action == CampusWidget.OPEN || intent.action == CAMPUS_SHORTCUT_ACTION) {
+        if (intent.action == PANEL_ACTION || intent.action == CampusWidget.OPEN || intent.action == CAMPUS_SHORTCUT_ACTION) {
             shortcut = parseCampusShortcut(intent.action, intent.getStringExtra("page"))?.let(::ShortcutTap)
             intent.action = android.content.Intent.ACTION_MAIN
         }

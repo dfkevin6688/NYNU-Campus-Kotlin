@@ -59,12 +59,12 @@ class ScheduleLogoutTest {
     }
 
     @Test fun cleanupFailureDoesNotEraseDurableMarker() = runTest {
-        for (broken in listOf("marker", "room", "local", "cookies")) {
+        for (broken in listOf("marker", "room", "widgets", "local", "cookies")) {
             val events = mutableListOf<String>()
             val result = runCatching {
                 clearIdentity(emptyList(), { events += "$it"; !it || broken != "marker" },
                     { events += "room"; check(broken != "room") },
-                    { events += "widgets" },
+                    { events += "widgets"; check(broken != "widgets") },
                     { events += "local"; broken != "local" },
                     { events += "cookies"; check(broken != "cookies") })
             }

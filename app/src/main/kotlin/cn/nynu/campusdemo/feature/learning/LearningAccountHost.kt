@@ -5,8 +5,15 @@ import android.os.SystemClock
 import android.widget.FrameLayout
 import cn.nynu.campusdemo.AccountSync
 import cn.nynu.campusdemo.LearningVault
-import cn.nynu.campusdemo.NativeLearningLinks
+import cn.nynu.campusdemo.CampusWidget
+import cn.nynu.campusdemo.appLearningReads
+import cn.nynu.campusdemo.beginLearningLogin
+import cn.nynu.campusdemo.finishLearningLogin
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -27,8 +34,7 @@ internal class LearningVaultCredentialStore(
  *
  * 只负责把原生登录页的显式凭据交给官方登录流程，并把官方结果/验证状态回填给模块：
  *  - 超星官方登录页、密码提交、验证码/风控验证、Cookie、验证超时/取消仍由 `AccountSync` 完成；
- *  - 登录使用 catalog scope（只读课程目录/确认登录，不读作业），成功后的 native 缓存标记由
- *    宿主的 `onConnected` 完成；作业读取与合并继续由现有任务同步流程持有；
+ *  - 登录只确认官方课程目录，并在切换会话前隐藏旧缓存和作业组件；作业仍由任务同步读取。
  *  - 验证面板显示时由宿主隐藏 Compose 覆盖层，让官方可见 WebView 与官方「取消」按钮接管；
  *  - 宿主的 `syncComplete(data, issue, auth)` 经 [learningAccountOutcome] 归类后调用 sink。
  *
@@ -44,33 +50,52 @@ internal class LearningAccountHost(
     private val coroutineScope: CoroutineScope,
     private val onVerification: (Boolean) -> Unit,
     private val onProgress: (String) -> Unit,
-    private val onConnected: suspend () -> Boolean,
     private val onChanged: () -> Unit,
 ) : LearningAuthGateway {
     private var reader: AccountSync? = null
     private var closed = false
 
-    override fun start(request: LearningLoginRequest, sink: LearningAuthSink): Boolean {
-        if (closed || !current() || reader != null) return false
-        val vault = LearningVault(activity.applicationContext)
-        val links = NativeLearningLinks.handle(activity.applicationContext, scopeKey())
-        val watched = object : LearningAuthSink {
-            override fun verification(visible: Boolean) {
-                if (closed) return
-                sink.verification(visible)
-                onChanged()
-            }
+    private var loginJob: Job? = null
 
-            override fun complete(outcome: LearningAuthOutcome) {
-                if (closed) return
-                sink.complete(outcome)
-                onChanged()
+    override fun start(request: LearningLoginRequest, sink: LearningAuthSink): Boolean {
+        if (closed || !current() || loginJob?.isActive == true) return false
+        loginJob = coroutineScope.launch {
+            try {
+                appLearningReads.manual {
+                    if (closed || !current()) return@manual
+                    val lease = withContext(Dispatchers.IO) { activity.beginLearningLogin(scopeKey()) }
+                    checkNotNull(lease)
+                    check(CampusWidget.revokeSensitiveViews(activity, homeworkOnly = true))
+                    if (closed || !current()) return@manual
+                    val outcome = authenticate(request, sink)
+                    val settled = if (outcome is LearningAuthOutcome.Success) {
+                        onProgress("正在保存登录状态…")
+                        if (withContext(Dispatchers.IO) { activity.finishLearningLogin(lease, request.phone) }) outcome
+                        else LearningAuthOutcome.Failed("登录状态未能安全保存，请重新登录", reauthRequired = true)
+                    } else outcome
+                    complete(sink, settled)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                complete(sink, LearningAuthOutcome.Failed("未能安全切换学习通账号，请重试", reauthRequired = true))
             }
         }
-        var sync: AccountSync? = null
+        return true
+    }
+
+    private fun complete(sink: LearningAuthSink, result: LearningAuthOutcome) {
+        if (closed || !current()) return
+        onProgress("")
+        sink.complete(result)
+        onChanged()
+    }
+
+    private suspend fun authenticate(request: LearningLoginRequest, sink: LearningAuthSink): LearningAuthOutcome {
+        val vault = LearningVault(activity.applicationContext)
+        val result = CompletableDeferred<LearningAuthOutcome>()
         val host = object : AccountSync.Host {
             override fun learningVault(): LearningVault = vault
-            override fun learningWorkUrls() = links
             override fun schoolVault(): LearningVault = error("Not a school sync")
             override fun clearSchoolPassword(): Boolean = false
             override fun syncStage(stage: String) = Unit
@@ -83,59 +108,28 @@ internal class LearningAccountHost(
             override fun showLearningVerification(visible: Boolean) {
                 if (closed || !current()) return
                 onVerification(visible)
-                watched.verification(visible)
+                sink.verification(visible)
+                onChanged()
             }
 
             override fun syncRendererGone(sender: AccountSync, kind: String, message: String) {
-                if (closed) return
-                reader = null
-                onProgress("")
-                watched.complete(
-                    LearningAuthOutcome.Failed(message.ifBlank { "学习通页面已中断，请重试" }, reauthRequired = false),
-                )
+                result.complete(LearningAuthOutcome.Failed(
+                    message.ifBlank { "学习通页面已中断，请重试" }, reauthRequired = false))
             }
 
             override fun syncComplete(data: JSONObject?, issue: String?, auth: Boolean) {
-                if (closed) return
-                reader = null
-                val outcome = learningAccountOutcome(data, issue, auth)
-                if (outcome is LearningAuthOutcome.Success) {
-                    onProgress("正在保存登录状态…")
-                    coroutineScope.launch {
-                        try {
-                            onConnected()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // 登录凭据已经由官方层确认；缓存标记失败不把登录改判为失败，返回待办后同步仍会重试。
-                        }
-                        if (!closed) {
-                            onProgress("")
-                            watched.complete(outcome)
-                        }
-                    }
-                } else {
-                    onProgress("")
-                    watched.complete(outcome)
-                }
+                result.complete(learningAccountOutcome(data, issue, auth))
             }
         }
-        return try {
-            check(current())
-            val created = AccountSync(
-                activity, root, host, "chaoxing",
-                request.phone, request.password, SystemClock.elapsedRealtime(),
-                options(), request.remember, false,
-            )
-            sync = created
-            reader = created
-            created.start()
-            true
-        } catch (_: Exception) {
-            runCatching { sync?.close() }
-            reader = null
-            onProgress("")
-            false
+        val sync = AccountSync(activity, root, host, "chaoxing", request.phone, request.password,
+            SystemClock.elapsedRealtime(), options(), request.remember, false)
+        reader = sync
+        try {
+            sync.start()
+            return result.await()
+        } finally {
+            if (reader === sync) reader = null
+            sync.close()
         }
     }
 
@@ -153,6 +147,7 @@ internal class LearningAccountHost(
     fun close() {
         if (closed) return
         closed = true
+        loginJob?.cancel()
         val sync = reader
         reader = null
         onProgress("")

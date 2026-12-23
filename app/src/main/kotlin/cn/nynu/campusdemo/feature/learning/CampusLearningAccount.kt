@@ -82,22 +82,26 @@ internal class CampusLearningAccount(
         val active = machine ?: return
         val coroutineScope = jobs ?: return
         if (checking || !opened || active.state.busy) return
+        val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+        if (learningLoginPending(identity)) { feedback = "请重新登录以确认当前学习通账号"; return }
         checking = true
         progress = "正在核对学习通登录状态…"
         feedback = null
         coroutineScope.launch {
             try {
                 val result = checkLearningSession(activity, root, scope,
-                    learningAccountLoginOptions(campusDay()), ::current)
-                if (!opened || machine !== active) return@launch
+                    learningAccountLoginOptions(campusDay())) {
+                    current() && prefs.getString(LEARNING_IDENTITY_LEASE, null) == identity
+                }
+                if (!opened || machine !== active || prefs.getString(LEARNING_IDENTITY_LEASE, null) != identity) return@launch
                 if (result.connected) {
-                    markAccountConnected()
+                    markAccountConnected(identity)
                     active.updateSession(learningAccountSession(
                         scopedLearningState(prefs.getString(LEARNING_CACHE, null), scope)))
                     active.showNotice(result.message)
                 } else {
                     if (result.authRequired) {
-                        markAccountAuthRequired()
+                        markAccountAuthRequired(identity)
                         active.updateSession(active.state.session.copy(reauthRequired = true))
                     }
                     feedback = result.message
@@ -140,7 +144,6 @@ internal class CampusLearningAccount(
                 overlay.visibility = if (visible) View.INVISIBLE else View.VISIBLE
             },
             onProgress = { step -> if (opened) progress = step },
-            onConnected = { markAccountConnected() },
             onChanged = {
                 if (opened) {
                     feedback = null
@@ -210,10 +213,10 @@ internal class CampusLearningAccount(
      * 登录成功后把当前 scope 的 native 学习缓存标为 connected/authRequired=false（与独立账号页一致）；
      * 保留已有 homework/pick，返回待办后由现有同步流程刷新。失败重试一次，仍失败不改判登录失败。
      */
-    private suspend fun markAccountConnected(): Boolean {
+    private suspend fun markAccountConnected(identity: String?): Boolean {
         repeat(2) {
             if (!current()) return false
-            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null))
+            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null), identity)
             val next = learningAccountConnectedState(scopedLearningState(lease.raw, lease.scope), scope)
             val rawNext = next.toString()
             if (activity.publishLearningCache(lease, "scope", rawNext, null)) return true
@@ -222,10 +225,10 @@ internal class CampusLearningAccount(
     }
 
     /** 刷新登录状态时发现会话已失效：把当前 scope 的缓存标为需要重新登录（保留已有缓存数据）。 */
-    private suspend fun markAccountAuthRequired(): Boolean {
+    private suspend fun markAccountAuthRequired(identity: String?): Boolean {
         repeat(2) {
             if (!current()) return false
-            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null))
+            val lease = LearningCacheLease(scope, revision, prefs.getString(LEARNING_CACHE, null), identity)
             val next = markManualLearningLoginRequired(scopedLearningState(lease.raw, lease.scope), scope)
             val rawNext = next.toString()
             if (activity.publishLearningCache(lease, "scope", rawNext, null)) return true

@@ -1,6 +1,9 @@
 package cn.nynu.campusdemo.feature.water
 
 import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.ExitFence
+import cn.nynu.campusdemo.NativeExit
+import cn.nynu.campusdemo.identityPrefs
 import android.content.Context
 import android.content.SharedPreferences
 import cn.nynu.campusdemo.CampusServiceMessages
@@ -17,6 +20,14 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Executors
+
+// A completed read may resume after sign-out. Check ownership and apply the local edit
+// inside the same fence as logout, even if the new account happens to reuse a scope.
+internal fun ExitFence.writeWaterSummary(
+    revision: Long, scope: String?, pending: () -> Boolean, current: () -> String?, edit: () -> Unit
+) = use(revision, pending, Unit) {
+    if (!scope.isNullOrBlank() && scope == current()) edit()
+}
 
 internal class WaterNativeController(
     context: Context,
@@ -35,19 +46,24 @@ internal class WaterNativeController(
     private val polling = WaterPollWindow(android.os.SystemClock::elapsedRealtime)
     private var observation: WaterMeterObservation? = null
     private var authorizedSession: String? = null
+    private var authorizedRevision: Long? = null
+    private var billsRevision: Long? = null
     private var sawRunning = false
     private var estimateBaseline: Double? = null
     private val home = app.services()
+    private val homeRevision = NativeExit.gate.revision
     private val homeScope = home.getString("scope", null)
 
-    // Keep only completed, locally observed pours. Never store a device meter or account ID.
-    private fun clearHomeWater() {
-        if (homeScope == home.getString("scope", null))
-            home.edit().remove("waterToday").remove("waterCost").remove("waterPours").remove("waterEstimatedPours").apply()
+    private fun editSummary(expected: Long, edit: () -> Unit) {
+        NativeExit.gate.writeWaterSummary(homeRevision, homeScope,
+            { app.identityPrefs().getBoolean("pendingLogout", false) }, { home.getString("scope", null) }) {
+            if (!closed && vault.revision() == expected) edit()
+        }
     }
 
-    private fun recordPour(liters: Double, estimated: Boolean = false) {
-        if (homeScope != home.getString("scope", null) || !liters.isFinite() || liters <= 0) return
+    // Keep only completed, locally observed pours. Never store a device meter or account ID.
+    private fun recordPour(expected: Long, liters: Double, estimated: Boolean = false) = editSummary(expected) {
+        if (!liters.isFinite() || liters <= 0) return@editSummary
         val prefix = LocalDate.now(clock.withZone(zone)).toString() + "|"
         val key = if (estimated) "waterEstimatedPours" else "waterPours"
         val previous = home.getString(key, null)?.takeIf { it.startsWith(prefix) }?.split('|')
@@ -58,9 +74,7 @@ internal class WaterNativeController(
 
     @Synchronized private fun update(block: (WaterNativeState) -> WaterNativeState) {
         if (closed) return
-        val previous = state
         state = block(state)
-        if (state.stage == WaterStage.LOGIN && previous.stage != WaterStage.LOGIN) clearHomeWater()
         onState(state)
     }
 
@@ -146,7 +160,6 @@ internal class WaterNativeController(
             if (reply.issue.isNotEmpty()) {
                 fail(reply.issue)
             } else {
-                clearHomeWater()
                 update {
                     it.copy(
                         busy = true,
@@ -165,8 +178,11 @@ internal class WaterNativeController(
 
     fun logout() {
         if (busy()) return
+        val expected = vault.revision()
         submit {
-            callFlow.handle("logout", JSONObject())
+            val reply = callFlow.handle("logout", JSONObject(), expected)
+            if (reply.issue.isNotEmpty()) { fail(reply.issue); return@submit }
+            billsRevision = null
             resetDevice()
             update {
                 it.copy(
@@ -201,9 +217,10 @@ internal class WaterNativeController(
         val did = state.did
         if (!did.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { fail("设备编号无效，请重新扫码"); return }
         update { it.copy(busy = true, silent = false, error = "", message = "正在授权这台饮水机…") }
+        val expected = vault.revision()
         submit {
             val token = token()
-            if (token.isEmpty()) { fail("请先登录慧生活"); return@submit }
+            if (token.isEmpty() || vault.revision() != expected) { fail("请先登录慧生活"); return@submit }
             val scope = measuredScope(token)
             val unit = verifiedWaterMeterUnit(did)
             // An old scan result is not a valid baseline. Only read a fresh baseline for
@@ -214,7 +231,9 @@ internal class WaterNativeController(
                     ?.data?.optDouble("out")?.takeIf { it.isFinite() && it >= 0.0 }
             }
             val startedAt = System.currentTimeMillis()
-            val reply = callFlow.handle("start", JSONObject().put("did", did))
+            if (vault.revision() != expected) { fail("登录状态已变化，请重新扫码"); return@submit }
+            val reply = callFlow.handle("start", JSONObject().put("did", did), expected)
+            if (vault.revision() != expected) { fail("登录状态已变化，请重新扫码"); return@submit }
             if (reply.issue.isNotEmpty()) {
                 fail(reply.issue)
             } else {
@@ -222,6 +241,7 @@ internal class WaterNativeController(
                 sawRunning = false
                 estimateBaseline = (baseline ?: state.out)?.takeIf { it.isFinite() && it >= 0.0 }
                 authorizedSession = scope.takeIf { token == token() }
+                authorizedRevision = expected
                 observation = if (unit != null && baseline != null && authorizedSession != null)
                     WaterMeterObservation(did, unit, baseline, startedAt) else null
                 update {
@@ -251,13 +271,15 @@ internal class WaterNativeController(
         }
         val did = state.did
         if (state.busy || !state.authorized || did.isEmpty()) return
+        val expected = authorizedRevision ?: return
         val ticket = polling.acquire() ?: return
         submit {
             try {
                 if (!polling.current(ticket)) return@submit
                 val token = token()
-                if (token.isEmpty()) return@submit
+                if (token.isEmpty() || vault.revision() != expected) return@submit
                 val reply = runCatching { reads.deviceStatus(did, token) }.getOrNull() ?: return@submit
+                if (vault.revision() != expected) return@submit
                 val status = IlifeReadResponses.status(reply)
                 if (status.issue.isNotEmpty()) {
                     update { if (polling.current(ticket) && it.did == did) it.copy(message = status.issue) else it }
@@ -270,7 +292,7 @@ internal class WaterNativeController(
                 update { current ->
                     if (current.did != did || !polling.current(ticket) || !current.authorized) return@update current
                     val sameSession = !current.authorized ||
-                        (authorizedSession == measuredScope(token) && token == token())
+                        (authorizedSession == measuredScope(token) && vault.revision() == expected)
                     if (!sameSession) {
                         polling.stop()
                         observation = null
@@ -286,13 +308,13 @@ internal class WaterNativeController(
                     val measurement = if (current.authorized)
                         observation?.observe(out, running, System.currentTimeMillis()) else null
                     measurement?.completed?.let { completed ->
-                        authorizedSession?.let { markMeasuredPour(it, completed) }
-                        recordPour(completed.volumeMl / 1000.0)
+                        editSummary(expected) { authorizedSession?.let { markMeasuredPour(it, completed) } }
+                        recordPour(expected, completed.volumeMl / 1000.0)
                     }
                     if (ended) {
                         // Mirror only the local estimate shown in the completed pour dialog, never in the bill ledger.
                         if (verifiedWaterMeterUnit(did) == null && estimatedLiters != null) {
-                            recordPour(estimatedLiters, estimated = true)
+                            recordPour(expected, estimatedLiters, estimated = true)
                         }
                         polling.stop()
                         estimateBaseline = null
@@ -444,6 +466,7 @@ internal class WaterNativeController(
     }
 
     private fun refreshHomeInternal() {
+        val expected = vault.revision()
         val token = token()
         if (token.isEmpty()) {
             update { it.copy(busy = false, silent = false, stage = WaterStage.LOGIN) }
@@ -451,9 +474,13 @@ internal class WaterNativeController(
             return
         }
         val spendDate = LocalDate.now(clock.withZone(zone))
-        var today = state.todayCents.takeIf { state.todayDay == spendDate }
-        var bills: List<WaterBillRow> = state.bills
-        var loaded = state.billsLoaded
+        val sameBillsSession = billsRevision == expected
+        if (!sameBillsSession) update {
+            it.copy(todayCents = null, todayDay = null, bills = emptyList(), billsLoaded = false, billDetail = null)
+        }
+        var today = state.todayCents.takeIf { sameBillsSession && state.todayDay == spendDate }
+        var bills: List<WaterBillRow> = if (sameBillsSession) state.bills else emptyList()
+        var loaded = sameBillsSession && state.billsLoaded
         var issue = ""
         var expired = false
 
@@ -461,14 +488,14 @@ internal class WaterNativeController(
         val todayReply = billsReply?.let { first ->
             runCatching { reads.spendOn(token, spendDate, first) }.getOrNull()
         }
+        if (vault.revision() != expected || closed) return
         if (todayReply != null) {
             if (todayReply.optInt("code", 0) in listOf(-21, -99)) expired = true
             val problem = IlifeReadResponses.todaySpend(JSONObject(), todayReply)
             if (problem.isEmpty()) {
                 today = todayReply.optLong("cents", 0L)
-                if (todayReply.has("cents") && !todayReply.isNull("cents") && today >= 0 &&
-                    homeScope == home.getString("scope", null) && token == token()) {
-                    home.edit().putString("waterCost", "$spendDate|$today").apply()
+                if (todayReply.has("cents") && !todayReply.isNull("cents") && today >= 0) {
+                    editSummary(expected) { home.edit().putString("waterCost", "$spendDate|$today").apply() }
                 }
             } else if (issue.isEmpty()) issue = problem
         }
@@ -490,8 +517,15 @@ internal class WaterNativeController(
             }
         }
 
+        editSummary(expected) {
+            home.edit().putString("waterBillIssue", if (issue.isNotEmpty() || todayReply == null || todayReply.optLong("cents",-1L) < 0)
+                spendDate.toString() else "").apply()
+        }
+        if (vault.revision() != expected || closed) return
         if (expired) {
-            callFlow.handle("logout", JSONObject())
+            val logout = callFlow.handle("logout", JSONObject(), expected)
+            if (logout.issue.isNotEmpty()) { fail(logout.issue); return }
+            billsRevision = null
             resetDevice()
             update {
                 it.copy(
@@ -504,6 +538,8 @@ internal class WaterNativeController(
             return
         }
         update {
+            if (vault.revision() != expected) return@update it
+            billsRevision = expected
             it.copy(
                 // 静默刷新结束时不覆盖期间用户新发起的可见请求（其 busy/silent 已被改写）。
                 busy = it.busy && !it.silent,

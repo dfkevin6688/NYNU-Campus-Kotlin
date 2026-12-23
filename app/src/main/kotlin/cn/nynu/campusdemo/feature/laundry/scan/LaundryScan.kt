@@ -6,6 +6,7 @@ import cn.nynu.campusdemo.CampusServiceMessages
 import cn.nynu.campusdemo.UjingApi
 import cn.nynu.campusdemo.feature.laundry.HomeLaundryUsage
 import cn.nynu.campusdemo.feature.laundry.UjingSessionRules
+import cn.nynu.campusdemo.feature.laundry.removeLaundryOrder
 import cn.nynu.campusdemo.feature.laundry.UjingVaultSessionBackend
 import cn.nynu.campusdemo.feature.laundry.UjingFavoritesStore
 import org.json.JSONArray
@@ -64,10 +65,11 @@ internal class LaundryScanController(
 ) {
     private val app = context.applicationContext
     private val session = UjingVaultSessionBackend(app)
+    private val sessionRevision = session.revision()
     private val prefs = app.getSharedPreferences(UjingSessionRules.PREFS, Context.MODE_PRIVATE)
     private val executor = Executors.newSingleThreadExecutor()
     private var state = LaundryScanState()
-    private var closed = false
+    @Volatile private var closed = false
     /** 当前流程由收藏设备进入：面板不提供扫码/相册按钮，提示文案不再要求「重新扫码」。 */
     @Volatile private var fromFavorite = false
 
@@ -75,7 +77,7 @@ internal class LaundryScanController(
         if (fromFavorite) "$prefix，请稍后重试" else "$prefix，请重新扫码"
 
     @Synchronized private fun update(block: (LaundryScanState) -> LaundryScanState) {
-        if (closed) return
+        if (closed || !session.current(sessionRevision)) return
         state = block(state)
         onState(state)
     }
@@ -86,7 +88,7 @@ internal class LaundryScanController(
         update { it.copy(busy = if (clearBusy) false else it.busy, error = message, message = "") }
     }
 
-    private fun readOrderId(): String = prefs.getString("orderId", "").orEmpty()
+    private fun readOrderId(): String = session.session().orderId
     private fun validOrder(id: String): Boolean = id.matches(Regex("[0-9]{1,32}")) && !id.matches(Regex("0+"))
 
     /** Reads the persisted order (if any) so returning to the app resumes the order state. */
@@ -111,7 +113,7 @@ internal class LaundryScanController(
 
     /** Favorites run the exact same scan contract; no stored label supplies equipment capabilities. */
     fun useFavorite(deviceId: String) {
-        if (busy() || validOrder(readOrderId()) || prefs.getBoolean("orderPending", false)) return
+        if (busy() || validOrder(readOrderId()) || session.session().orderPending) return
         fromFavorite = true
         val code = UjingFavoritesStore.washerQr(app, deviceId)
         if (code == null) {
@@ -131,8 +133,9 @@ internal class LaundryScanController(
         if (busy()) return
         update { it.copy(busy = true, error = "", message = "正在查询洗衣机…", scanned = false, qrCode = qr) }
         submit {
-            val token = session.token()
+            val token = session.token(sessionRevision)
             if (token.isEmpty()) { fail("请先登录 U净"); return@submit }
+            val prior = readOrderId()
             val reply = UjingApi.scan(token, qr)
             val body = reply.optJSONObject("data")
             val payload = body?.optJSONObject("result")
@@ -149,17 +152,21 @@ internal class LaundryScanController(
             val found = payload.optString("orderId")
             val available = enabled(payload.opt("createOrderEnabled"))
             val existing = validOrder(found)
-            val pending = prefs.getBoolean("orderPending", false)
+            val pending = session.session().orderPending
             // Same bookkeeping as the old ujing path: remember an existing order for this device.
-            if (existing && deviceId.isNotEmpty()) {
-                prefs.edit().putString("orderId", found).putString("orderDeviceId", deviceId)
-                    .putString("orderStoreId", payload.optString("storeId", prefs.getString("orderStoreId", "")))
-                    .putInt("orderDeviceTypeId", payload.optInt("deviceTypeId", prefs.getInt("orderDeviceTypeId", 0)))
-                    .putInt("orderModuleType", payload.optInt("moduleType", prefs.getInt("orderModuleType", -1)))
-                    .remove("orderPending").apply()
-            } else if (pending && deviceId.isNotEmpty() && deviceId == prefs.getString("orderDeviceId", "") && available) {
-                clearOrder().apply()
+            val saved = session.writeOrder(sessionRevision, token) { editor ->
+                if (closed || readOrderId() != prior) return@writeOrder false
+                if (existing && deviceId.isNotEmpty()) {
+                    editor.putString("orderId", found).putString("orderDeviceId", deviceId)
+                        .putString("orderStoreId", payload.optString("storeId"))
+                        .putInt("orderDeviceTypeId", payload.optInt("deviceTypeId", 0))
+                        .putInt("orderModuleType", payload.optInt("moduleType", -1))
+                        .remove("orderPending").commit()
+                } else if (pending && deviceId.isNotEmpty() && deviceId == prefs.getString("orderDeviceId", "") && available) {
+                    editor.removeLaundryOrder().commit()
+                } else true
             }
+            if (!saved) { fail("订单状态已变化或未能保存，请重试"); return@submit }
             val orderId = if (existing) found else ""
             update {
                 it.copy(
@@ -220,21 +227,16 @@ internal class LaundryScanController(
         }
         update { it.copy(busy = true, error = "", message = "正在创建订单…") }
         submit {
-            val token = session.token()
+            val token = session.token(sessionRevision)
             if (token.isEmpty()) { fail("请先登录 U净"); return@submit }
             val subject = prefs.getString("serviceSubjectId", "").orEmpty().ifEmpty { current.serviceSubjectId }
-            synchronized(prefs) {
-                if (prefs.getBoolean("orderPending", false) || validOrder(readOrderId())) {
-                    fail("还有待确认的订单，请先查询订单状态")
-                    return@submit
-                }
-                if (!prefs.edit().putBoolean("orderPending", true).putString("orderDeviceId", current.deviceId)
-                        .putString("orderStoreId", current.storeId).putInt("orderDeviceTypeId", current.deviceTypeId)
-                        .putInt("orderModuleType", current.moduleType).putString("orderServiceSubjectId", subject).commit()) {
-                    fail("无法记录下单状态，请稍后重试")
-                    return@submit
-                }
+            val claimed = session.writeOrder(sessionRevision, token) { editor ->
+                if (closed || session.session().orderPending || validOrder(readOrderId())) return@writeOrder false
+                editor.putBoolean("orderPending", true).putString("orderDeviceId", current.deviceId)
+                    .putString("orderStoreId", current.storeId).putInt("orderDeviceTypeId", current.deviceTypeId)
+                    .putInt("orderModuleType", current.moduleType).putString("orderServiceSubjectId", subject).commit()
             }
+            if (!claimed) { fail("无法记录下单状态，请先查询已有订单"); return@submit }
             val body = JSONObject().put("type", 1).put("deviceId", current.deviceId)
                 .put("deviceTypeId", current.deviceTypeId).put("deviceWashModelId", program.id)
                 .put("storeId", current.storeId)
@@ -242,7 +244,12 @@ internal class LaundryScanController(
             val reply = try { UjingApi.createOrder(token, body) } catch (e: Exception) { fail("网络异常，请稍后重试"); return@submit }
             val created = reply.optJSONObject("data")?.optString("orderId").orEmpty()
             if (UjingApi.succeeded(reply) && validOrder(created)) {
-                prefs.edit().putString("orderId", created).remove("orderPending").apply()
+                val saved = session.writeOrder(sessionRevision, token) { editor ->
+                    if (closed || !session.session().orderPending || readOrderId().isNotEmpty() ||
+                        prefs.getString("orderDeviceId", "") != current.deviceId) return@writeOrder false
+                    editor.putString("orderId", created).remove("orderPending").commit()
+                }
+                if (!saved) { fail("订单已创建，本机未能记录，请重新查询已有订单"); return@submit }
                 update { it.copy(busy = false, orderId = created, orderStatus = -1, message = "订单已创建", error = "") }
                 refreshOrder(alreadyBusy = true)
             } else {
@@ -259,7 +266,7 @@ internal class LaundryScanController(
         if (!validOrder(orderId)) return
         if (!alreadyBusy) update { it.copy(busy = true, error = "", message = "正在查询订单…") }
         submit {
-            val token = session.token()
+            val token = session.token(sessionRevision)
             if (token.isEmpty()) { fail("请先登录 U净"); return@submit }
             val reply = try { UjingApi.orderDetail(token, orderId) } catch (e: Exception) { fail("网络异常，请稍后重试"); return@submit }
             val payload = reply.optJSONObject("data")
@@ -268,16 +275,18 @@ internal class LaundryScanController(
                 return@submit
             }
             val status = payload.optInt("status", -1)
-            if ((status == 40 || status == 50) && token == session.token()) {
-                HomeLaundryUsage.save(prefs, session.session().phone, orderId)
+            val saved = session.writeOrder(sessionRevision, token, orderId) { editor ->
+                if (closed) return@writeOrder false
+                if (status == 40 || status == 50) HomeLaundryUsage.save(prefs, session.session().phone, orderId)
+                if (status in 50..54) editor.removeLaundryOrder().commit()
+                else {
+                    val summary = laundryOrder(JSONObject().put("status", status)
+                        .put("remainTime", payload.opt("remainTime")).put("now", System.currentTimeMillis()))
+                        .put("id", orderId).put("title", orderTitle(payload).take(96))
+                    editor.putString("homeOrder", summary.toString()).commit()
+                }
             }
-            if (status in 50..54) clearOrder().apply()
-            else if (readOrderId() == orderId && token == session.token()) {
-                val summary = laundryOrder(JSONObject().put("status", status)
-                    .put("remainTime", payload.opt("remainTime")).put("now", System.currentTimeMillis()))
-                    .put("id", orderId).put("title", orderTitle(payload).take(96))
-                prefs.edit().putString("homeOrder", summary.toString()).apply()
-            }
+            if (!saved) { fail("订单状态已变化或未能保存，请刷新"); return@submit }
             update {
                 it.copy(
                     busy = false,
@@ -307,14 +316,16 @@ internal class LaundryScanController(
         }
         update { it.copy(busy = true, error = "", message = "正在打开支付宝…") }
         submit {
-            val token = session.token()
+            val token = session.token(sessionRevision)
             if (token.isEmpty()) { fail("请先登录 U净"); return@submit }
             val reply = try { UjingApi.alipay(token, orderId, subject, deviceId) } catch (e: Exception) { fail("网络异常，请稍后重试"); return@submit }
             val payload = reply.optJSONObject("data")
             if (!UjingApi.succeeded(reply) || payload == null) { fail(issue(reply) ?: "未能获取支付宝支付信息"); return@submit }
             val info = payload.optJSONObject("payInfo") ?: payload
             val url = info.optString("url", "")
-            if (url.isNotEmpty()) prefs.edit().putString("orderAlipayUrl", url).putString("orderAlipayOrder", orderId).apply()
+            if (url.isNotEmpty() && !savePayLink(token, orderId, url)) {
+                fail("订单状态已变化或未能保存，请刷新"); return@submit
+            }
             val query = payload.optBoolean("skipPay", false) || payload.optBoolean("jumpToQuery", false)
             if (query) {
                 update { it.copy(busy = false, awaitingPay = true, message = "等待 U净确认付款结果", error = "") }
@@ -324,6 +335,7 @@ internal class LaundryScanController(
                 fail("U净未返回可拉起的支付宝链接，请在 U净官方 App 完成这笔订单")
                 return@submit
             }
+            if (!session.current(sessionRevision) || readOrderId() != orderId) return@submit
             val opened = openAlipay(url)
             if (!opened) {
                 fail("未能拉起支付宝，请确认已安装支付宝后再试")
@@ -340,7 +352,7 @@ internal class LaundryScanController(
         if (!validOrder(orderId)) return
         update { it.copy(busy = true, error = "") }
         submit {
-            val token = session.token()
+            val token = session.token(sessionRevision)
             if (token.isEmpty()) { fail("请先登录 U净"); return@submit }
             val reply = try { UjingApi.lastPayStatus(token, orderId) } catch (e: Exception) { fail("网络异常，请稍后重试"); return@submit }
             val status = reply.optJSONObject("data")?.opt("status")?.toString()?.toIntOrNull()
@@ -368,10 +380,11 @@ internal class LaundryScanController(
         if (state.orderStatus != 20) { fail("只有已支付待启动的订单才能返回支付宝启动"); return }
         update { it.copy(busy = true, error = "", message = "正在返回支付宝…") }
         submit {
+            if (readOrderId() != orderId) { fail("订单状态已变化，请刷新"); return@submit }
             val saved = prefs.getString("orderAlipayUrl", "").orEmpty()
             var url = if (orderId == prefs.getString("orderAlipayOrder", "")) saved else ""
             if (url.isEmpty()) {
-                val token = session.token()
+                val token = session.token(sessionRevision)
                 if (token.isEmpty()) { fail("请先登录 U净"); return@submit }
                 val subject = prefs.getString("orderServiceSubjectId", prefs.getString("serviceSubjectId", "")).orEmpty()
                 val deviceId = prefs.getString("orderDeviceId", "").orEmpty()
@@ -380,10 +393,12 @@ internal class LaundryScanController(
                     val payload = reply?.optJSONObject("data")
                     val info = payload?.optJSONObject("payInfo") ?: payload
                     url = info?.optString("url", "").orEmpty()
-                    if (url.isNotEmpty()) prefs.edit().putString("orderAlipayUrl", url).putString("orderAlipayOrder", orderId).apply()
+                    if (url.isNotEmpty() && !savePayLink(token, orderId, url)) {
+                fail("订单状态已变化或未能保存，请刷新"); return@submit
+            }
                 }
             }
-            if (url.isNotEmpty() && openAlipay(url)) {
+            if (url.isNotEmpty() && session.current(sessionRevision) && readOrderId() == orderId && openAlipay(url)) {
                 update { it.copy(busy = false, awaitingStart = true, message = "已打开支付宝，请从最近使用的小程序启动洗衣机", error = "") }
             } else {
                 update { it.copy(busy = false, message = "没有找到支付宝启动页，请到支付宝小程序里启动", error = "") }
@@ -514,7 +529,8 @@ internal class LaundryScanController(
         else -> false
     }
 
-    private fun clearOrder() = prefs.edit().remove("homeOrder").remove("orderId").remove("orderDeviceId").remove("orderPending")
-        .remove("orderStoreId").remove("orderDeviceTypeId").remove("orderModuleType")
-        .remove("orderServiceSubjectId").remove("orderAlipayUrl").remove("orderAlipayOrder")
+    private fun savePayLink(token: String, orderId: String, url: String) =
+        session.writeOrder(sessionRevision, token, orderId) {
+            !closed && it.putString("orderAlipayUrl", url).putString("orderAlipayOrder", orderId).commit()
+        }
 }

@@ -41,6 +41,9 @@ internal class IlifeTestStore : IlifeStore {
     var session: Array<String?>? = null
     val savedSessions = mutableListOf<Pair<String, String>>()
     var forgetCount = 0
+    var allowForget = true
+    private var revision = 0L
+    override fun sessionRevision() = revision
     var lastReadArray: Array<String?>? = null
 
     override fun readSession(): Array<String?>? {
@@ -51,14 +54,20 @@ internal class IlifeTestStore : IlifeStore {
         return copy
     }
 
-    override fun saveSession(phone: String, token: String) {
+    override fun saveSession(phone: String, token: String, expected: Long): Boolean {
+        if (expected != revision) return false
         savedSessions += phone to token
         session = arrayOf(phone, token)
+        revision++
+        return true
     }
 
-    override fun forgetSession() {
+    override fun forgetSession(expected: Long): Boolean {
+        if (expected != revision || !allowForget) return false
         forgetCount++
         session = null
+        revision++
+        return true
     }
 }
 

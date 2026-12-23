@@ -55,7 +55,7 @@ internal class LearningSyncFlow(
     override fun start() {
         val browser = ctx.web ?: return
         ctx.events.syncStep(learningStep)
-        browser.loadUrl(LEARNING_COURSES)
+        browser.loadUrl(if (ctx.explicitCredentials) LEARNING_LOGIN else LEARNING_COURSES)
         ctx.armWatchdog()
     }
 
@@ -194,6 +194,10 @@ internal class LearningSyncFlow(
                     return@evaluateJavascript
                 }
                 if (!readingHomework && result.has("courses")) {
+                    if (ctx.explicitCredentials && submitted == 0L) {
+                        ctx.finish(null, "官方页面沿用了已有会话，未能确认所选账号", true)
+                        return@evaluateJavascript
+                    }
                     readingHomework = true
                     if (ctx.sessionOnly || submitted != 0L || ctx.explicitCredentials) ctx.events.learningWorkUrls()?.clear()
                     ctx.completeCredentialSignIn(null)
@@ -440,6 +444,8 @@ internal class LearningSyncFlow(
         private const val HOMEWORK_LIMIT: Long = 180_000
         private const val LEARNING_STEP_LIMIT: Long = 30_000
         private const val LEARNING_COURSES = "https://mooc1.chaoxing.com/visit/interaction"
+        private const val LEARNING_LOGIN =
+            "https://passport2.chaoxing.com/login?fid=-1&refer=https%3A%2F%2Fmooc1.chaoxing.com%2Fvisit%2Finteraction"
         private const val LEARNING_CATALOG_LIMIT: Long = 30_000
         private const val WORK_URL_TTL: Long = 8 * 60 * 60 * 1000L
         private const val LEARNING_CATALOG_PATH = "/visit/interaction"

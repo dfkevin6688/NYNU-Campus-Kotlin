@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private val closedStatuses = setOf("已完成", "已提交", "已交", "已截止", "已批阅", "已过期")
 private const val MINUTE_MS = 60_000L
 private const val URGENT_MS = 180 * MINUTE_MS
 private val journalTime = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
@@ -68,7 +69,7 @@ internal fun studyJournal(snapshot: JSONObject, now: Long): StudyJournal {
             val row = rows.optJSONObject(i) ?: continue
             fun text(key: String) = (row.opt(key) as? String).orEmpty().trim()
             val title = text("title")
-            if (title.isEmpty()) continue
+            if (title.isEmpty() || text("status") in closedStatuses) continue
             val end = (row.opt("endAt") as? Number)?.toLong()?.takeIf { it > 0 }
             if (end != null && end <= now) continue
             val left = end?.minus(now)

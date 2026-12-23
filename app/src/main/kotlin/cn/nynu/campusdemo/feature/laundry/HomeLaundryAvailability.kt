@@ -1,6 +1,8 @@
 package cn.nynu.campusdemo.feature.laundry
 
 import android.content.Context
+import cn.nynu.campusdemo.NativeExit
+import cn.nynu.campusdemo.services
 import android.os.SystemClock
 import cn.nynu.campusdemo.FavoriteKind
 import cn.nynu.campusdemo.LaundryWasherSnapshot
@@ -17,7 +19,7 @@ import java.io.InterruptedIOException
 internal const val HOME_LAUNDRY_TTL = 120_000L
 internal const val HOME_LAUNDRY_COOLDOWN = 20_000L
 
-internal data class HomeLaundryRow(val title: String, val counts: LaundryRoomCounts?) {
+internal data class HomeLaundryRow(val title: String, val counts: LaundryRoomCounts?, val favorite: String = "") {
     val priority get() = when { counts == null || counts.total == 0 -> 2; counts.free > 0 -> 0; else -> 1 }
     val label get() = when {
         counts == null -> "未知"
@@ -76,7 +78,7 @@ internal class HomeLaundryCache {
                 val title = if (showName && detail.isNotEmpty() && detail != item.title) {
                     if (item.storeName.isBlank()) detail else "${item.title} · $detail"
                 } else item.title
-                HomeLaundryRow(title, samples[i]?.counts)
+                HomeLaundryRow(title, samples[i]?.counts, item.widgetKey())
             }.sortedBy { it.priority }
             val notice = when {
                 samples.any { it?.failed == true } -> if (samples.none { it?.counts != null }) "查询失败，请刷新" else "部分查询失败"
@@ -176,6 +178,27 @@ internal object HomeLaundryUsage {
     }
 }
 
+internal fun LaundryFavoriteItem.widgetKey() = MessageDigest.getInstance("SHA-256")
+    .digest("$kind:$id".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+
+// Reuse successful foreground reads even when the home tile is only a 1×1 shortcut.
+internal fun observeFavoriteRoom(app: Context, revision: Long, storeId: String, type: Int,
+                                  data: JSONObject, session: LaundryHostSession) {
+    if (!session.signedIn) return
+    val raw = UjingFavoritesStore.read(app)
+    val items = decodeLaundryLegacyFavorites(JSONObject().put("washers",raw.washers).put("stores",raw.stores)).items
+    val history = app.getSharedPreferences(UjingSessionRules.PREFS,0).getString(HomeLaundryUsage.KEY,"").orEmpty()
+    val preferred = HomeLaundryUsage.preferred(items, history, session.phone) ?: return
+    val query = laundryFavoriteQuery(preferred) ?: return
+    if (query.storeId != storeId || query.deviceTypeId != type) return
+    val counts = laundryDeviceModels(data)?.let(::laundryRoomCounts) ?: return
+    val sample = JSONObject().put("key",preferred.widgetKey()).put("at",System.currentTimeMillis())
+        .put("status",HomeLaundryRow(preferred.title, counts).label)
+    NativeExit.gate.use(revision, { NativeExit.blocked(app) }, Unit) {
+        app.services().edit().putString("washerObservation",sample.toString()).apply()
+    }
+}
+
 internal object HomeLaundrySource {
     private val gate = Mutex()
     private val cache = HomeLaundryCache()
@@ -186,6 +209,7 @@ internal object HomeLaundrySource {
 
     private suspend fun readLive(context: Context, manual: Boolean, compact: Boolean, progress: suspend (HomeLaundrySnapshot) -> Unit): HomeLaundrySnapshot = gate.withLock {
         withContext(Dispatchers.IO) {
+            val revision = NativeExit.gate.revision
             val session = UjingVaultSessionBackend(context)
             val token = session.token()
             val raw = UjingFavoritesStore.read(context)
@@ -232,6 +256,17 @@ internal object HomeLaundrySource {
                     .put("deviceTypeId", query.deviceTypeId)
                 runInterruptible(Dispatchers.IO) { UjingApiReader.hostQuery("storeAvailability", args, token) }.also {
                     if (it === LaundryReadReply.Unauthorized) session.expire(token)
+                }
+            }
+            if (token.isNotBlank() && token == session.token() && raw == UjingFavoritesStore.read(context)) {
+                val prefs = context.getSharedPreferences(UjingSessionRules.PREFS, 0)
+                val preferred = HomeLaundryUsage.preferred(items,
+                    prefs.getString(HomeLaundryUsage.KEY, "").orEmpty(), session.session().phone)
+                val row = result.rows.firstOrNull { it.favorite == preferred?.widgetKey() }
+                NativeExit.gate.use(revision, { NativeExit.blocked(context) }, Unit) {
+                    val observation = if (row?.counts == null || result.updated == null) null else JSONObject()
+                        .put("key", row.favorite).put("status", row.label).put("at", result.updated).toString()
+                    context.services().edit().putString("washerObservation", observation).apply()
                 }
             }
             if (result.notice == "U净登录已过期" || token == session.token()) result

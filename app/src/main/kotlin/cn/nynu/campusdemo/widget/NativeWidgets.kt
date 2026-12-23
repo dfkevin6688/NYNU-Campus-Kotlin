@@ -23,7 +23,9 @@ private fun startMillis(date: LocalDate, time: String): Long {
     }
 }
 
-internal fun widgetPayload(schedule: Schedule?): String {
+internal fun widgetPayload(schedule: Schedule?): String = widgetProjection(schedule).toString()
+
+internal fun widgetProjection(schedule: Schedule?): JSONObject {
     val root = JSONObject()
     val coverage = schedule?.covered.orEmpty().filter { it in 1..24 }.toSet()
     root.put("school", coverage.isNotEmpty())
@@ -49,5 +51,5 @@ internal fun widgetPayload(schedule: Schedule?): String {
         }
     }
     root.put("lessons", lessons)
-    return root.toString()
+    return root
 }

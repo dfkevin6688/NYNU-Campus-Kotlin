@@ -1,86 +1,45 @@
 package cn.nynu.campusdemo
 
-import android.content.Context
-import android.view.View
-import android.widget.RemoteViews
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
-internal object WidgetToday {
-    private val CLOCK: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
-            .withZone(ZoneId.of("Asia/Shanghai"))
-    private val DAYS = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-    private val FOLLOWING = arrayOf(
-        intArrayOf(
-            R.id.widget_today_row_1,
-            R.id.widget_today_time_1,
-            R.id.widget_today_class_1,
-            R.id.widget_today_room_1
-        ),
-        intArrayOf(
-            R.id.widget_today_row_2,
-            R.id.widget_today_time_2,
-            R.id.widget_today_class_2,
-            R.id.widget_today_room_2
-        )
-    )
-
-    fun render(
-        context: Context,
-        today: LocalDate,
-        window: WidgetWindow
-    ): RemoteViews {
-        val view = RemoteViews(context.packageName, R.layout.widget_today_card)
-        view.setTextViewText(R.id.widget_today_weekday, DAYS[today.dayOfWeek.value - 1])
-        val upcomingToday = window.lessons
-        val hasClass = window.availability == WidgetAvailability.HAS_LESSONS
-        view.setViewVisibility(R.id.widget_today_next, if (hasClass) View.VISIBLE else View.GONE)
-        view.setViewVisibility(R.id.widget_today_empty, if (hasClass) View.GONE else View.VISIBLE)
-        if (hasClass) {
-            val lesson = upcomingToday[0]
-            view.setTextViewText(
-                R.id.widget_today_next_label,
-                if (isApproximate(lesson)) "下节课 · 约" else "下节课"
-            )
-            view.setTextViewText(R.id.widget_today_next_time, startTime(lesson))
-            view.setTextViewText(R.id.widget_today_next_class, lesson.name)
-            view.setTextViewText(R.id.widget_today_next_room, roomOf(lesson))
-        } else {
-            view.setTextViewText(
-                R.id.widget_today_empty,
-                window.availability.emptyMessage(weekly = false)
-            )
+internal fun courseContent(panel: Panel, plan: DailyPlan, window: WidgetWindow, now: Long): WidgetContent {
+    val today = plan.date
+    val date = today.format(DateTimeFormatter.ofPattern("M月d日")) + " 周" +
+        "一二三四五六日"[today.dayOfWeek.value - 1]
+    val banner = date + (window.week?.let { "  第 $it 周" } ?: "")
+    val remaining = plan.remaining(Instant.ofEpochMilli(now))
+    val head = plan.featured?.takeIf { panel != Panel.Next || it in remaining } ?: remaining.firstOrNull()
+    if (head == null) {
+        // Preserve explicitly covered historical weeks (21–24) handled by WidgetWindow.
+        if (!plan.available && window.week != null && window.week > 20) {
+            val legacy = window.lessons.firstOrNull()
+            if (legacy != null) return WidgetContent(banner,legacy.name,legacy.room,
+                time = if (lessonMinutes(legacy.time) == null) "时间待确认" else legacy.time)
         }
-        for (i in FOLLOWING.indices) {
-            val ids = FOLLOWING[i]
-            val visible = hasClass && i + 1 < upcomingToday.size
-            view.setViewVisibility(ids[0], if (visible) View.VISIBLE else View.GONE)
-            if (visible) {
-                val lesson = upcomingToday[i + 1]
-                view.setTextViewText(
-                    ids[1],
-                    (if (isApproximate(lesson)) "~" else "") + startTime(lesson)
-                )
-                view.setTextViewText(ids[2], WidgetCourseAliases.nativeDisplayName(lesson.name))
-                view.setTextViewText(ids[3], roomOf(lesson))
-            }
+        val message = when {
+            !plan.available -> window.availability.emptyMessage(false)
+            plan.today.isEmpty() -> "今天没有课程"
+            else -> "今日课程已结束"
         }
-        return view
+        return WidgetContent(banner, message, "查看课表 ›")
     }
-
-    private fun startTime(lesson: WidgetLesson): String {
-        return CLOCK.format(Instant.ofEpochMilli(lesson.start))
+    val status = when {
+        head !in remaining -> plan.status
+        lessonMinutes(head.time) == null -> "时间待确认"
+        plan.status == "正在上课" -> "正在上课"
+        else -> "下一节课"
     }
-
-    private fun isApproximate(lesson: WidgetLesson): Boolean {
-        return lesson.time.contains("所属时段")
+    val follow = if (panel != Panel.Next) emptyList() else remaining.filterNot { it === head }.take(2).map {
+        val label = if (conflicts(listOf(head), it)) "冲突 " else ""
+        "$label${it.periodLabel()}   ${it.name}   ${it.room}"
     }
-
-    private fun roomOf(lesson: WidgetLesson): String {
-        return if (lesson.room.trim().isEmpty()) "教室待定" else lesson.room
+    val title = when (panel) {
+        Panel.Scenic -> banner
+        Panel.Next -> "$status    $date"
+        else -> status
     }
+    return WidgetContent(title, head.name, head.room.ifBlank { "地点待定" },
+        if (panel == Panel.Scenic) status else follow.getOrNull(0).orEmpty(),
+        follow.getOrNull(1).orEmpty(), time = head.periodLabel())
 }

@@ -16,12 +16,14 @@ internal interface IlifeStore {
     /** 已保存的 (手机号, 会话) 对；调用方读完会把数组元素置空，与原实现一致。 */
     fun readSession(): Array<String?>?
 
-    fun saveSession(phone: String, token: String)
-
-    fun forgetSession()
+    fun sessionRevision(): Long
+    fun saveSession(phone: String, token: String, expected: Long): Boolean
+    fun forgetSession(expected: Long): Boolean
 }
 
 internal class IlifePrefsStore(context: Context, private val vault: LearningVault?) : IlifeStore {
+    private val app = context.applicationContext
+    private val revision = NativeExit.gate.revision
     private val prefs: SharedPreferences = context.getSharedPreferences("ilife", Context.MODE_PRIVATE)
 
     init {
@@ -36,11 +38,22 @@ internal class IlifePrefsStore(context: Context, private val vault: LearningVaul
     @Suppress("UNCHECKED_CAST")
     override fun readSession(): Array<String?>? = vault?.read()?.let { it as Array<String?> }
 
-    override fun saveSession(phone: String, token: String) {
-        vault?.save(phone, token)
-    }
+    override fun sessionRevision(): Long = vault?.revision() ?: -1L
 
-    override fun forgetSession() {
-        vault?.forget()
-    }
+    // Clear the old projections durably before changing credentials. A process death between
+    // these writes can lose a summary, but cannot attach that summary to a different session.
+    private fun changeSession(expected: Long, action: (LearningVault) -> Boolean): Boolean =
+        NativeExit.gate.use(revision, { app.identityPrefs().getBoolean("pendingLogout", false) }, false) {
+            val active = vault ?: return@use false
+            if (active.revision() != expected) return@use false
+            val cleared = app.services().edit()
+                .remove("waterBillIssue").remove("waterToday").remove("waterCost")
+                .remove("waterPours").remove("waterEstimatedPours").commit()
+            cleared && action(active)
+        }
+
+    override fun saveSession(phone: String, token: String, expected: Long) =
+        changeSession(expected) { it.save(phone, token) }
+
+    override fun forgetSession(expected: Long) = changeSession(expected) { it.forget() }
 }

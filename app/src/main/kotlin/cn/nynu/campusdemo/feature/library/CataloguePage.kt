@@ -14,8 +14,20 @@ internal data class CataloguePage(
 internal fun searchPage(reply: JSONObject, page: Int, previous: CataloguePage?) =
     parsePage(reply, page, previous, search = true)
 
-internal fun shelfPage(reply: JSONObject, page: Int, previous: CataloguePage?) =
-    parsePage(reply, page, previous, search = false)
+internal fun shelfPage(
+    reply: JSONObject,
+    page: Int,
+    previous: CataloguePage?,
+    searchReportsNoCopies: Boolean = false,
+): CataloguePage {
+    // For records with no physical copies, groupitems can return a successful null payload.
+    // Require the selected search row to corroborate it. No live stock count was returned.
+    if (page == 1 && previous == null && searchReportsNoCopies &&
+        reply.opt("success") == true && reply.opt("errCode")?.toString() == "200" &&
+        reply.opt("data") === JSONObject.NULL
+    ) return CataloguePage(emptyList(), 0, page, false)
+    return parsePage(reply, page, previous, search = false)
+}
 
 private fun parsePage(reply: JSONObject, page: Int, previous: CataloguePage?, search: Boolean): CataloguePage {
     val prior = if (page == 1) null else requireNotNull(previous)
@@ -37,7 +49,7 @@ private fun parsePage(reply: JSONObject, page: Int, previous: CataloguePage?, se
             EmptyPage.Malformed -> throw IllegalArgumentException("Incomplete public catalogue page")
         }
     }
-    require(batch.isNotEmpty() || (prior == null && reported == 0))
+    require(batch.isNotEmpty() || (prior == null && count == 0))
     val rows = prior?.rows.orEmpty() + batch
     val hasMore = if (search) {
         // A missing count or zero on a full result can mean that the upstream omitted the total.

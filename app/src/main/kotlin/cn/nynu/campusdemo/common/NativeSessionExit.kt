@@ -72,16 +72,19 @@ internal suspend fun clearIdentity(
     clearRoom: suspend () -> Unit,
     clearWidgets: suspend () -> Unit,
     clearLocal: suspend () -> Boolean,
-    clearCookies: suspend () -> Unit
+    clearCookies: suspend () -> Unit,
+    revokeViews: suspend () -> Boolean = { true }
 ) {
     for (job in writes) job.cancel()
     check(mark(true))
+    val viewsSubmitted = revokeViews()
     for (job in writes) job.cancelAndJoin()
     clearRoom()
     clearWidgets()
     val cleared = clearLocal()
     clearCookies()
     check(cleared)
+    check(viewsSubmitted) { "Launcher did not accept the redacted views" }
     check(mark(false))
 }
 
@@ -95,15 +98,12 @@ internal suspend fun clearNativeIdentity(
                 if (pending) putBoolean("pendingLogout", true) else remove("pendingLogout")
                 commit()
             }
-            if (stored && pending) {
-                // Hide launcher data as soon as logout is journaled, before queued work drains.
-                runCatching { CampusWidget.refreshSaved(app) }
-            }
             stored
         }
     }, clearRoom = clearRoom, clearWidgets = clearWidgets,
         clearLocal = { withContext(Dispatchers.IO) { clearLocal(app) } },
-        clearCookies = { clearCookies() })
+        clearCookies = { clearCookies() },
+        revokeViews = { CampusWidget.revokeSensitiveViews(app) })
 }
 
 private fun clearLocal(app: Application): Boolean {
@@ -115,7 +115,8 @@ private fun clearLocal(app: Application): Boolean {
     val edit = services.edit().clear()
     for ((key, value) in retained) edit.putString(key, value)
     val cleared = edit.commit()
-    return vaults.all { it } && cleared
+    val laundryCleared = cn.nynu.campusdemo.feature.laundry.clearLaundrySessionPrefs(app)
+    return vaults.all { it } && cleared && laundryCleared
 }
 
 private val cookieRemoval = CallbackCleanup()

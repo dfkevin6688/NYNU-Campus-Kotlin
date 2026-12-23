@@ -43,16 +43,17 @@ internal fun HomeLaundryAvailabilityCard(editing: Boolean, compact: Boolean = fa
     DisposableEffect(ctx, refresh) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
             if (k == null || k.startsWith("nativeFavorites") || k == "serviceSubjectId" ||
-                k == "orderId" || k == "homeOrder") revision++
+                k == "orderId" || k == "homeOrder" || k == cn.nynu.campusdemo.feature.laundry.UJING_ORDER_OWNER) revision++
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener); refresh.close() }
     }
-    val deadline = when {
-        !compact || editing -> 0L
-        simulatorFlowsVisible(ctx) -> demoWasherUntil
-        else -> remember(revision) {
-            activeWasherUntil(prefs.getString("orderId", null), prefs.getString("homeOrder", null))
+    val backend = remember(ctx) { cn.nynu.campusdemo.feature.laundry.UjingVaultSessionBackend(ctx) }
+    val deadline by androidx.compose.runtime.produceState(0L, compact, editing, revision) {
+        value = when {
+            !compact || editing -> 0L
+            simulatorFlowsVisible(ctx) -> demoWasherUntil
+            else -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { backend.activeOrderUntil() }
         }
     }
     var countdown by remember(deadline) { mutableStateOf(washerCountdown(deadline, System.currentTimeMillis())) }

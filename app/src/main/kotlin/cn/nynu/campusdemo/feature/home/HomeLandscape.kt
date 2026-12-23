@@ -75,7 +75,7 @@ internal fun HomeLandscape(scene: Scene, plan: DailyPlan, artHeight: Dp, editing
                 style = if (title.length > 5 || artHeight < 380.dp) type.headlineMedium else type.displaySmall,
                 fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (row != null) {
-                listOf(Glyph.pin to row.room.ifBlank { "地点待定" }, Glyph.clock to row.time).forEach { (icon, label) ->
+                listOf(Glyph.pin to row.room.ifBlank { "地点待定" }, Glyph.clock to row.periodLabel()).forEach { (icon, label) ->
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Mark(icon, 16.dp)
                         Text(label, Modifier.padding(start = 7.dp), style = type.bodyMedium, fontSize = 15.sp, maxLines = 3,
