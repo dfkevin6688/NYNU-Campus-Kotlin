@@ -19,14 +19,19 @@
     return courses ? {open:courses} : {};
   }
   if(path.endsWith("/visit/interaction")){
-    const courses=[...document.querySelectorAll("li.course")].filter(c=>c.getClientRects().length && !c.innerText.includes("课程已结束")).map(c=>{
+    const courseFields=[];
+    for(const c of document.querySelectorAll("li.course")){
+      if(!c.getClientRects().length)continue;
+      const text=c.innerText;
+      if(text.includes("课程已结束"))continue;
       const link=c.querySelector('a[href*="stucoursemiddle"]');
-      const starts = c.innerText.match(/开课时间[：:]\s*(\d{4}-\d{2}-\d{2})/);
-      return {starts:starts?.[1] || "",name:c.querySelector(".course-name")?.textContent.trim(),url:link && official(link.href)?.href};
-    });
-    if(courses.some(c=>!c.name||!c.url))return {error:"有课程的作业入口无法识别"};
-    if(courses.length)return {courses};
-    if(/暂无课程|还没有课程/.test(document.body.innerText)) return {courses:[]};
+      const url=link && official(link.href)?.href;
+      const name=c.querySelector(".course-name")?.textContent.trim();
+      if(!name||!url)return {courseFields:null};
+      const starts=text.match(/开课时间[：:]\s*(\d{4}-\d{2}-\d{2})/)?.[1];
+      courseFields.push(starts ? [name,url,starts] : [name,url]);
+    }
+    if(courseFields.length || /暂无课程|还没有课程/.test(document.body.innerText)) return {courseFields};
     return {};
   }
   if(path.endsWith("/mycourse/stu") || path.endsWith("/visit/stucoursemiddle")){

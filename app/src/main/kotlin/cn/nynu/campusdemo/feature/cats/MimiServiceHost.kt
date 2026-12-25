@@ -36,6 +36,7 @@ internal class MimiServiceHost(
         fun postMain(block: () -> Unit)
         fun finishIfAlive()
         fun launchPicker(): Boolean
+        fun launchBatchPicker(): Boolean = false
         fun toast(text: String)
         fun readSeed(): String
         fun origin(): String
@@ -49,9 +50,19 @@ internal class MimiServiceHost(
         val deliver: (String?) -> Unit,
     )
 
+    private data class BatchPhotoPick(
+        val host: MimiNativeSession,
+        val target: MimiNativePanelTarget,
+        val deliver: (List<MimiUploadPhotoDraft>?) -> Unit,
+    )
+
     var nativeMimi by mutableStateOf<MimiNativeSession?>(null)
         private set
+    var uploadQueue by mutableStateOf<MimiUploadQueueAccess?>(null)
+        private set
     private var photoPick: PhotoPick? = null
+    private var batchPhotoPick: BatchPhotoPick? = null
+    private var batchPickerLauncher: (() -> Boolean)? = null
     private var started = false
     @Volatile private var calls: CallScope? = null
 
@@ -67,6 +78,8 @@ internal class MimiServiceHost(
                     calls?.cancel()
                     host.close()
                     nativeMimi = null
+                    uploadQueue?.close()
+                    uploadQueue = null
                     bridge.finishIfAlive()
                 }
             }
@@ -81,6 +94,9 @@ internal class MimiServiceHost(
         val owner = bridge.serviceOwner()
         val binding = CatInstallationBinding.from(appContext)
         val media = MimiNativeMedia(bridge.origin())
+        val baseOrigin = CampusNetworkContract.origin(bridge.origin())
+        val stagedOrigin = CampusNetworkContract.origin(appContext.getString(R.string.mimi_staging_origin))
+        val stagedV2Enabled = baseOrigin != null && baseOrigin == stagedOrigin
         fun current() = bridge.isAlive() && revision == bridge.currentRevision() &&
             scopeValue == bridge.currentEpoch() && key == bridge.scopeKey() && bridge.allowsCallback()
         val callScope = CallScope()
@@ -93,21 +109,51 @@ internal class MimiServiceHost(
             notes = mimiNotes(scopeValue),
             media = media,
         )
-        val host = MimiNativeSession(
+        lateinit var host: MimiNativeSession
+        host = MimiNativeSession(
             scope, binding, storage, media, ::current, validOwner(owner),
             readSeed = { withContext(Dispatchers.IO) { bridge.readSeed() } },
             send = { op, body, isCurrent, reply ->
                 bridge.hostedNetwork()?.mimiNative(op, binding, body, isCurrent, reply, callScope) == true
             },
+            sightingsEnabled = stagedV2Enabled,
+            onPhotoUploadIdempotencyChanged = { enabled ->
+                bridge.postMain {
+                    if (nativeMimi === host) {
+                        val next = if (stagedV2Enabled) {
+                            mimiUploadQueueAccess(appContext, owner, key, scopeValue)?.also {
+                                it.setIdempotencyCapability(enabled)
+                            }
+                        } else null
+                        val previous = uploadQueue
+                        if (previous !== next) {
+                            uploadQueue = next
+                            previous?.close()
+                        }
+                    }
+                }
+            },
         )
         nativeMimi = host
+        val initialQueue = if (stagedV2Enabled) {
+            mimiUploadQueueAccess(appContext, owner, key, scopeValue)?.also { it.setIdempotencyCapability(false) }
+        } else null
+        bridge.postMain {
+            if (nativeMimi === host) {
+                val previous = uploadQueue
+                uploadQueue = initialQueue
+                if (previous !== initialQueue) previous?.close()
+            } else {
+                initialQueue?.close()
+            }
+        }
         appContext.identityPrefs().registerOnSharedPreferenceChangeListener(exitListener)
         appContext.services().registerOnSharedPreferenceChangeListener(exitListener)
         host.start(listOf(scopeValue, key, owner, revision, binding))
     }
 
     fun pickPhoto(host: MimiNativeSession, target: MimiNativePanelTarget, deliver: (String?) -> Unit) {
-        if (!host.panelCurrent(target) || photoPick != null) return
+        if (!host.panelCurrent(target) || photoPick != null || batchPhotoPick != null) return
         photoPick = PhotoPick(host, target, deliver)
         if (!bridge.launchPicker()) {
             photoPick = null
@@ -129,6 +175,67 @@ internal class MimiServiceHost(
             if (!ownsPick()) return@launch
             if (image == null) bridge.toast("无法读取这张照片，请选择其他照片")
             pending.deliver(image)
+        }
+    }
+
+    /**
+     * The sibling page registers the system multi-photo picker and binds its launch closure here.
+     * The bridge default stays a fail-closed fallback when no page-owned launcher is attached.
+     */
+    internal fun attachBatchPickerLauncher(launcher: (() -> Boolean)?) {
+        batchPickerLauncher = launcher
+    }
+
+    fun pickBatchPhotos(
+        host: MimiNativeSession,
+        target: MimiNativePanelTarget,
+        deliver: (List<MimiUploadPhotoDraft>?) -> Unit,
+    ) {
+        if (!host.panelCurrent(target) || photoPick != null || batchPhotoPick != null) return
+        batchPhotoPick = BatchPhotoPick(host, target, deliver)
+        val launched = batchPickerLauncher?.invoke() == true || bridge.launchBatchPicker()
+        if (!launched) {
+            batchPhotoPick = null
+            deliver(null)
+        }
+    }
+
+    fun onBatchPhotoResult(uris: List<Uri>?) {
+        val pending = batchPhotoPick ?: return
+        batchPhotoPick = null
+        fun ownsPick() = nativeMimi === pending.host && pending.host.panelCurrent(pending.target) &&
+            bridge.isAlive()
+        if (!ownsPick()) return
+        if (uris == null || uris.isEmpty()) {
+            pending.deliver(null)
+            return
+        }
+        val selected = uris.take(MIMI_BATCH_MAX_PHOTOS)
+        if (selected.isEmpty()) {
+            pending.deliver(null)
+            return
+        }
+        scope.launch {
+            val drafts = ArrayList<MimiUploadPhotoDraft>(selected.size)
+            var failureNotified = false
+            for (uri in selected) {
+                if (!ownsPick()) return@launch
+                // Capture EXIF before compression strips metadata; each photo keeps only its own facts.
+                val capture = withContext(Dispatchers.IO) { readMimiUploadCapture(appContext, uri) }
+                if (!ownsPick()) return@launch
+                val imageData = readMimiUploadImage(appContext, uri, ::ownsPick)
+                if (!ownsPick()) return@launch
+                if (imageData == null) {
+                    if (!failureNotified) {
+                        failureNotified = true
+                        bridge.toast("有照片无法读取，已跳过")
+                    }
+                    continue
+                }
+                drafts.add(MimiUploadPhotoDraft(imageData, capture))
+            }
+            if (!ownsPick()) return@launch
+            if (drafts.isEmpty()) pending.deliver(null) else pending.deliver(drafts)
         }
     }
 
@@ -173,12 +280,16 @@ internal class MimiServiceHost(
             appContext.services().unregisterOnSharedPreferenceChangeListener(exitListener)
         }
         photoPick = null
+        batchPhotoPick = null
+        batchPickerLauncher = null
         // Creates the lightweight cache object if it was never used, then evicts and unregisters it.
         calls?.cancel()
         calls = null
         runCatching { browse.close() }
         nativeMimi?.close()
         nativeMimi = null
+        uploadQueue?.close()
+        uploadQueue = null
         started = false
     }
 

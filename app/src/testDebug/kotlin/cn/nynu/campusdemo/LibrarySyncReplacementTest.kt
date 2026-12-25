@@ -11,21 +11,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibrarySyncReplacementTest {
-    @Test fun bothJavaEntryShapesUsePlatformActivityAndExplicitHostCallbacks() {
+    @Test fun onlyTheNativeSessionConstructorAcceptsAnOwnedReadAndDirectResultCallback() {
         val host = LibrarySync.Host::class.java
-        val legacy = arrayOf(Activity::class.java, host, FrameLayout::class.java, String::class.java,
-            String::class.java, Boolean::class.javaPrimitiveType!!)
         val type = LibrarySync::class.java
-        assertArrayEquals(arrayOf(Exception::class.java), type.getDeclaredConstructor(*legacy).exceptionTypes)
-        assertArrayEquals(arrayOf(Exception::class.java),
-            type.getDeclaredConstructor(*legacy, BooleanSupplier::class.java).exceptionTypes)
+        val constructor = type.declaredConstructors.single()
+        assertArrayEquals(arrayOf(Activity::class.java, host, FrameLayout::class.java,
+            BooleanSupplier::class.java, LibrarySync.LoanReadLoop::class.java, Function2::class.java),
+            constructor.parameterTypes)
+        assertArrayEquals(arrayOf(Exception::class.java), constructor.exceptionTypes)
         assertEquals(Void.TYPE, type.getDeclaredMethod("start").returnType)
         assertTrue(Modifier.isFinal(type.modifiers))
         assertTrue(type.declaredConstructors.all { constructor ->
             constructor.parameterTypes.none { it.simpleName == "MainActivity" }
         })
         assertTrue(host.isAssignableFrom(ServiceActivity::class.java))
-        assertEquals(Void.TYPE, host.getMethod("libraryReadAbandoned", type).returnType)
+        assertFalse(host.isAssignableFrom(NativeServiceHostActivity::class.java))
+        assertEquals(setOf("allowsLibraryReadPrincipal", "allowsServiceCallback", "schoolVault"),
+            host.declaredMethods.map { it.name }.toSet())
         assertEquals(LearningVault::class.java, host.getMethod("schoolVault").returnType)
         val port = LibrarySync.LoanReadPort::class.java
         assertEquals("LibrarySync" + "$" + "LoanReadPort", port.name.substringAfterLast('.'))
@@ -33,6 +35,13 @@ class LibrarySyncReplacementTest {
         assertEquals(Void.TYPE, LibrarySync.LoanReadLoop::class.java.getMethod(
             "step", String::class.java, port).returnType)
         assertEquals(Void.TYPE, port.getMethod("done", JSONObject::class.java).returnType)
+    }
+
+    @Test fun theLocalPageBridgeExposesNoPersonalLibraryActionsOrLegacyResultCallback() {
+        val retired = setOf("libraryPersonalSync", "libraryPersonalRenew", "verifyLibraryLogin")
+        val bridge = NativeServiceHostActivity.KotlinPageBridge::class.java
+        assertTrue(bridge.methods.none { it.name in retired })
+        assertTrue(ServiceActivity::class.java.methods.none { it.name == "librarySilentResult" })
     }
 
     @Test fun existingLibraryAndCasRoutesKeepTheirExactHostAndPort() {
@@ -62,6 +71,16 @@ class LibrarySyncReplacementTest {
         assertFalse(rules.credentialPage(Page.Cas, "/different"))
         assertFalse(rules.credentialPage(Page.Library, "/authserver/login"))
         assertFalse(rules.credentialPage(Page.Return, "/authserver/login"))
+    }
+
+    @Test fun aHandedOffRenewalKeepsPollingOnLibraryPagesAndBlocksMainFrameLoginNavigation() {
+        val rules = LibrarySyncBoundary
+        assertTrue(rules.navigation(Page.Cas, "https", true, "GET"))
+        assertTrue(rules.navigation(Page.Return, "http", true, "GET"))
+        assertFalse(rules.navigation(Page.Cas, "https", true, "GET", writeHandedOff = true))
+        assertFalse(rules.navigation(Page.Return, "http", true, "GET", writeHandedOff = true))
+        assertFalse(rules.navigation(Page.ReturnOther, "https", true, "GET", writeHandedOff = true))
+        assertTrue(rules.navigation(Page.Library, "https", true, "GET", writeHandedOff = true))
     }
 
     @Test fun wrappedAndPlainObjectsKeepLegacyMeaningAndMalformedInputFails() {

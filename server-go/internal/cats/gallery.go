@@ -20,6 +20,9 @@ type galleryPhotoRow struct {
 	thumb   string
 	browse  string
 	stamp   string
+	area    string
+	areaSrc string
+	capture string
 }
 
 type gallerySnapshot struct {
@@ -109,6 +112,7 @@ func (s *Service) Gallery(ctx context.Context, token, catID string, before *stri
 			_ = ids
 		}
 		photos := make([]any, 0, len(snap.page))
+		today := s.now().In(apputil.Beijing).Format("2006-01-02")
 		for _, row := range snap.page {
 			likes := int64(0)
 			liked := false
@@ -124,7 +128,7 @@ func (s *Service) Gallery(ctx context.Context, token, catID string, before *stri
 				"photo_id":     row.photoID,
 				"thumb":        s.Media.AssetURL("view", row.photoID, row.thumb),
 				"browse":       s.Media.AssetURL("browse", row.photoID, row.browse),
-				"caption":      row.caption,
+				"caption":      publicGalleryCaption(row, today),
 				"likes":        likes,
 				"liked":        liked,
 				"identities":   identities,
@@ -146,6 +150,35 @@ func (s *Service) Gallery(ctx context.Context, token, catID string, before *stri
 		return nil
 	})
 	return out, err
+}
+
+func legacyCaptionArea(caption string) (string, bool) {
+	switch caption {
+	case "拍摄区域：东区":
+		return "east", true
+	case "拍摄区域：中区":
+		return "central", true
+	case "拍摄区域：西区":
+		return "west", true
+	}
+	return "", false
+}
+
+// publicGalleryCaption applies the delayed-public rule to legacy exact-format
+// area captions while keeping ordinary captions unchanged.
+func publicGalleryCaption(row galleryPhotoRow, today string) string {
+	want, legacy := legacyCaptionArea(row.caption)
+	if !legacy {
+		return row.caption
+	}
+	if row.area == "" || row.area != want || row.areaSrc == "legacy_caption" {
+		return ""
+	}
+	date, ok := beijingCaptureDate(row.capture)
+	if !ok || date >= today {
+		return ""
+	}
+	return row.caption
 }
 
 func cursorKey(globalRev int64, catID string, before *string, limit int) string {
@@ -179,8 +212,10 @@ func (s *Service) gallerySnapshot(ctx context.Context, tx *sql.Tx, globalRev int
 	}
 	args = append(args, limit+1)
 	rows, err := tx.QueryContext(ctx,
-		"SELECT p.photo_id,p.caption,p.thumb_revision,p.browse_revision,COALESCE(p.reviewed_at,'') "+
-			"FROM cat_gallery_members m JOIN cat_photos p ON p.photo_id=m.photo_id WHERE m.cat_id=?"+cursor+
+		"SELECT p.photo_id,p.caption,p.thumb_revision,p.browse_revision,COALESCE(p.reviewed_at,''),"+
+			"COALESCE(s.area,''),COALESCE(s.area_source,''),COALESCE(s.captured_at,'') "+
+			"FROM cat_gallery_members m JOIN cat_photos p ON p.photo_id=m.photo_id "+
+			"LEFT JOIN cat_photo_sightings s ON s.photo_id=p.photo_id WHERE m.cat_id=?"+cursor+
 			" ORDER BY COALESCE(p.reviewed_at,'') DESC,p.photo_id DESC LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -188,7 +223,8 @@ func (s *Service) gallerySnapshot(ctx context.Context, tx *sql.Tx, globalRev int
 	var all []galleryPhotoRow
 	for rows.Next() {
 		var r galleryPhotoRow
-		if err := rows.Scan(&r.photoID, &r.caption, &r.thumb, &r.browse, &r.stamp); err != nil {
+		if err := rows.Scan(&r.photoID, &r.caption, &r.thumb, &r.browse, &r.stamp,
+			&r.area, &r.areaSrc, &r.capture); err != nil {
 			rows.Close()
 			return nil, err
 		}

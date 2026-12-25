@@ -55,12 +55,6 @@ func adminNow() string { return time.Now().Format(time.RFC3339) }
 
 func (s *Server) adminAPIGet(w http.ResponseWriter, r *http.Request, parts []string) {
 	switch parts[0] {
-	case "session":
-		adminAPIJSON(w, 200, map[string]any{
-			"authenticated": true, "username": "admin", "csrf": s.admin.CSRF(),
-			"api_version": adminAPIVersion, "service_version": adminAPIServiceVersion,
-			"generated_at": adminNow(),
-		})
 	case "capabilities":
 		s.adminGetCapabilities(w, r)
 	case "summary":
@@ -70,6 +64,8 @@ func (s *Server) adminAPIGet(w http.ResponseWriter, r *http.Request, parts []str
 			s.adminGetCats(w, r)
 		} else if len(parts) == 2 {
 			s.adminGetCat(w, r, parts[1])
+		} else if len(parts) == 3 && parts[2] == "sightings" {
+			s.adminGetCatSightings(w, r, parts[1])
 		} else {
 			adminAPIErr(w, 404, "not_found", "route not found")
 		}

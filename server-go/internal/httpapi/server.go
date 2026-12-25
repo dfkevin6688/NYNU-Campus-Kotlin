@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,21 +24,24 @@ import (
 
 // Server holds every dependency of the HTTP layer.
 type Server struct {
-	cfg       *config.Config
-	db        *database.DB
-	media     *media.Store
-	cats      *cats.Service
-	fb        *feedback.Service
-	upd       *update.Service
-	admin     *admin.Handler
-	hdRoot    string
-	baseRoot  string
-	ident     campusmap.IdentityProvider
-	limiter   *rateLimiter
-	monitor   *monitor.Metrics
-	uploadSem chan struct{}
-	logger    *slog.Logger
-	startedAt time.Time
+	cfg           *config.Config
+	db            *database.DB
+	media         *media.Store
+	cats          *cats.Service
+	fb            *feedback.Service
+	upd           *update.Service
+	admin         *admin.Handler
+	adminSessions *adminSessions
+	hdRoot        string
+	baseRoot      string
+	ident         campusmap.IdentityProvider
+	limiter       *rateLimiter
+	monitor       *monitor.Metrics
+	uploadSem     chan struct{}
+	logger        *slog.Logger
+	startedAt     time.Time
+	idemMu        sync.Mutex
+	idemLocks     map[string]*idempotencyLock
 }
 
 // acquireUpload reserves one of the bounded in-flight upload slots. It rejects
@@ -77,9 +81,11 @@ func NewServer(cfg *config.Config, db *database.DB, store *media.Store, catSvc *
 		cfg: cfg, db: db, media: store, cats: catSvc, fb: fbSvc, upd: updSvc,
 		hdRoot: cfg.HDDir, baseRoot: cfg.MapBaseDir, ident: ident, limiter: newRateLimiter(), monitor: mon,
 		uploadSem: make(chan struct{}, workers+queue), logger: logger, startedAt: time.Now(),
+		idemLocks: map[string]*idempotencyLock{},
 	}
 	s.admin = admin.NewHandler(cfg, db, catSvc, updSvc, store, logger)
 	s.admin.SetMonitor(mon)
+	s.adminSessions = newAdminSessions()
 	return s
 }
 
@@ -133,6 +139,10 @@ func (s *Server) Router() http.Handler {
 
 func (s *Server) v2Any(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
+		if isDesktopAdminToken(r) {
+			adminAPIErr(w, 403, "permission_denied", "Use the desktop admin API")
+			return
+		}
 		s.handleMimi(w, r)
 		return
 	}
@@ -209,10 +219,15 @@ func (s *Server) adminThumb(w http.ResponseWriter, r *http.Request) {
 	s.admin.ServeThumb(w, r, id)
 }
 
-// requireAdmin enforces HTTP Basic auth for admin surfaces (constant time).
+// requireAdmin protects every legacy administrative surface.
 func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	if adminAuthOK(r, s.cfg.AdminPassword) {
-		return true
+	w.Header().Set("Cache-Control", "no-store")
+	if p, ok := s.adminIdentity(r); ok {
+		if p.Role == roleSuper {
+			return true
+		}
+		adminAPIErr(w, 403, "permission_denied", "需要超级管理员权限")
+		return false
 	}
 	replyJSON(w, 401, map[string]any{"error": "请登录管理后台"},
 		[2]string{"WWW-Authenticate", `Basic realm="` + config.AdminBasicRealm + `"`})

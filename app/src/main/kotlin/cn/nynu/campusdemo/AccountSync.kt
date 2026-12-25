@@ -149,7 +149,9 @@ internal class AccountSync private constructor(
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!context.school && view === web && url == view.url) context.schedule()
+                if (view !== web || url != view.url) return
+                if (context.school) (activeFlow as? SchoolSyncFlow)?.onPageCommitVisible(url)
+                else context.schedule()
             }
 
             override fun onPageFinished(view: WebView, url: String) {

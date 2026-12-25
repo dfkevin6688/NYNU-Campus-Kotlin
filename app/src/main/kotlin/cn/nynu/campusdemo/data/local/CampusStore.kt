@@ -40,6 +40,8 @@ internal interface CampusDao {
     @Query("SELECT * FROM academics WHERE owner = :owner AND topic = :topic")
     suspend fun academic(owner: String, topic: String): AcademicCache?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun save(cache: AcademicCache)
+    @Query("DELETE FROM academics WHERE owner = :owner AND topic = :topic")
+    suspend fun dropAcademic(owner: String, topic: String)
     @Query("DELETE FROM academics") suspend fun dropAcademics()
     @Query("SELECT * FROM session WHERE id = 1") suspend fun session(): Session?
     @Query("SELECT * FROM terms WHERE owner = :owner ORDER BY term DESC LIMIT 1")

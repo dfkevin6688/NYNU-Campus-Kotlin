@@ -67,12 +67,13 @@ var v2Routes = map[string]*v2Route{
 	"catalog": {Op: "catalog", Legacy: "/v1/cats/catalog", Quota: 120, Fn: "@catalog", Status: 200, Args: []v2Arg{
 		opt("cover_ids", nil)}},
 	"updates": {Op: "updates", Legacy: "/v1/cats/updates", Quota: 120, Fn: "cat_updates", Status: 200, Args: []v2Arg{
-		opt("known", nil), opt("version", nil)}},
+		opt("known", nil), opt("version", nil), opt("sightings_cat_id", nil)}},
 	"detail": {Op: "detail", Legacy: "/v1/cats/catalog", Quota: 120, Fn: "@detail", Status: 200, Args: []v2Arg{
 		req("cat_id")}},
 	"gallery": {Op: "gallery", Legacy: "/v1/cats/gallery", Quota: 60, Fn: "@gallery", Status: 200, Args: []v2Arg{
 		req("cat_id"), opt("before", nil), opt("limit", int64(6)), opt("revision", nil)}},
-	"ranking": {Op: "ranking", Legacy: "/v1/cats/ranking", Quota: 120, Fn: "cat_ranking", Status: 200},
+	"ranking":   {Op: "ranking", Legacy: "/v1/cats/ranking", Quota: 120, Fn: "cat_ranking", Status: 200},
+	"sightings": {Op: "sightings", Legacy: "/v1/cats/sightings", Quota: 60, Fn: "@sightings", Status: 200, Args: []v2Arg{req("cat_id"), opt("limit", int64(20)), opt("cursor", nil), opt("sightings_version", nil)}},
 	"vote": {Op: "vote", Legacy: "/v1/cats/vote", Quota: 60, Fn: "cat_vote", Status: 200, Args: []v2Arg{
 		req("cat_id"), opt("cat_name", ""), opt("votes", int64(1)), opt("cancel", false)}},
 	"photo/original": {Op: "photo/original", Legacy: "/v1/cats/photo", Quota: 240, Fn: "@original", Status: 200, Args: []v2Arg{
@@ -83,7 +84,7 @@ var v2Routes = map[string]*v2Route{
 		req("photo_id"), req("liked")}},
 	"photos": {Op: "photos", Legacy: "/v1/cats/photos", Quota: 12, Fn: "save_cat_photo", Status: 202, Large: true, Args: []v2Arg{
 		opt("cat_id", ""), opt("cat_name", ""), req("image"), opt("caption", ""), opt("raw", false),
-		opt("direct", false), opt("marks", nil), opt("unknown_cats", false)}},
+		opt("direct", false), opt("marks", nil), opt("unknown_cats", false), opt("sighting", nil)}},
 	"submissions": {Op: "submissions", Legacy: "/v1/cats/submissions", Quota: 60, Fn: "my_submissions", Status: 200},
 	"photo/cancel": {Op: "photo/cancel", Legacy: "/v1/cats/photo/cancel", Quota: 24, Fn: "cancel_submission", Status: 200, Args: []v2Arg{
 		req("photo_id")}},
@@ -268,8 +269,12 @@ func validateV2(op string, spec *v2Route, data map[string]any) (string, map[stri
 			if !emptyAllowed && !nullAllowed && !matchRe(reMimiCat, v) {
 				return "", nil, apierr.Invalid(k)
 			}
-		case k == "photo_id" || k == "task_id" || k == "ticket" || k == "legacy_token" || k == "before" || k == "revision" || k == "version":
-			if (k == "before" || k == "revision" || k == "version") && v == nil {
+		case k == "sightings_cat_id":
+			if v != nil && !matchRe(reMimiCat, v) {
+				return "", nil, apierr.Invalid(k)
+			}
+		case k == "photo_id" || k == "task_id" || k == "ticket" || k == "legacy_token" || k == "before" || k == "cursor" || k == "revision" || k == "version" || k == "sightings_version":
+			if (k == "before" || k == "cursor" || k == "revision" || k == "version" || k == "sightings_version") && v == nil {
 				continue
 			}
 			if (k == "revision" || k == "version") && v == "" && op != "admin/photo/identities" {
@@ -282,6 +287,18 @@ func validateV2(op string, spec *v2Route, data map[string]any) (string, map[stri
 			switch k {
 			case "before":
 				pattern = reMimiCursor
+			case "cursor":
+				s, ok := v.(string)
+				if !ok || !sightingCursorPattern.MatchString(s) {
+					return "", nil, apierr.Invalid(k)
+				}
+				continue
+			case "sightings_version":
+				s, ok := v.(string)
+				if !ok || !sightingVersionPattern.MatchString(s) {
+					return "", nil, apierr.Invalid(k)
+				}
+				continue
 			case "revision":
 				pattern = reMimiRev
 			case "ticket":
@@ -309,7 +326,7 @@ func validateV2(op string, spec *v2Route, data map[string]any) (string, map[stri
 			lo, hi := int64(0), int64(0)
 			switch k {
 			case "limit":
-				lo, hi = 1, 24
+				lo, hi = 1, 100
 			case "offset":
 				lo, hi = 0, 2147483647
 			case "votes":
@@ -366,6 +383,14 @@ func validateV2(op string, spec *v2Route, data map[string]any) (string, map[stri
 		case k == "known":
 			if !validKnown(v) {
 				return "", nil, apierr.Invalid(k)
+			}
+		case k == "sighting":
+			if v != nil {
+				parsed, ok := parseSighting(v, nil)
+				if !ok {
+					return "", nil, apierr.Invalid(k)
+				}
+				args["parsed_sighting"] = parsed
 			}
 		case k == "note" && v == nil:
 			continue
@@ -623,6 +648,45 @@ func (s *Server) handleMimi(w http.ResponseWriter, r *http.Request) {
 	}
 	channel := r.Header.Get("X-NYNU-Channel")
 	clientPkg, clientChannel := auth.ClientMetadata(pkg, channel)
+	if op == "photos" {
+		key := r.Header.Get("Idempotency-Key")
+		if key != "" {
+			if !uploadKey(key) {
+				v2Error(w, apierr.Invalid("idempotency_key"))
+				return
+			}
+			principal := "v2:" + auth.DeviceHash(token)
+			digest, derr := v2UploadRequestDigest(args)
+			if derr != nil {
+				s.logger.Error("idempotency digest failed", "request_id", RequestIDFrom(ctx), "error", derr)
+				v2Error(w, apierr.New(500, "internal_error", "internal", "请求暂时无法处理"))
+				return
+			}
+			release := s.lockIdempotency(principal + "\x00" + key)
+			defer release()
+			res, status, found, rerr := s.readIdempotency(ctx, principal, key, digest)
+			if rerr != nil {
+				var ae *apierr.Error
+				if errors.As(rerr, &ae) {
+					v2Error(w, ae)
+				} else {
+					s.logger.Error("idempotency lookup failed", "request_id", RequestIDFrom(ctx), "error", rerr)
+					v2Error(w, apierr.New(500, "internal_error", "internal", "请求暂时无法处理"))
+				}
+				return
+			}
+			if found {
+				if status < 200 || status > 299 {
+					status = 202
+				}
+				v2OK(w, status, publicValues(res))
+				return
+			}
+			args["idempotency_principal"] = principal
+			args["idempotency_key"] = key
+			args["idempotency_sha"] = digest
+		}
+	}
 	res, mediaPath, derr := s.dispatchV2(ctx, op, spec, token, args, clientPkg, clientChannel)
 	if derr != nil {
 		mapped := mapV2Error(op, derr)
@@ -713,7 +777,7 @@ func (s *Server) dispatchV2(ctx context.Context, op string, spec *v2Route, token
 						return err
 					}
 				}
-				out = map[string]any{"code": dev.Code, "role": dev.Role, "status": dev.Status, "identity_migrated": true}
+				out = map[string]any{"code": dev.Code, "role": dev.Role, "status": dev.Status, "identity_migrated": true, "photo_upload_idempotency": true}
 				return nil
 			})
 			return out, "", err
@@ -722,7 +786,7 @@ func (s *Server) dispatchV2(ctx context.Context, op string, spec *v2Route, token
 		if err != nil {
 			return nil, "", err
 		}
-		return map[string]any{"code": dev.Code, "role": dev.Role, "status": dev.Status}, "", nil
+		return map[string]any{"code": dev.Code, "role": dev.Role, "status": dev.Status, "photo_upload_idempotency": true}, "", nil
 	case "photos":
 		raw, _ := args["raw"].(bool)
 		direct, _ := args["direct"].(bool)
@@ -731,10 +795,30 @@ func (s *Server) dispatchV2(ctx context.Context, op string, spec *v2Route, token
 		if args["marks"] != nil {
 			marks = args["marks"]
 		}
+		parsedSighting, _ := args["parsed_sighting"].(*cats.SightingInput)
 		res, err := s.cats.SavePhoto(ctx, cats.SavePhotoInput{
 			Token: token, CatID: str("cat_id"), CatName: str("cat_name"), Image: str("image"),
 			Caption: str("caption"), Raw: raw, Direct: direct, Marks: marks, UnknownCats: unknown, StrictDirect: true,
+			Sighting:             parsedSighting,
+			IdempotencyPrincipal: str("idempotency_principal"), IdempotencyKey: str("idempotency_key"),
+			IdempotencySHA: str("idempotency_sha"),
 		})
+		return res, "", err
+	case "sightings":
+		dev, err := s.cats.AuthReadDevice(ctx, token, pkg, channel)
+		if err != nil {
+			return nil, "", err
+		}
+		if dev.Status != "active" {
+			return nil, "", apierr.Forbidden("device blocked")
+		}
+		limit := 20
+		if n, ok := strictInt(args["limit"]); ok {
+			limit = int(n)
+		}
+		cursor, _ := args["cursor"].(string)
+		version, _ := args["sightings_version"].(string)
+		res, err := s.cats.PublicSightingsPage(ctx, str("cat_id"), limit, cursor, version)
 		return res, "", err
 	case "updates":
 		knownRaw, _ := args["known"].(map[string]any)
@@ -754,7 +838,18 @@ func (s *Server) dispatchV2(ctx context.Context, op string, spec *v2Route, token
 			versionPtr = &v
 		}
 		res, err := s.cats.Catalog(ctx, token, known, true, nil, versionPtr)
-		return res, "", err
+		if err != nil {
+			return nil, "", err
+		}
+		if cid, ok := args["sightings_cat_id"]; ok && cid != nil {
+			catID, _ := cid.(string)
+			version, verr := s.cats.PublicSightingsVersion(ctx, catID)
+			if verr != nil {
+				return nil, "", verr
+			}
+			res["sightings_version"] = version
+		}
+		return res, "", nil
 	case "ranking":
 		res, err := s.cats.Ranking(ctx, token)
 		return res, "", err

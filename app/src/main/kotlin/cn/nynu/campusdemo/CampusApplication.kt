@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import android.app.Application
 import android.content.SharedPreferences
+import cn.nynu.campusdemo.feature.power.PowerDailyRefreshScheduler
 
 /**
  * Keeps Android's per-app night mode (API 31+) in sync with the stored appearance preference so
@@ -21,6 +22,9 @@ class CampusApplication : Application() {
             !key.startsWith("native.dorm.") && !key.startsWith("meter.") && !key.startsWith("water"))
             return@OnSharedPreferenceChangeListener
         CampusWidget.refreshSaved(this)
+        if (key == null || key == "scope" || key.startsWith("native.dorm.v1.")) {
+            PowerDailyRefreshScheduler.scheduleNext(this)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -34,6 +38,10 @@ class CampusApplication : Application() {
         getSharedPreferences("ujing", 0).registerOnSharedPreferenceChangeListener(widgetListener)
         services().registerOnSharedPreferenceChangeListener(appearanceListener)
         CampusWindowTheme.syncSystemNightMode(this)
+        val prefs = services()
+        if (prefs.contains("scope") || prefs.contains("guest_scope")) {
+            PowerDailyRefreshScheduler.scheduleNext(this)
+        }
         if (identityPrefs().getBoolean("pendingLogout", false)) CampusWidget.refreshSaved(this)
     }
 }

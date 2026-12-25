@@ -15,7 +15,6 @@ import java.net.URLEncoder
 import java.util.Arrays
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer
-import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -24,28 +23,20 @@ internal class LibrarySync @Throws(Exception::class) constructor(
     activity: Activity,
     private val callbacksHost: Host,
     root: FrameLayout,
-    private val requestId: String,
-    ids: String?,
-    private val renew: Boolean,
-    readSource: BooleanSupplier?
+    private val readSource: BooleanSupplier,
+    loanRead: LoanReadLoop?,
+    private val onResult: (JSONObject?, String) -> Unit,
 ) : WebViewSyncBase<Activity>(activity, root) {
 
-    @Throws(Exception::class)
-    constructor(activity: Activity, callbacksHost: Host, root: FrameLayout, requestId: String, ids: String?, renew: Boolean) :
-        this(activity, callbacksHost, root, requestId, ids, renew, null)
-
-    /** Existing official-reader callbacks; policy and request ownership stay with the caller. */
+    /** The caller supplies the official login vault and current account checks. */
     interface Host {
-        fun nativeLibraryRenewAttempt(): BooleanSupplier?
-        fun nativeLibraryLoanRead(reader: String): LoanReadLoop?
-        fun libraryReadAbandoned(source: LibrarySync)
         fun allowsLibraryReadPrincipal(account: String?): Boolean
         fun allowsServiceCallback(): Boolean
         fun schoolVault(): LearningVault?
-        fun librarySilentResult(id: String, renew: Boolean, data: JSONObject?, issue: String?)
     }
 
     interface LoanReadLoop {
+        val writeHandedOff: Boolean get() = false
         fun navigating()
         fun ready(address: String)
         fun step(address: String, port: LoanReadPort)
@@ -60,14 +51,8 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         fun done(data: JSONObject)
     }
 
-    private val readSource = if (renew) null else readSource
-    private val ids = ids.orEmpty()
-    private val renewAttempt = if (renew) callbacksHost.nativeLibraryRenewAttempt() else null
-    private val reader = script(if (renew) "library-renew-reader.js" else "library-loan-reader.js")
     private val librarySubmit = asset("library-submit.js")
-    private val loanRead = if (renew) null else callbacksHost.nativeLibraryLoanRead(reader)
-    private var renewHandedOff = false
-    private var injected = false
+    private val loanRead = loanRead ?: LibraryLoanReadLoop(script("library-loan-reader.js"))
     private var loginAttempted = false
     private var submitting = false
     private var submitted = false
@@ -79,57 +64,56 @@ internal class LibrarySync @Throws(Exception::class) constructor(
     private var pendingAccount: String? = null
     private var pendingPassword: String? = null
 
+    private fun ownsRead(): Boolean = readSource.asBoolean && callbacksHost.allowsServiceCallback()
+
     private fun currentPersonalRead(): Boolean {
-        if (readSource?.asBoolean != false) return true
+        if (ownsRead()) return true
         close()
-        callbacksHost.libraryReadAbandoned(this)
         return false
     }
 
     private fun matchingSavedPrincipal(account: String): Boolean =
-        readSource == null || callbacksHost.allowsLibraryReadPrincipal(account)
+        callbacksHost.allowsLibraryReadPrincipal(account)
 
     fun start() {
         if (!currentPersonalRead()) return
-        AccountSync.debug("library start renew=$renew")
+        AccountSync.debug("library start")
         val view = createWebView(WebViewSyncBase.MOBILE_UA)
         web = view
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (view !== web) return true
-                if (readSource?.asBoolean == false) {
+                if (!ownsRead()) {
                     callbacks.post { if (view === web) currentPersonalRead() }
                     return true
                 }
                 val url = request.url
-                if (LibrarySyncBoundary.navigation(pageOf(url), url.scheme, request.isForMainFrame, request.method))
-                    return false
-                if (request.isForMainFrame) callbacks.post { if (view === web) finish("blocked") }
+                val page = pageOf(url)
+                val mainFrame = request.isForMainFrame
+                if (LibrarySyncBoundary.navigation(page, url.scheme, mainFrame, request.method, loanRead.writeHandedOff)) return false
+                if (mainFrame) callbacks.post {
+                    if (view === web) finish(if (loanRead.writeHandedOff) "response" else "blocked")
+                }
                 return true
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                if (view === web) loanRead?.navigating()
+                if (view === web) loanRead.navigating()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (view !== web || !currentPersonalRead()) return
+                if (view !== web || url != view.url || !currentPersonalRead()) return
                 val uri = Uri.parse(url)
                 val page = pageOf(uri)
                 // Do not record a URL which can carry a ticket.
                 AccountSync.debug("library page " + uri.host)
-                if (page == LibrarySyncBoundary.Page.Blocked) {
-                    finish(if (renewHandedOff) "renew-unknown" else "blocked")
+                if (loanRead.writeHandedOff && page != LibrarySyncBoundary.Page.Library) {
+                    finish("response")
+                } else if (page == LibrarySyncBoundary.Page.Blocked) {
+                    finish("blocked")
                 } else if (page == LibrarySyncBoundary.Page.Library) {
-                    if (loanRead != null) {
-                        if (url != view.url) return
-                        loanRead.ready(url)
-                    } else if (!renewHandedOff) {
-                        injected = false
-                    }
+                    loanRead.ready(url)
                     schedule(250L)
-                } else if (renewHandedOff) {
-                    finish("renew-unknown")
                 } else if (page == LibrarySyncBoundary.Page.Cas) {
                     if (!submitted) submitCredentials()
                 } else if (page == LibrarySyncBoundary.Page.Return) {
@@ -177,65 +161,21 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         val url = source.url
         if (url == null) { schedule(300L); return }
         if (pageOf(Uri.parse(url)) != LibrarySyncBoundary.Page.Library) {
-            if (loginAttempted && SystemClock.elapsedRealtime() > loginDeadline) finish("login")
+            if (loanRead.writeHandedOff) finish("response")
+            else if (loginAttempted && SystemClock.elapsedRealtime() > loginDeadline) finish("login")
             else schedule(400L)
             return
         }
-        if (loanRead != null) {
-            loanRead.step(url, object : LoanReadPort {
-                override fun active() = web === source && url == source.url && callbacksHost.allowsServiceCallback() &&
-                    readSource?.asBoolean != false
-                override fun evaluate(script: String, callback: Consumer<String?>) {
-                    source.evaluateJavascript(script, callback::accept)
-                }
-                override fun wake(ms: Long) = schedule(ms)
-                override fun officialLogin() = startLogin()
-                override fun error(code: String) = finish(code)
-                override fun done(data: JSONObject) = finish(data)
-            })
-            return
-        }
-        if (!injected) {
-            if (renewAttempt != null) {
-                if (!renewAttempt.asBoolean) { finish("renew-unknown"); return }
-                renewHandedOff = true
+        loanRead.step(url, object : LoanReadPort {
+            override fun active() = web === source && url == source.url && ownsRead()
+            override fun evaluate(script: String, callback: Consumer<String?>) {
+                source.evaluateJavascript(script, callback::accept)
             }
-            injected = true
-            AccountSync.debug("library inject reader (len=" + reader.length + ")")
-            val body = reader.trim { it <= ' ' }
-            val call = if (renew) "($body)($ids)" else body
-            source.evaluateJavascript(
-                "window.__nynuLib=null;$call.then(v=>{window.__nynuLib=v})" +
-                    ".catch(()=>{window.__nynuLib={error:'response'}});void 0"
-            ) { if (source === web) schedule(300L) }
-            return
-        }
-        source.evaluateJavascript("window.__nynuLib || null") { value ->
-            if (source !== web) return@evaluateJavascript
-            if (value == "null") {
-                source.evaluateJavascript("String(window.__nynuLibStage || 'none')") { stage ->
-                    AccountSync.debug("library stage $stage")
-                }
-                schedule(300L)
-                return@evaluateJavascript
-            }
-            if (value == null || value.length > if (renew) MAX_RESULT else LibraryLoanContract.MAX_RAW_RESULT) {
-                finish("response")
-                return@evaluateJavascript
-            }
-            try {
-                val data = if (renew) JSONObject(value) else LibraryLoanContract.read(value)
-                AccountSync.debug("library response parsed bytes=" + value.length)
-                if (data.has("error")) {
-                    if (data.optString("error") == "login" && !renewHandedOff) startLogin()
-                    else finish(if (renewHandedOff) "renew-unknown" else data.optString("error"))
-                } else {
-                    finish(data)
-                }
-            } catch (_: JSONException) {
-                finish("response")
-            }
-        }
+            override fun wake(ms: Long) = schedule(ms)
+            override fun officialLogin() = startLogin()
+            override fun error(code: String) = finish(code)
+            override fun done(data: JSONObject) = finish(data)
+        })
     }
 
     private fun startLogin() {
@@ -338,7 +278,7 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         if (web == null || !currentPersonalRead()) return
         AccountSync.debug("library finish issue=$issue")
         close()
-        callbacksHost.librarySilentResult(requestId, renew, null, issue)
+        onResult(null, issue)
     }
 
     private fun finish(data: JSONObject) {
@@ -346,7 +286,7 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         AccountSync.debug("library finish ok bytes=" + data.toString().length)
         try { CookieManager.getInstance().flush() } catch (_: Exception) { }
         close()
-        callbacksHost.librarySilentResult(requestId, renew, data, "")
+        onResult(data, "")
     }
 
     private fun clearPending() {
@@ -355,10 +295,9 @@ internal class LibrarySync @Throws(Exception::class) constructor(
     }
 
     override fun onClosed() {
-        loanRead?.navigating()
+        loanRead.navigating()
         clearPending()
         completingSso = false
-        injected = false
     }
 
     private fun pageOf(uri: Uri) =
@@ -366,7 +305,6 @@ internal class LibrarySync @Throws(Exception::class) constructor(
 
     private companion object {
         const val LIMIT = 60_000L
-        const val MAX_RESULT = 40_000
     }
 }
 
@@ -398,8 +336,9 @@ internal object LibrarySyncBoundary {
         }
     }
 
-    fun navigation(page: Page, scheme: String?, mainFrame: Boolean, method: String) =
-        page != Page.Blocked && (!scheme.equals("http", ignoreCase = true) || mainFrame && method == "GET")
+    fun navigation(page: Page, scheme: String?, mainFrame: Boolean, method: String, writeHandedOff: Boolean = false) =
+        page != Page.Blocked && (!mainFrame || !writeHandedOff || page == Page.Library) &&
+            (!scheme.equals("http", ignoreCase = true) || mainFrame && method == "GET")
 
     fun credentialPage(page: Page, path: String?) = page == Page.Cas && path == CAS_PATH
 

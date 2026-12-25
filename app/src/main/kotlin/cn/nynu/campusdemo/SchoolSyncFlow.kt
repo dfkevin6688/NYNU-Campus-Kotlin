@@ -9,6 +9,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.time.Instant
 import org.json.JSONObject
 
 /** School sync: campus/portal entry, CAS credentials, session renewal, and academic reads. */
@@ -25,13 +26,21 @@ internal class SchoolSyncFlow(
     private var schoolCasSubmission: SchoolCasSubmission? = null
     private var schoolCasDenied = false
     private var schoolCasRejectionReading = false
-    private var readingSchedule = false
+    private val academicDocument = SchoolAcademicDocument()
+    private var academicPoll: Runnable? = null
+    private var portalEntryAttempt: SchoolDocument? = null
+    private var scheduleCalendar: SchoolScheduleCalendar? = null
+    private var decodedTimetable: JSONObject? = null
     private var schoolAuthenticated = false
     private var reusedSession = false
     private var sessionRetried = false
     private var schoolRecoveryPending = false
     private var forceSchoolRenew = false
-    private var directSchoolEntry = false
+    private val portalFallback = SchoolPortalFallback(
+        { ctx.callbacks.post(it) },
+        { action, delay -> ctx.callbacks.postDelayed(action, delay) },
+        { ctx.callbacks.removeCallbacks(it) },
+    )
     private val academicEntry = ctx.asset("academic-entry.js")
     private val schoolPortalNotice = ctx.asset("school-portal-notice.js")
     private val academicParsers by lazy { ctx.asset("parsers.js") }
@@ -39,10 +48,7 @@ internal class SchoolSyncFlow(
         "(function(){" + academicParsers + "\nreturn (" +
             WebViewSyncBase.body(ctx.asset("academic-reader.js")) + ");})()"
     }
-    private val reader by lazy {
-        "(async()=>{" + academicParsers + "\n" + ctx.asset("calendar.js") + "\nreturn (" +
-            WebViewSyncBase.body(ctx.asset("portal-reader.js")) + ");})()"
-    }
+    private val portalReader by lazy { standalonePageReader(ctx.asset("portal-reader.js")) }
 
     override fun start() {
         val browser = ctx.web ?: return
@@ -59,11 +65,41 @@ internal class SchoolSyncFlow(
     }
 
     override fun onPageStarted(url: String) {
-        readingSchedule = false
+        cancelAcademicPoll()
+        academicDocument.onStarted(ctx.generation, url)
+        portalEntryAttempt = null
+        scheduleCalendar = null
+        decodedTimetable = null
     }
 
     override fun onPageFinished(url: String) {
-        ctx.schedule(50)
+        if (isAcademicHome(Uri.parse(url)) && !schoolCasDenied) {
+            onAcademicHomeReady(url, committed = false)
+        } else ctx.schedule(50)
+    }
+
+    fun onPageCommitVisible(url: String) {
+        if (isAcademicHome(Uri.parse(url))) onAcademicHomeReady(url, committed = true)
+    }
+
+    private fun isAcademicHome(uri: Uri): Boolean =
+        uri.path?.endsWith(SCHOOL_ACADEMIC_HOME_SUFFIX) == true && ctx.allowed(uri) &&
+            (uri.host == SyncContext.SCHOOL_PORTAL_HOST || uri.host == SyncContext.SCHOOL_CAMPUS_HOST)
+
+    private fun onAcademicHomeReady(url: String, committed: Boolean) {
+        val browser = ctx.web ?: return
+        if (browser.url != url || schoolCasDenied || schoolRecoveryPending || ctx.expired()) return
+        val needsCampusLogin = ctx.campusEntry && ctx.explicitCredentials && !campusLoginOpened
+        if (committed && needsCampusLogin) return
+        val document = SchoolDocument(ctx.generation, url.substringBefore('#'))
+        if (!academicDocument.begin(document, committed)) return
+        ctx.timers.stopPolling()
+        if (needsCampusLogin) {
+            openSchoolCampusLogin()
+            return
+        }
+        portalFallback.cancel()
+        readAcademicHome(browser, document, committed)
     }
 
     override fun onRead(uri: Uri, path: String, current: Int) {
@@ -80,9 +116,9 @@ internal class SchoolSyncFlow(
             }
             return
         }
-        if (!schoolAuthenticated) ctx.events.syncStage("login")
         when {
             path.endsWith(SCHOOL_AUTH_LOGIN_SUFFIX) -> {
+                if (!schoolAuthenticated) ctx.events.syncStage("login")
                 if (ctx.campusEntry && (uri.host != SyncContext.SCHOOL_AUTH_HOST ||
                         uri.getQueryParameter("service") != SCHOOL_CAMPUS_CAS)) {
                     ctx.finish(null, "校内教务的统一认证入口发生变化，请重试", false)
@@ -103,14 +139,7 @@ internal class SchoolSyncFlow(
                 if (restartSavedSchoolSession()) return
                 ctx.finish(null, "教务会话已过期，请在「我的」重新登录校园账号", true)
             }
-            path.endsWith(SCHOOL_ACADEMIC_HOME_SUFFIX) -> {
-                if (ctx.campusEntry && ctx.explicitCredentials && !campusLoginOpened) {
-                    openSchoolCampusLogin()
-                    return
-                }
-                directSchoolEntry = false
-                readAcademicHome(browser, current)
-            }
+            isAcademicHome(uri) -> Unit // The committed/finished document owns its reader.
             else -> {
                 if (retrySchoolPortal()) return
                 ctx.events.syncStage("open")
@@ -156,7 +185,14 @@ internal class SchoolSyncFlow(
         return true
     }
 
-    override fun onClosed() = Unit
+    override fun onClosed() {
+        portalFallback.cancel()
+        cancelAcademicPoll()
+        academicDocument.clear()
+        portalEntryAttempt = null
+        scheduleCalendar = null
+        decodedTimetable = null
+    }
 
     override fun readBlocked(): Boolean = schoolRecoveryPending
 
@@ -194,9 +230,9 @@ internal class SchoolSyncFlow(
         val enter = Runnable { if (view === ctx.web && !ctx.expired()) view.loadUrl(SCHOOL_PORTAL) }
         reusedSession = password.isEmpty() && hasSchoolSession()
         if (reusedSession) {
-            directSchoolEntry = true
+            ctx.events.syncStage("open")
+            portalFallback.arm { if (view === ctx.web) retrySchoolPortal() }
             view.loadUrl(SCHOOL_ACADEMIC_HOME)
-            ctx.callbacks.postDelayed({ if (view === ctx.web && !readingSchedule) retrySchoolPortal() }, 8_000L)
         } else if (password.isEmpty()) enter.run()
         else clearSchoolSession(enter)
     }
@@ -212,14 +248,18 @@ internal class SchoolSyncFlow(
         val allowed = ctx::allowed
         if (campusEntry || !allowed(entry)) return false
         return SchoolLoginPolicy.mayRetryEntry(request.method, SCHOOL_ACADEMIC_HOME == entry.toString(),
-            beforeSchoolLogin(), directSchoolEntry) && retrySchoolPortal()
+            beforeSchoolLogin(), portalFallback.directEntryPending) && retrySchoolPortal()
     }
 
     private fun retrySchoolPortal(): Boolean {
-        if (!directSchoolEntry || ctx.web == null || ctx.expired()) return false
-        directSchoolEntry = false
-        ctx.callbacks.post { val live = ctx.web; if (live != null && !ctx.expired()) live.loadUrl(SCHOOL_PORTAL) }
-        return true
+        val view = ctx.web ?: return false
+        val current = ctx.generation
+        fun isCurrent() = view === ctx.web && current == ctx.generation && academicDocument.read == null &&
+            !schoolRecoveryPending && beforeSchoolLogin() && !ctx.expired()
+        return portalFallback.retry(::isCurrent) {
+            ctx.events.syncStage("login")
+            if (isCurrent()) view.loadUrl(SCHOOL_PORTAL)
+        }
     }
 
     private fun readSchoolEntry(uri: Uri, current: Int) {
@@ -247,11 +287,29 @@ internal class SchoolSyncFlow(
                     tryCampusFromOfficialNotice(browser, current)
                     return@evaluateJavascript
                 }
-                browser.evaluateJavascript(academicEntry) { if (current == ctx.generation) ctx.schedule() }
+                openAcademicTile(browser, current)
             }
             return
         }
-        browser.evaluateJavascript(academicEntry) { if (current == ctx.generation) ctx.schedule() }
+        openAcademicTile(browser, current)
+    }
+
+    private fun openAcademicTile(browser: WebView, current: Int) {
+        val url = browser.url ?: return
+        val document = SchoolDocument(current, url.substringBefore('#'))
+        if (portalEntryAttempt == document) return
+        portalEntryAttempt = document
+        browser.evaluateJavascript(academicEntry) { opened ->
+            if (browser !== ctx.web || !document.matches(ctx.generation, browser.url) || ctx.expired()) {
+                return@evaluateJavascript
+            }
+            // After a click the page script only returns its existing marker. Navigation callbacks
+            // or the watchdog own the next step.
+            if (opened != "true") {
+                portalEntryAttempt = null
+                ctx.schedule()
+            }
+        }
     }
 
     private fun sameSchoolPortalDocument(view: WebView, current: Int): Boolean =
@@ -289,7 +347,7 @@ internal class SchoolSyncFlow(
         schoolRecoveryPending = true
         forceSchoolRenew = true
         reusedSession = false
-        directSchoolEntry = false
+        portalFallback.cancel()
         schoolAuthenticated = false
         schoolRenewRequested = false
         val reopen = Runnable {
@@ -302,39 +360,91 @@ internal class SchoolSyncFlow(
         return true
     }
 
-    private fun readAcademicHome(browser: WebView, current: Int) {
-        val requestedAccount = ctx.requestedAccount
-        val kind = ctx.kind
+    private fun readAcademicHome(browser: WebView, document: SchoolDocument, committed: Boolean) {
+        ctx.events.syncStage("open")
+        ctx.events.syncStage("verify")
+        if (!isCurrentAcademicRead(browser, document)) return
+        val started = SystemClock.elapsedRealtime()
+        ctx.debug("academic home commit=$committed elapsedMs=${started - ctx.loginStarted}")
+        val script = AcademicReadScripts.build(academicReader, {
+            val calendar = SchoolScheduleCalendar.at(Instant.now())
+            scheduleCalendar = calendar
+            portalReader + "(" + (calendar?.readerConfig()?.toString() ?: "null") + ")"
+        }, ctx.requestedAccount, ctx.kind, ctx.nativeSchedule, ctx.sessionOnly, ctx.grades,
+            ctx.curriculum, ctx.classroomQuery, AccountSync.debugLogging)
+        val poll = SchoolResultPoll()
+        browser.evaluateJavascript(AcademicReadScripts.forDocument(document, script)) {
+            if (isCurrentAcademicRead(browser, document)) {
+                scheduleAcademicPoll(browser, document, poll, started)
+            }
+        }
+    }
+
+    private fun isCurrentAcademicRead(browser: WebView, document: SchoolDocument): Boolean =
+        browser === ctx.web && academicDocument.isCurrent(document, ctx.generation, browser.url) && !ctx.expired()
+
+    private fun cancelAcademicPoll() {
+        academicPoll?.let(ctx.callbacks::removeCallbacks)
+        academicPoll = null
+    }
+
+    private fun scheduleAcademicPoll(browser: WebView, document: SchoolDocument, poll: SchoolResultPoll,
+                                     started: Long, madeProgress: Boolean = false) {
+        val next = object : Runnable {
+            override fun run() {
+                if (academicPoll !== this) return
+                academicPoll = null
+                if (isCurrentAcademicRead(browser, document)) {
+                    readAcademicResult(browser, document, poll, started)
+                }
+            }
+        }
+        academicPoll = next
+        ctx.callbacks.postDelayed(next, poll.nextDelay(madeProgress))
+    }
+
+    private fun readAcademicResult(browser: WebView, document: SchoolDocument, poll: SchoolResultPoll, started: Long) {
         val nativeSchedule = ctx.nativeSchedule
         val sessionOnly = ctx.sessionOnly
         val grades = ctx.grades
         val curriculum = ctx.curriculum
         val classroomQuery = ctx.classroomQuery
-        val debugLogging = AccountSync.debugLogging
-        if (!readingSchedule) {
-            ctx.events.syncStage("open")
-            readingSchedule = true
-            val script = AcademicReadScripts.build(academicReader, { reader }, requestedAccount,
-                kind, nativeSchedule, sessionOnly, grades, curriculum, classroomQuery, debugLogging)
-            browser.evaluateJavascript(script) { if (current == ctx.generation) ctx.schedule() }
-            return
-        }
-        browser.evaluateJavascript("({identity:window.__nynuIdentity,result:window.__nynuData})") { value ->
-            if (current != ctx.generation || ctx.expired()) return@evaluateJavascript
+        poll.checked()
+        browser.evaluateJavascript(AcademicReadScripts.observe(document, !schoolAuthenticated)) { value ->
+            if (!isCurrentAcademicRead(browser, document)) return@evaluateJavascript
             try {
                 val envelope = AcademicResultEnvelope.parse(value)
-                if (envelope == null) { ctx.schedule(); return@evaluateJavascript }
-                val identity = envelope.document.optJSONObject("identity")
+                val identity = envelope?.document?.optJSONObject("identity")
                 if (!schoolAuthenticated && identity != null) {
                     schoolAuthenticated = true
                     ctx.completeCredentialSignIn(identity.optString("schoolAccount"))
                     ctx.events.syncAuthenticated(identity)
                     if (!sessionOnly) ctx.events.syncStage("read")
+                    if (!isCurrentAcademicRead(browser, document)) return@evaluateJavascript
                 }
-                val data = envelope.result()
-                if (data == null) { ctx.schedule(); return@evaluateJavascript }
-                if (!nativeSchedule) storeFixture(data)
+                var data = envelope?.result()
+                if (data == null) {
+                    scheduleAcademicPoll(browser, document, poll, started, identity != null)
+                    return@evaluateJavascript
+                }
                 val expected = AcademicResultEnvelope.expectedField(classroomQuery != null, curriculum, grades)
+                if (!sessionOnly && expected == "courses" && data.optString("error").isEmpty()) {
+                    if (data.has("cells")) {
+                        check(decodedTimetable == null && schoolAuthenticated)
+                        val schedule = checkNotNull(scheduleCalendar).parseTimetable(data)
+                        decodedTimetable = schedule
+                        val input = SchoolScheduleParser.assessmentInput(schedule, nativeSchedule)
+                        browser.evaluateJavascript(AcademicReadScripts.resumeTimetable(document, input)) resumed@{ ready ->
+                            if (!isCurrentAcademicRead(browser, document)) return@resumed
+                            if (ready == "true") scheduleAcademicPoll(browser, document, poll, started, madeProgress = true)
+                            else ctx.finish(null, "教务数据格式异常", false)
+                        }
+                        return@evaluateJavascript
+                    }
+                    if (!nativeSchedule) storeFixture(data)
+                    data = SchoolScheduleParser.attachAssessment(checkNotNull(decodedTimetable), data)
+                } else if (!nativeSchedule) storeFixture(data)
+                ctx.debug("academic result checks=${poll.checks} elapsedMs=${SystemClock.elapsedRealtime() - started}")
                 val sessionRequired = data.optString("code") == "login_required"
                 val issue = data.optString("error", "读取教务数据失败")
                 val canRecover = sessionRequired && !issue.contains("无法核对")
@@ -346,19 +456,22 @@ internal class SchoolSyncFlow(
                         ctx.finish(null, "教务数据格式异常", false)
                         return@evaluateJavascript
                     }
+                    ctx.events.syncStage("read")
                     ctx.finish(data, "", false)
                 } else {
                     if (!ctx.campusEntry && canRecover && !sessionRetried && !ctx.loadedSaved && submitted == 0L) {
                         sessionRetried = true
                         ctx.debug("academic session expired -> back to portal for the tile CAS")
                         reusedSession = false
-                        directSchoolEntry = false
+                        portalFallback.cancel()
                         val live = ctx.web
                         if (live != null && !ctx.expired()) live.loadUrl(SCHOOL_PORTAL)
                         return@evaluateJavascript
                     }
                     ctx.finish(null, issue, sessionRequired)
                 }
+            } catch (error: SchoolScheduleParseException) {
+                ctx.finish(null, error.message, false)
             } catch (_: Exception) {
                 ctx.finish(null, "教务数据格式异常", false)
             }

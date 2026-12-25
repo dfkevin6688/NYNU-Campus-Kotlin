@@ -18,7 +18,9 @@ func (s *Server) adminGetReviews(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	page, size := adminPage(r)
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	where := []string{"1=1"}
+	where := []string{`(t.target_type!='tag' OR t.status!='pending' OR EXISTS (
+		SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'
+	))`}
 	args := []any{}
 	if status != "" && status != "all" {
 		where = append(where, "t.status=?")

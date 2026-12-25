@@ -21,6 +21,10 @@ internal class MimiNativeSession(
     private val scopeCurrent: () -> Boolean,
     private val communityUploadAllowed: Boolean,
     private val readSeed: suspend () -> String,
+    // Keep `send` last so existing trailing-lambda callers (including AndroidTest proofs)
+    // still bind to it; the new optional callbacks sit before it.
+    private val sightingsEnabled: Boolean = false,
+    private val onPhotoUploadIdempotencyChanged: (Boolean) -> Unit = {},
     private val send: (MimiNativeOperation, JSONObject, () -> Boolean, (MimiNativeReply) -> Unit) -> Boolean,
 ) {
     private val job = SupervisorJob(parentScope.coroutineContext[Job])
@@ -52,6 +56,31 @@ internal class MimiNativeSession(
         private set
     var activity by mutableStateOf<List<MimiPanelReceipt>>(emptyList())
         private set
+    var photoUploadIdempotencyEnabled by mutableStateOf(false)
+        private set
+    var latestPhotoArea by mutableStateOf<MimiSightingsArea?>(null)
+        private set
+    var latestSighting by mutableStateOf<MimiPublicSighting?>(null)
+        private set
+    var sightings by mutableStateOf<List<MimiPublicSighting>>(emptyList())
+        private set
+    var sightingsAvailable by mutableStateOf(false)
+        private set
+    var sightingsDetailLoading by mutableStateOf(false)
+        private set
+    var sightingsDetailFailed by mutableStateOf(false)
+        private set
+    var sightingsLoading by mutableStateOf(false)
+        private set
+    var sightingsPageFailed by mutableStateOf(false)
+        private set
+    var sightingsNextCursor by mutableStateOf<String?>(null)
+        private set
+    private var sightingsVersion: String? = null
+    private var sightingsGeneration = 0L
+    private var sightingsPageGeneration = 0L
+    private var detailSightingsJob: Job? = null
+    private var sightingsPageJob: Job? = null
 
     val panelCache = MimiPanelCache()
     private val previews = MimiPreviewCache()
@@ -140,6 +169,7 @@ internal class MimiNativeSession(
                     notice = (reply as? MimiNativeReply.Failure)?.message ?: "当前设备不能访问咪咪服务"
                     return@launch
                 }
+                val uploadIdempotencyAvailable = device.opt("photo_upload_idempotency") == true
                 val ready = withContext(Dispatchers.IO) { storage.ensureNativeNotes() }
                 if (!isActive()) return@launch
                 if (!ready) { notice = "无法打开本机咪咪笔记，请重试"; return@launch }
@@ -148,10 +178,17 @@ internal class MimiNativeSession(
                 catNotes = persisted.first
                 activity = persisted.second
                 isAdmin = device.optString("role") == "admin"
+                photoUploadIdempotencyEnabled = uploadIdempotencyAvailable
+                onPhotoUploadIdempotencyChanged(uploadIdempotencyAvailable)
                 panelCache.code = device.optString("code")
                 registered = true
                 project()
-                if (selectedCat != null) fetchAlbum(false)
+                if (selectedCat != null) {
+                    fetchAlbum(false)
+                    if (sightingsEnabled) selectedVisit?.let { visit ->
+                        loadDetailSightings(selectedCat!!, visit, sightingsGeneration)
+                    }
+                }
                 refreshCatalogue()
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { if (isActive()) notice = "咪咪准备失败，请刷新重试" }
@@ -180,6 +217,11 @@ internal class MimiNativeSession(
             if (archiveClearing || likesBusy.isNotEmpty()) albumRefreshVisit = selectedVisit
             else fetchAlbum(false)
         }
+        if (registered && sightingsEnabled) {
+            val id = selectedCat
+            val visit = selectedVisit
+            if (id != null && visit != null) loadDetailSightings(id, visit, sightingsGeneration)
+        }
         finishManualRefresh()
     }
 
@@ -204,6 +246,7 @@ internal class MimiNativeSession(
                 val basis = base?.let(MimiCatalogueBasis::fromSnapshot)
                 val delta = basis?.let {
                     JSONObject().put("version", it.version).put("known", it.knownJson())
+                        .apply { if (sightingsEnabled) selectedCat?.let { id -> put("sightings_cat_id", id) } }
                         .takeIf { body -> MimiNativeHttp.fitsOrdinaryRequest(binding, body) }
                 }
                 val response = if (delta == null) request(MimiNativeOperation.Catalogue, current = ::current)
@@ -232,6 +275,9 @@ internal class MimiNativeSession(
                 val persisted = withContext(Dispatchers.IO) { current() && storage.saveCatalogue(slot?.optString("revision") ?: "0", accepted, receipt) }
                 if (!current()) return@launch
                 catalogue = accepted
+                if (sightingsEnabled && selectedCat != null) {
+                    (result.opt("sightings_version") as? String)?.let(::adoptSightingsVersion)
+                }
                 if (persisted) directoryKey?.let { warm.set(Directory(it, seed, accepted, System.nanoTime())) }
                 if (!persisted) notice = "目录已更新，离线副本未保存，可稍后刷新"
                 if (selectedCat != null && catalogueRow(selectedCat) == null) leaveDetail()
@@ -255,6 +301,8 @@ internal class MimiNativeSession(
         notice = ""
         selectedCat = id
         selectedVisit = UUID.randomUUID().toString().replace("-", "") + ":1"
+        clearDetailSightings()
+        if (registered && sightingsEnabled) loadDetailSightings(id, selectedVisit!!, sightingsGeneration)
         val preview = previews.take(id)
         if (preview != null) {
             currentFrame = preview.copy(album = preview.album.copy(visit = selectedVisit!!))
@@ -270,6 +318,135 @@ internal class MimiNativeSession(
         if (!actionsReady() || id != selectedCat || visit != selectedVisit || galleryBusy ||
             (after != null && frame?.album?.photos?.lastOrNull()?.id != after)) return
         fetchAlbum(frame?.live == true && frame.next != null)
+    }
+
+    fun requestSightingsPage() {
+        val cursor = sightingsNextCursor ?: return
+        loadSightingsPage(cursor)
+    }
+
+    private fun loadDetailSightings(id: String, visit: String, generation: Long) {
+        detailSightingsJob?.cancel()
+        cancelSightingsPage()
+        sightingsAvailable = false
+        sightingsDetailLoading = true
+        sightingsDetailFailed = false
+        latestPhotoArea = null
+        latestSighting = null
+        sightings = emptyList()
+        sightingsNextCursor = null
+        sightingsPageFailed = false
+        project()
+        detailSightingsJob = scope.launch {
+            val reply = request(MimiNativeOperation.Detail, JSONObject().put("cat_id", id)) {
+                ownsSightingsDetail(id, visit, generation)
+            }
+            if (!ownsSightingsDetail(id, visit, generation)) return@launch
+            sightingsDetailLoading = false
+            when (reply) {
+                is MimiNativeReply.Json -> {
+                    val cat = reply.data.optJSONObject("cat")
+                    if (cat == null) {
+                        sightingsDetailFailed = true
+                        project()
+                        return@launch
+                    }
+                    val summary = mimiDetailSightings(cat)
+                    latestPhotoArea = summary.latestPhotoArea
+                    latestSighting = summary.latestSighting
+                    val version = cat.opt("sightings_version") as? String
+                    if (version.isNullOrBlank()) {
+                        sightingsAvailable = false
+                        project()
+                        return@launch
+                    }
+                    sightingsAvailable = true
+                    val changed = version != sightingsVersion
+                    sightingsVersion = version
+                    if (changed) {
+                        sightings = emptyList()
+                        sightingsNextCursor = null
+                    }
+                    project()
+                    if (changed || sightings.isEmpty()) loadSightingsPage(null)
+                }
+                else -> {
+                    sightingsDetailFailed = true
+                    project()
+                }
+            }
+        }
+    }
+
+    private fun adoptSightingsVersion(version: String) {
+        if (version.isBlank() || version == sightingsVersion) return
+        val id = selectedCat ?: return
+        val visit = selectedVisit ?: return
+        loadDetailSightings(id, visit, sightingsGeneration)
+    }
+
+    private fun loadSightingsPage(cursor: String?) {
+        val id = selectedCat ?: return
+        val visit = selectedVisit ?: return
+        val generation = sightingsGeneration
+        val version = sightingsVersion
+        if (!sightingsEnabled || !registered || !sightingsAvailable || sightingsLoading ||
+            version.isNullOrBlank() || cursor != null && cursor != sightingsNextCursor) return
+        val body = mimiSightingsRequest(id, 20, cursor, version) ?: return
+        val pageGeneration = ++sightingsPageGeneration
+        sightingsLoading = true
+        sightingsPageFailed = false
+        project()
+        sightingsPageJob = scope.launch {
+            fun ownsPage() = ownsSightingsDetail(id, visit, generation) &&
+                sightingsPageGeneration == pageGeneration
+            try {
+                val response = request(MimiNativeOperation.Sightings, body) { ownsPage() }
+                if (!ownsPage()) return@launch
+                val page = (response as? MimiNativeReply.Json)?.data?.let { mimiSightingsPage(it, id) }
+                if (page == null) {
+                    sightingsPageFailed = true
+                    return@launch
+                }
+                // 合并规则由 mimiSightingsMerge 统一持有，分页回归测试直接覆盖同一实现。
+                sightings = mimiSightingsMerge(sightings, sightingsVersion, page)
+                sightingsVersion = page.version
+                sightingsNextCursor = page.nextCursor
+                sightingsPageFailed = false
+            } finally {
+                if (ownsPage()) {
+                    sightingsLoading = false
+                    project()
+                }
+            }
+        }
+    }
+
+    private fun cancelSightingsPage() {
+        sightingsPageGeneration++
+        sightingsPageJob?.cancel()
+        sightingsPageJob = null
+        sightingsLoading = false
+    }
+
+    private fun ownsSightingsDetail(id: String, visit: String, generation: Long) =
+        isActive() && sightingsEnabled && selectedCat == id && selectedVisit == visit &&
+            sightingsGeneration == generation
+
+    private fun clearDetailSightings() {
+        sightingsGeneration++
+        detailSightingsJob?.cancel()
+        detailSightingsJob = null
+        cancelSightingsPage()
+        latestPhotoArea = null
+        latestSighting = null
+        sightings = emptyList()
+        sightingsAvailable = false
+        sightingsDetailLoading = false
+        sightingsDetailFailed = false
+        sightingsPageFailed = false
+        sightingsNextCursor = null
+        sightingsVersion = null
     }
 
     private fun fetchAlbum(more: Boolean) {
@@ -436,7 +613,7 @@ internal class MimiNativeSession(
         val status = row.label.ifBlank { when (row.status) {
             "adopted" -> "已领养"; "missing" -> "失踪"; "deceased" -> "已离世"; "pending" -> "待确认"; else -> "在校"
         } }
-        data = JSONObject().put("catPage",JSONObject().put("kind","detail").put("title",row.name)
+        val detailPage = JSONObject().put("kind","detail").put("title",row.name)
             .put("album",row.id).put("visit",selectedVisit).put("key",row.photoKey).put("body",body)
             .put("text","$status · ${frame?.album?.total ?: row.count} 张照片").put("controls",controls)
             .put("follow",detailControl(MimiActionTokens.followAction(row.followed),
@@ -444,7 +621,19 @@ internal class MimiNativeSession(
                 .put("busy", row.id in followsInFlight)
                 .put("enabled", actionsReady() && catNotes != null)
                 .put("feedback", followFeedback?.takeIf { it.first == visit }?.second.orEmpty()))
-            .put("foot",if (galleryBusy && (galleryLoadingMore || refreshing)) "正在加载照片…" else notice))
+            .put("foot",if (galleryBusy && (galleryLoadingMore || refreshing)) "正在加载照片…" else notice)
+        if (sightingsEnabled) {
+            detailPage.put("sightings_available", sightingsAvailable)
+                .put("sightings_detail_loading", sightingsDetailLoading)
+                .put("sightings_detail_failed", sightingsDetailFailed)
+                .put("latest_photo_area", latestPhotoArea?.wire ?: JSONObject.NULL)
+                .put("latest_sighting", latestSighting?.toJson() ?: JSONObject.NULL)
+                .put("sightings", JSONArray().apply { sightings.forEach { put(it.toJson()) } })
+                .put("sightings_loading", sightingsLoading)
+                .put("sightings_page_failed", sightingsPageFailed)
+                .put("sightings_has_more", sightingsNextCursor != null)
+        }
+        data = JSONObject().put("catPage", detailPage)
     }
 
     fun startUpload(id: String) {
@@ -671,6 +860,7 @@ internal class MimiNativeSession(
     }
 
     private fun leaveDetail() {
+        clearDetailSightings()
         if (selectedVisit != null) closePanel()
         pageJob?.cancel()
         pageJob = null
@@ -687,6 +877,8 @@ internal class MimiNativeSession(
 
     fun close() {
         closed = true
+        photoUploadIdempotencyEnabled = false
+        onPhotoUploadIdempotencyChanged(false)
         owners.compareAndSet(owner,null)
         job.cancel()
         activePanel = null

@@ -51,22 +51,24 @@ class HostMainCallbacksTest {
     }
 
     @Test fun retiredExporterAndUnboundSlotsAreAbsentButCurrentEntryPointsRemain() {
-        val bridgeMethods = LegacyServicePageBridge::class.java.methods
+        val publicMethods = LegacyServicePageBridge::class.java.methods
+        val bridgeMethods = publicMethods
             .filter { it.isAnnotationPresent(android.webkit.JavascriptInterface::class.java) }.map { it.name }.toSet()
         val removedAdapters = setOf("saveFixture", "acIrPreview", "acIrCarriers", "acIrSupported", "acIrSendAsync",
             "setLearningAuto", "forgetSchoolPassword", "forgetLearningPassword", "libraryCall", "copyLibraryCallNumber")
         assertTrue(removedAdapters.intersect(bridgeMethods).isEmpty())
         assertTrue(bridgeMethods.containsAll(listOf("enableCredentialRemember",
             "forgetSchoolCredentials", "forgetLearningCredentials")))
-        assertTrue(bridgeMethods.containsAll(listOf("verifyLibraryLogin", "libraryPersonalSync", "libraryPersonalRenew")))
+        for (retired in listOf("verifyLibraryLogin", "libraryPersonalSync", "libraryPersonalRenew")) {
+            assertFalse("Retired bridge method is still present: $retired", publicMethods.any { it.name == retired })
+        }
 
         assertTrue(setOf("catCachePath", "catCachePrefetch", "savePhoto").intersect(bridgeMethods).isEmpty())
         assertTrue("bindingToken" in bridgeMethods)
         assertTrue(setOf("syncTrajectory", "cancelTrajectorySync").intersect(bridgeMethods).isEmpty())
         val local = NativeServiceHostActivity.LocalPageBridge::class.java
         assertEquals(local, LegacyServicePageBridge::class.java.getMethod("bindingToken").declaringClass)
-        assertEquals(local, LegacyServicePageBridge::class.java.getMethod("serviceRequest",
-            String::class.java, String::class.java, String::class.java).declaringClass)
+        assertTrue(setOf("serviceRequest", "powerQuery").intersect(bridgeMethods).isEmpty())
         val obsolete = setOf("LIBRARY_SYNC", "LIBRARY_RENEW", "libraryRequest", "libraryRenewRequest", "libraryScreen")
         assertTrue(LegacyServicePageBridge::class.java.declaredFields.none { it.name in obsolete })
         assertFalse(LegacyServicePageBridge::class.java.declaredMethods.any { it.name == "onActivityResult" })

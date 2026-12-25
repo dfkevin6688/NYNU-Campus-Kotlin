@@ -42,14 +42,6 @@ internal class LibraryServiceHost(
         activity.services().registerOnSharedPreferenceChangeListener(exitListener)
     }
 
-    fun loanRead(reader: String): LibrarySync.LoanReadLoop =
-        host?.loanRead(reader) ?: LibraryLoanReadLoop(reader)
-
-    fun deliver(id: String, data: org.json.JSONObject?, issue: String?): Boolean =
-        host?.deliver(id, data, issue) == true
-
-    fun renewAttempt(): java.util.function.BooleanSupplier = LibraryRenewAttempt()
-
     fun onDestroy() {
         runCatching {
             activity.identityPrefs().unregisterOnSharedPreferenceChangeListener(exitListener)

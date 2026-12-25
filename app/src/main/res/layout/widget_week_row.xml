@@ -2,6 +2,8 @@
     android:id="@id/widget_week_cells"
     android:layout_width="match_parent" android:layout_height="0dp"
     android:layout_weight="1" android:orientation="horizontal">
-    <TextView android:textColor="@color/widget_ink" android:id="@+id/week_period" android:layout_width="28dp" android:layout_height="match_parent"
-        android:gravity="center" android:textSize="10sp" android:maxLines="1" android:includeFontPadding="false"/>
+    <!-- Fixed dp width/type prevents large system font scales from clipping two-digit periods. -->
+    <TextView android:textColor="@color/widget_ink" android:id="@+id/week_period" android:layout_width="32dp" android:layout_height="match_parent"
+        android:gravity="center" android:textSize="10dp" android:maxLines="1" android:ellipsize="none"
+        android:includeFontPadding="false" android:paddingStart="0dp" android:paddingEnd="0dp"/>
 </LinearLayout>

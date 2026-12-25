@@ -164,13 +164,7 @@ func (s *Service) DrainMediaCleanup(ctx context.Context) (int, time.Duration, er
 			for _, j := range jobs {
 				processed++
 				candidate := filepath.Join(base, filepath.FromSlash(j.rel))
-				rel, rerr := filepath.Rel(base, candidate)
-				safe := rerr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-				if safe {
-					if info, lerr := os.Lstat(candidate); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
-						safe = false
-					}
-				}
+				safe := filepath.ToSlash(s.Media.Rel(candidate)) == j.rel && safeMediaFile(base, candidate)
 				reused := false
 				if safe {
 					var one int
@@ -215,4 +209,24 @@ func (s *Service) DrainMediaCleanup(ctx context.Context) (int, time.Duration, er
 		}
 	}
 	return processed, next, nil
+}
+
+// Reject traversal, directories and symlinks in any component below the store.
+func safeMediaFile(base, path string) bool {
+	rel, err := filepath.Rel(base, path)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return false
+	}
+	cur := base
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		st, err := os.Lstat(cur)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		if cur == filepath.Clean(path) {
+			return st.Mode().IsRegular()
+		}
+	}
+	return false
 }

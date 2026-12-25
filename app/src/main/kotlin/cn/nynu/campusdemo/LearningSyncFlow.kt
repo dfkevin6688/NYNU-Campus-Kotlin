@@ -188,11 +188,12 @@ internal class LearningSyncFlow(
             if (current != ctx.generation || ctx.expired()) return@evaluateJavascript
             if (value == "null") { ctx.schedule(); return@evaluateJavascript }
             try {
-                val result = JSONObject(value)
-                if (result.optBoolean("login")) {
+                val observed = JSONObject(value)
+                if (observed.optBoolean("login")) {
                     if (!restartForLearningAuth()) ctx.finish(null, "学习通要求重新登录", true)
                     return@evaluateJavascript
                 }
+                val result = HomeworkPortalCourses.normalize(observed)
                 if (!readingHomework && result.has("courses")) {
                     if (ctx.explicitCredentials && submitted == 0L) {
                         ctx.finish(null, "官方页面沿用了已有会话，未能确认所选账号", true)

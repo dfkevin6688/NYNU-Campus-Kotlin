@@ -54,7 +54,7 @@ internal fun MapCameraEffects(
     sc: MapScaffold,
     savedBrowse: MapBrowseState?,
     preferVector: Boolean,
-    target: String?,
+    directedLaunch: Boolean,
     packGeneration: Int,
     browseStore: MapBrowseStore,
     context: Context,
@@ -168,7 +168,7 @@ internal fun MapCameraEffects(
         val selectionChanged = framedSelection != framingSelection
         framedSelection = framingSelection
         val zoneRestored = savedBrowse == null || state.zone == savedBrowse.zone
-        val canRestore = !view.restoredBrowse && savedBrowse != null && target == null && zoneRestored &&
+        val canRestore = !view.restoredBrowse && savedBrowse != null && !directedLaunch && zoneRestored &&
             floor == null && state.selectedBuildingId == 0 && state.selectedPointId == 0 &&
             savedBrowse.preferVector == preferVector && rasterMode == !savedBrowse.preferVector &&
             (preferVector || (obliqueReady == true && georef != null))
@@ -194,9 +194,9 @@ internal fun MapCameraEffects(
             mapPerfLog(context, "firstFrameMs=${android.os.SystemClock.elapsedRealtime() - sc.createdElapsedMs}")
         }
     }
-    // 模拟器/真机自主浏览后保存：相机/分区/图层；从课程等带 target 进入不覆盖
-    LaunchedEffect(controller.ready, state.zone, preferVector, state.floorLevel, target, manifest.version) {
-        if (!controller.ready || target != null || state.floorLevel != null) return@LaunchedEffect
+    // 模拟器/真机自主浏览后保存：相机/分区/图层；定向入口不覆盖
+    LaunchedEffect(controller.ready, state.zone, preferVector, state.floorLevel, directedLaunch, manifest.version) {
+        if (!controller.ready || directedLaunch || state.floorLevel != null) return@LaunchedEffect
         // Collect camera changes without reading camera.value in composition: keying the
         // effect on camera.value re-launched/recomposed on every pinch/zoom frame.
         snapshotFlow { controller.camera.value }.collectLatest { cur ->

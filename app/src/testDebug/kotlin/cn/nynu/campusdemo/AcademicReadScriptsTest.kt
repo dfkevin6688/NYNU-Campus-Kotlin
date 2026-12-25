@@ -16,31 +16,49 @@ class AcademicReadScriptsTest {
 
     @Test fun nativeScheduleWaitsForTheAlreadyExistingVerifiedIdentityAndAvoidsLegacyDebugFlag() {
         val source = plan("account", native = true, debug = true)
-        assertTrue(source.startsWith("window.__nynuData=null;window.__nynuIdentity=null;(academicFixture)(" +
-            JSONObject.quote("identity-verified") + ",null," + quoted + ")"))
-        assertTrue(source.contains("if(identity.error)return identity;window.__nynuIdentity=identity;return scheduleFixture"))
-        assertTrue(source.contains("('account-native',schedule," + quoted + ");"))
-        assertTrue(source.contains("...schedule,...data,...identity"))
+        assertTrue(source.startsWith("((state,current)=>{const __nynuAcademicReader=(academicFixture);" +
+            "const __nynuAcademicReadContext={};" +
+            "__nynuAcademicReader(" +
+            JSONObject.quote("identity-verified") + ",null," + quoted + ",__nynuAcademicReadContext)"))
+        assertTrue(source.contains("if(!current())return null;if(identity.error)return identity;state.identity=identity;return scheduleFixture"))
+        assertTrue(source.contains("('account-native',timetable," + quoted + ",__nynuAcademicReadContext);"))
+        assertTrue(source.contains("state.result=data.error?data:{...data,...identity}"))
+        assertTrue(source.contains("state.resumeTimetable=async timetable"))
         assertFalse(source.contains("Promise.all"))
         assertFalse(source.contains("__nynuDebug"))
     }
 
+    @Test fun compatibilityMatcherResumesOnceForTheCurrentRawTimetable() {
+        val source = plan("account", native = false)
+        assertTrue(source.contains("('account',timetable," + quoted + ",__nynuAcademicReadContext);"))
+        assertTrue(source.contains("state.result=data;"))
+        val document = SchoolDocument(3, "https://vpn.nynu.edu.cn/nysfjw/frame/homes.action")
+        val command = AcademicReadScripts.resumeTimetable(document, JSONObject().put("term", "2026-1"))
+        assertTrue(command.contains("state?.generation!==3"))
+        assertTrue(command.contains("!Array.isArray(state.result?.cells)"))
+        assertTrue(command.indexOf("state.resumeTimetable=null") < command.indexOf("resume({"))
+    }
+
     @Test fun onlyCompatibilityGradesOrPlanReadsUseTheExistingParallelTemplate() {
         val grade = plan("grades", native = false, grades = true, debug = true)
-        assertTrue(grade.startsWith("window.__nynuDebug=true;"))
-        assertTrue(grade.contains("Promise.all([(academicFixture)(\"identity-basic\",null," + quoted +
-            "),(academicFixture)(\"grades\",null," + quoted + ")])"))
-        assertTrue(grade.contains("if(identity&&identity.error){window.__nynuData=identity;return;}"))
+        assertTrue(grade.startsWith("((state,current)=>{window.__nynuDebug=true;"))
+        assertTrue(grade.contains("Promise.all([__nynuAcademicReader(\"identity-basic\",null," + quoted +
+            ",__nynuAcademicReadContext),__nynuAcademicReader(\"grades\",null," + quoted +
+            ",__nynuAcademicReadContext)])"))
+        assertTrue(grade.contains("if(identity&&identity.error){state.result=identity;return;}"))
         assertTrue(plan("curriculum", native = false, curriculum = true).contains("Promise.all"))
         assertFalse(plan("grades", native = true, grades = true).contains("Promise.all"))
     }
 
     @Test fun nativeClassroomTimeUsesTheExistingDistinctReaderVariant() {
         val query = JSONObject().put("op", "search").put("mode", "time")
-        assertTrue(plan("classroom", native = true, classQuery = query).contains("('classroom-native'," + query + "," + quoted + ")"))
+        assertTrue(plan("classroom", native = true, classQuery = query).contains(
+            "('classroom-native'," + query + "," + quoted + ",__nynuAcademicReadContext)"))
         assertFalse(plan("classroom", native = false, classQuery = query).contains("classroom-native"))
         assertFalse(plan("classroom", native = true, classQuery = JSONObject().put("op", "search")
             .put("mode", "room")).contains("classroom-native"))
+        assertEquals(1, plan("grades", native = false, grades = true).windowed("academicFixture".length)
+            .count { it == "academicFixture" })
     }
 
     @Test fun nonScheduleOperationsNeverLoadPortalAssetsAndScheduleLoadsItsExistingReaderOnce() {
@@ -61,7 +79,8 @@ class AcademicReadScriptsTest {
 
     @Test fun sessionOnlyKeepsItsOutputMarkerAndNeverInvokesTheBusinessReader() {
         val source = plan("school-cookie", native = false, session = true)
-        assertTrue(source.contains("(academicFixture)(\"identity\",null," + quoted + ")"))
+        assertTrue(source.contains("__nynuAcademicReader(\"identity\",null," + quoted +
+            ",__nynuAcademicReadContext)"))
         assertTrue(source.contains("return {...identity,session:true};"))
         assertFalse(source.contains("scheduleFixture"))
     }

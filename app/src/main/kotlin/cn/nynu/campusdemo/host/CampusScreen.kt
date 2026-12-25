@@ -28,7 +28,8 @@ import java.time.Instant
 
 @Composable
 internal fun CampusScreen(state: CampusState, vm: CampusViewModel, gateway: SchoolGateway, dark: Boolean,
-                          profile: Boolean = false, edit: () -> Unit = {}, allowHomeEdit: Boolean = true) {
+                          profile: Boolean = false, edit: () -> Unit = {}, allowHomeEdit: Boolean = true,
+                          showSchoolAccount: Boolean = false, onSchoolAccountShown: () -> Unit = {}) {
     val now = rememberResumedNow(30_000L)
     val date = now.atZone(campusZone).toLocalDate()
     val schedule = state.schedule
@@ -68,6 +69,12 @@ internal fun CampusScreen(state: CampusState, vm: CampusViewModel, gateway: Scho
             }, authRequired = tasks.optBoolean("authRequired"))
         var account by remember(owner) { mutableStateOf(false) }
         var exitMenu by remember(owner) { mutableStateOf(false) }
+        LaunchedEffect(showSchoolAccount) {
+            if (showSchoolAccount) {
+                account = true
+                onSchoolAccountShown()
+            }
+        }
         ProfilePage(info, allowHomeEdit = allowHomeEdit, notice = {
             if (state.busy || state.message.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))

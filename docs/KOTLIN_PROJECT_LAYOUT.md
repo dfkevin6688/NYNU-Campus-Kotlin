@@ -1,6 +1,6 @@
 # 工程目录与架构
 
-> 本仓库为南师一览 Android 主应用源码，仅包含主应用正常构建与运行的模块、构建文件及精选参考文档；不包含采集助手、服务端源码、部署工具或开发过程记录。
+> 本仓库包含南师一览 Android 主应用源码与 Go 服务端源码；Android 侧仅包含主应用正常构建与运行的模块、构建文件及精选参考文档，Go 服务端说明见 [server-go/README.md](../server-go/README.md)。不含采集助手、私有部署工具或开发过程记录。
 
 ## 模块与依赖
 
@@ -11,7 +11,7 @@
 | 地图核心 | `map-core/` | 校园地图解析/渲染/相机/手势/定位/导航/静态底图缓存等，被主应用依赖；依赖 `core:designsystem` |
 | 设计系统 | `core/designsystem/` | 主题、Mark/图标、服务界面公共组件，被主应用与 `map-core` 依赖 |
 
-`settings.gradle` 仅包含 `:app`、`:native-shared`、`:map-core`、`:core:designsystem`。主应用包名 `cn.nynu.campus`，当前版本 `0.2.3`（`versionCode 7`）。
+`settings.gradle` 仅包含 `:app`、`:native-shared`、`:map-core`、`:core:designsystem`。主应用包名 `cn.nynu.campus`，当前版本 `0.2.5`（`versionCode 9`）。
 
 ## 主应用源码结构（`app/src/main/kotlin/cn/nynu/campusdemo/`）
 

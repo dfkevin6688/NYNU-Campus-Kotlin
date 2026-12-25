@@ -22,6 +22,8 @@ func (s *Server) adminAPIWrite(w http.ResponseWriter, r *http.Request, parts []s
 		s.adminPhotoAction(w, r, parts[1])
 	case parts[0] == "photos" && len(parts) == 3 && parts[2] == "tags" && r.Method == http.MethodPost:
 		s.adminPhotoTags(w, r, parts[1])
+	case parts[0] == "photos" && len(parts) == 3 && parts[2] == "sighting" && r.Method == http.MethodPatch:
+		s.adminPatchSighting(w, r, parts[1])
 	case parts[0] == "devices" && len(parts) == 3 && parts[2] == "action" && r.Method == http.MethodPost:
 		s.adminDeviceAction(w, r, parts[1])
 	case parts[0] == "feedback" && len(parts) == 3 && parts[2] == "resolve" && r.Method == http.MethodPost:
@@ -30,6 +32,8 @@ func (s *Server) adminAPIWrite(w http.ResponseWriter, r *http.Request, parts []s
 		s.adminReviewCourse(w, r, parts[1])
 	case parts[0] == "appeals" && len(parts) == 3 && parts[2] == "cancel" && r.Method == http.MethodPost:
 		s.adminCancelAppeal(w, r, parts[1])
+	case parts[0] == "appeals" && len(parts) == 3 && parts[2] == "reject" && r.Method == http.MethodPost:
+		s.adminRejectAppeal(w, r, parts[1])
 	case parts[0] == "update" && len(parts) == 2 && r.Method == http.MethodPost:
 		switch parts[1] {
 		case "stage":

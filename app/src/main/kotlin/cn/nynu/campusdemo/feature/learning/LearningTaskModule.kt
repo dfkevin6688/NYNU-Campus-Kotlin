@@ -13,12 +13,11 @@ internal data class LearningTerm(val start: LocalDate, val names: List<String>) 
         .put("catalog", mode == LearningManualMode.Courses).put("full", mode == LearningManualMode.Full))
 }
 
-// Fallback exactly matches the legacy academic calendar when no current timetable has been synced.
+// Fall back to the published calendar when no current timetable has been synced.
 internal fun activeLearningTerm(schedule: Schedule?, day: LocalDate): LearningTerm? {
     if (schedule != null && schedule.weekAt(day) != null)
         return LearningTerm(schedule.termStart, schedule.rows.map { it.name }.distinct())
-    return listOf(LocalDate.of(2026, 9, 7), LocalDate.of(2027, 2, 22))
-        .firstOrNull { CampusClock.week(it, day) != null }?.let { LearningTerm(it, emptyList()) }
+    return CampusClock.publishedTermStart(day)?.let { LearningTerm(it, emptyList()) }
 }
 
 internal fun scopedLearningState(raw: String?, scope: String): JSONObject? = raw?.let {

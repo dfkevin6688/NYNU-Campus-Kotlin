@@ -54,13 +54,43 @@ func (s *Service) AdminRejectPhoto(ctx context.Context, photoID string) error {
 			return apierr.StateConflict("not pending")
 		}
 		stamp := apputil.IsoNow()
+		if _, err := tx.ExecContext(ctx, `UPDATE review_tasks SET status='rejected',decided_at=?
+			WHERE status='pending' AND (
+				(target_type='photo' AND target_id=?) OR
+				(target_type='tag' AND target_id IN (SELECT tag_id FROM cat_photo_tags WHERE photo_id=?))
+			)`, stamp, photoID, photoID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx,
-			"UPDATE review_tasks SET status='rejected',decided_at=? WHERE target_type='photo' AND target_id=? AND status='pending'",
-			stamp, photoID); err != nil {
+			"UPDATE cat_photo_tags SET status='rejected' WHERE photo_id=? AND status='pending'", photoID); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx,
 			"UPDATE cat_photos SET status='rejected',reviewed_at=? WHERE photo_id=? AND status='pending'", stamp, photoID)
+		return err
+	})
+}
+
+// AdminRestoreRejectedToPending returns a rejected submission to the pending
+// queue for the native admin API action endpoint.
+func (s *Service) AdminRestoreRejectedToPending(ctx context.Context, photoID string) error {
+	if !idRe.MatchString(photoID) {
+		return invalid("photo")
+	}
+	return s.DB.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var status string
+		err := tx.QueryRowContext(ctx, "SELECT status FROM cat_photos WHERE photo_id=?", photoID).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return invalid("photo")
+		}
+		if err != nil {
+			return err
+		}
+		if status != "rejected" {
+			return apierr.StateConflict("not rejected")
+		}
+		_, err = tx.ExecContext(ctx,
+			"UPDATE cat_photos SET status='pending',reviewed_at=NULL WHERE photo_id=? AND status='rejected'", photoID)
 		return err
 	})
 }

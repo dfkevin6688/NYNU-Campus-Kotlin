@@ -1,13 +1,12 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package cn.nynu.campusdemo
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -136,6 +136,8 @@ internal fun CatServicePage(
     onOpenComplete: (() -> Unit)? = null,
     viewerActions: MimiViewerActions? = null,
     refreshing: Boolean = false,
+    onOpenSightingsMap: ((MimiSightingsArea) -> Unit)? = null,
+    onRequestSightingsMore: (() -> Unit)? = null,
 ) {
     var viewing by remember(album?.id, album?.visit) { mutableStateOf<PublicAlbumSelection?>(null) }
     val colors = MaterialTheme.colorScheme
@@ -197,6 +199,17 @@ internal fun CatServicePage(
                             cover != null -> { { action(cover.getString("action")) } }
                             else -> null
                         })
+                }
+                if (page.has("sightings_available") || page.optBoolean("sightings_detail_loading")) {
+                    item(key = "mimi-detail-sightings") {
+                        MimiSightingsCard(
+                            page,
+                            onOpenSightingsMap,
+                            onRequestSightingsMore,
+                            onRetrySightings = onRefreshLocal,
+                            retrying = refreshing,
+                        )
+                    }
                 }
                 val extra = classified.extra + if (onBack == null) classified.menu.filter { it.optString("text") != "建议修改" } else emptyList()
                 if (extra.isNotEmpty()) item(key = "mimi-detail-extra") {
@@ -393,6 +406,346 @@ internal fun CatServicePage(
             onOldViewer = openFullPhoto,
             onClose = { viewing = null },
             nativeActions = viewerActions,
+        )
+    }
+}
+
+private fun readPublicSightings(raw: JSONArray?): List<MimiPublicSighting> {
+    if (raw == null) return emptyList()
+    val items = ArrayList<MimiPublicSighting>(raw.length())
+    for (index in 0 until raw.length()) {
+        val row = raw.optJSONObject(index) ?: continue
+        MimiPublicSighting.read(row)?.let(items::add)
+    }
+    return items
+}
+
+/**
+ * 猫咪详情的公开目击轨迹：
+ * - 最新照片区域未知时明确显示「未知」，不猜测区域；
+ * - 最近有区域的公开目击作为摘要独立呈现，只使用服务端公开日期，不用上传时间补齐；
+ * - 历史目击只展示服务端按日期与区域聚合后的公开记录，可继续分页。
+ */
+@Composable
+private fun MimiSightingsCard(
+    page: JSONObject,
+    onOpenSightingsMap: ((MimiSightingsArea) -> Unit)?,
+    onRequestSightingsMore: (() -> Unit)?,
+    onRetrySightings: (() -> Unit)?,
+    retrying: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val available = page.optBoolean("sightings_available")
+    val loadingDetail = page.optBoolean("sightings_detail_loading")
+    val failedDetail = page.optBoolean("sightings_detail_failed")
+    val latestArea = MimiSightingsArea.parse(page.opt("latest_photo_area"))
+    val latestSighting = MimiPublicSighting.read(page.optJSONObject("latest_sighting"))
+    val source = page.optJSONArray("sightings")
+    val sightings = remember(source) { readPublicSightings(source) }
+    val days = remember(sightings) { mimiSightingHistoryDays(sightings) }
+    val loadingPage = page.optBoolean("sightings_loading")
+    val pageFailed = page.optBoolean("sightings_page_failed")
+    val hasMore = page.optBoolean("sightings_has_more")
+
+    MimiCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "目击轨迹",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                )
+                Text(
+                    "审核通过后次日公开 · 按日汇总",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (available && sightings.isNotEmpty()) {
+                Text(
+                    "${sightings.size} 条",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                )
+            }
+        }
+        when {
+            loadingDetail && !available -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(
+                    "正在读取目击轨迹…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            failedDetail && !available -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "目击轨迹暂时无法读取",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.error,
+                    )
+                    onRetrySightings?.let { retry ->
+                        TextButton(
+                            onClick = retry,
+                            enabled = !retrying,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text(if (retrying) "重试中…" else "重试") }
+                    }
+                }
+            }
+            !available -> Text(
+                "暂无公开目击记录",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            available -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "最近公开目击",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (latestSighting != null) {
+                            Text(
+                                mimiSightingDateLabel(latestSighting.date),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                            )
+                            MimiSightingAreaButton(latestSighting.area, onOpenSightingsMap)
+                        } else {
+                            Text(
+                                "暂无公开目击",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    VerticalDivider(
+                        Modifier.height(70.dp),
+                        color = colors.outlineVariant.copy(alpha = .7f),
+                    )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "最新照片区域",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (latestArea != null) {
+                            MimiSightingAreaButton(latestArea, onOpenSightingsMap)
+                        } else {
+                            Text(
+                                "未知",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.semantics { contentDescription = "最新照片区域未知" },
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = .7f))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "历史目击",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "按日倒序",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    if (days.isEmpty()) {
+                        if (loadingPage) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(
+                                "正在加载公开目击…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        } else if (!pageFailed) {
+                            Text(
+                                "暂无公开目击记录",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        MimiSightingTimeline(days, onOpenSightingsMap)
+                    }
+                    if (pageFailed) {
+                        val retry = if (days.isEmpty()) onRetrySightings
+                        else onRequestSightingsMore ?: onRetrySightings
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "目击记录加载失败",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                            retry?.let {
+                                TextButton(
+                                    onClick = it,
+                                    enabled = !retrying,
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                ) { Text(if (retrying) "重试中…" else "重试加载") }
+                            }
+                        }
+                    }
+                    if (loadingPage && days.isNotEmpty()) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 2.dp))
+                    }
+                    if (hasMore && onRequestSightingsMore != null && !pageFailed) {
+                        FilledTonalButton(
+                            onClick = onRequestSightingsMore,
+                            enabled = !loadingPage && !retrying,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.primary,
+                            ),
+                        ) {
+                            Text(if (loadingPage) "正在加载…" else "加载更多目击")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MimiSightingTimeline(
+    days: List<MimiSightingDay>,
+    onOpenSightingsMap: ((MimiSightingsArea) -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        days.forEachIndexed { index, day ->
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    Modifier.width(14.dp).fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    if (index < days.lastIndex) {
+                        Box(
+                            Modifier.width(2.dp).fillMaxHeight().padding(top = 5.dp)
+                                .background(colors.outlineVariant),
+                        )
+                    }
+                    Box(
+                        Modifier.padding(top = 4.dp).size(10.dp)
+                            .background(colors.primary, CircleShape),
+                    )
+                }
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            mimiSightingDateLabel(day.date),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            "${day.rows.size} 个区域",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        day.rows.forEach { row ->
+                            MimiSightingAreaButton(row.area, onOpenSightingsMap)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MimiSightingAreaButton(area: MimiSightingsArea, onOpen: ((MimiSightingsArea) -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val modifier = Modifier.heightIn(min = 40.dp).semantics {
+        contentDescription = if (onOpen == null) area.label else "在地图中查看${area.label}"
+    }
+    if (onOpen == null) {
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(10.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .70f)),
+        ) {
+            Text(
+                area.label,
+                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+            )
+        }
+        return
+    }
+    Surface(
+        onClick = { onOpen(area) },
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = .28f)),
+    ) {
+        Text(
+            area.label,
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
         )
     }
 }

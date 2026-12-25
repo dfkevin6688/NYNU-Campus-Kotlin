@@ -137,6 +137,23 @@ class AcademicParsingTest {
     }
 
     @Test
+    fun parsePlan_normalizesDirectionAtTheKotlinBoundary_andKeepsLegacyCacheCompatible() {
+        val base = planJson()
+        assertNull(normalizePlanDirection(null, "计算机科学"))
+        assertNull(normalizePlanDirection("", "计算机科学"))
+        assertEquals("人工智能", normalizePlanDirection("[01] 人工智能", "计算机科学"))
+        assertNull(normalizePlanDirection("--请选择方向--", "计算机科学"))
+        assertNull(normalizePlanDirection("全部方向", "计算机科学"))
+        assertNull(normalizePlanDirection("计算机科学", "计算机科学"))
+        assertNull(normalizePlanDirection("人工智能", "计算机科学（人工智能）"))
+        assertNull(normalizePlanDirection("x".repeat(121), "计算机科学"))
+        assertEquals("人工智能", parsePlan(JSONObject().put("curriculum",
+            base.put("direction", "[01] 人工智能"))).direction)
+        assertEquals("人工智能", parsePlan(JSONObject().put("curriculum",
+            base.put("direction", "人工智能"))).direction)
+    }
+
+    @Test
     fun parsePlan_referenceFallbackToSenior() {
         val senior = JSONArray().put(planRow(term = "2020-1", name = "Senior1"))
         val obj = planJson(reference = JSONArray(), seniorYear = 2020).apply {

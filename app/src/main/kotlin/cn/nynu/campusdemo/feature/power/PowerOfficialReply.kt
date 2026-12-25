@@ -1,5 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
+import cn.nynu.campusdemo.DormArea
 import cn.nynu.campusdemo.DormBuilding
 import cn.nynu.campusdemo.DormFloor
 import cn.nynu.campusdemo.DormFloorRooms
@@ -16,6 +17,7 @@ internal object PowerNativeCopy {
     const val LOGIN_REQUIRED = "电费会话已过期，请在我的页面重新登录"
     const val AUTH_UNAVAILABLE = "暂时无法确认电费授权，请稍后重试"
     const val AUTH_TIMEOUT = "官方授权确认超时，请重试"
+    const val DIRECTORY_UNAVAILABLE = "暂未读到可选楼栋，请重试"
     const val AUTH_FORMAT = "电费授权回包格式异常，请重试"
     const val SETTLING = "22:40–02:30 不可用"
     const val ROOM_MISSING = "找不到房间，请重新选择宿舍"
@@ -144,27 +146,55 @@ internal object PowerOfficialReply {
 /**
  * 官方 `areas` 回包校验：至少存在一个合法校区（数字 ID + 非空名称），且 `buildings` 为有界数组。
  * 与旧选房器一致——畸形/重复的校区或楼栋行被忽略而不是让整次授权失败；没有任何合法校区则不授权。
- * 选房目录仍使用宿主注入的资产目录/官方 `rooms` 读，本校验只负责确认「官方工作区返回了可用校区」。
+ * 资产不可用时同时把合法校区、楼栋组成内存目录；房间仍通过官方 rooms 模式按需读取。
  */
 internal object PowerOfficialAreas {
     private val id = Regex("[0-9]{1,20}")
 
-    fun valid(data: JSONObject?): Boolean {
-        val areas = data?.optJSONArray("areas") ?: return false
-        if (areas.length() !in 1..100) return false
-        val areaIds = HashSet<String>()
-        var usable = 0
-        for (index in 0 until areas.length()) {
-            val row = areas.optJSONObject(index) ?: continue
-            val areaId = row.optString("id").trim()
-            val name = row.optString("name").trim()
-            if (!id.matches(areaId) || name.isEmpty() || name.length > 160 || name.any(Char::isISOControl)) continue
-            if (areaIds.add(areaId)) usable++
-        }
-        val buildings = data.optJSONArray("buildings") ?: return false
-        if (buildings.length() !in 0..1000) return false
-        return usable > 0
+    private data class Directory(
+        override val areas: List<DormArea>,
+        val buildings: Map<DormArea, List<DormBuilding>>,
+    ) : PowerDormDirectoryPort {
+        override fun buildings(area: DormArea) = buildings[area].orEmpty()
+        override fun bundledGroups(building: DormBuilding) = null
+        override fun staticFloors(building: DormBuilding) = null
     }
+
+    private fun name(row: JSONObject, key: String): String? =
+        (row.opt(key) as? String)?.trim()
+            ?.takeIf { it.length in 1..160 && it.none(Char::isISOControl) }
+
+    private fun parse(data: JSONObject?): Directory? {
+        val areas = data?.optJSONArray("areas") ?: return null
+        val buildings = data.optJSONArray("buildings") ?: return null
+        if (areas.length() !in 1..100 || buildings.length() !in 0..1000) return null
+
+        val byId = LinkedHashMap<String, DormArea>()
+        for (i in 0 until areas.length()) {
+            val row = areas.optJSONObject(i) ?: continue
+            val areaId = row.optString("id").trim()
+            val label = name(row, "name") ?: continue
+            if (id.matches(areaId)) byId.putIfAbsent(areaId, DormArea(areaId, label))
+        }
+        if (byId.isEmpty()) return null
+        val grouped = LinkedHashMap<DormArea, MutableMap<String, DormBuilding>>()
+        for (i in 0 until buildings.length()) {
+            val row = buildings.optJSONObject(i) ?: continue
+            val area = byId[row.optString("areaId").trim()] ?: continue
+            val buildingId = row.optString("buildId").trim()
+            val label = name(row, "title") ?: continue
+            if (!id.matches(buildingId)) continue
+            val company = row.optString("compCode").trim().takeIf(id::matches).orEmpty()
+            grouped.getOrPut(area, ::LinkedHashMap)
+                .putIfAbsent(buildingId, DormBuilding(area, buildingId, label, company))
+        }
+        return Directory(byId.values.toList(), grouped.mapValues { it.value.values.toList() })
+    }
+
+    fun valid(data: JSONObject?): Boolean = parse(data) != null
+
+    fun directory(data: JSONObject?): PowerDormDirectoryPort? =
+        parse(data)?.takeIf { it.buildings.isNotEmpty() }
 }
 
 /**
@@ -182,4 +212,12 @@ internal object PowerOfficialRooms {
 
     fun fromFloor(building: DormBuilding, floor: DormFloor, reply: JSONObject?): DormGroup? =
         DormFloorRooms.from(building, floor, reply)?.group
+}
+
+/** Keep a known version block until metadata explicitly clears it. */
+internal fun powerFallbackVersionIssue(data: JSONObject?, issue: String, blocked: Boolean): String? = when {
+    data?.opt("required") == true -> "当前版本过低，请到「我的 → 通用 → 检查更新」更新后重试"
+    issue == "upgrade_required" || (blocked && data?.opt("required") != false) ->
+        "暂时无法检查更新，请检查网络后重试"
+    else -> null
 }

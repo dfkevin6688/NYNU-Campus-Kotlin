@@ -50,13 +50,47 @@ internal fun PanelSubmissions(
     state: PanelWork, request: MimiPanelRequest, activity: List<MimiPanelReceipt>,
     changed: (MimiPanelReceipt) -> Unit,
     zoom: (PanelDisplayImage) -> Unit, loadPublicPhoto: suspend (String) -> ImageBitmap?,
+    uploadQueue: MimiUploadQueueAccess? = null,
 ) {
     var deviceOpen by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<List<JSONObject>?>(null) }
     var confirm by remember { mutableStateOf<PanelCancellation?>(null) }
     var attempted by remember { mutableStateOf(emptySet<PanelCancellation>()) }
+    var queueItems by remember(uploadQueue) { mutableStateOf(uploadQueue?.items.orEmpty()) }
+    var seenAccepted by remember(uploadQueue) {
+        mutableStateOf(queueItems.filter { it.status == MimiUploadStatus.Accepted }
+            .mapNotNull { it.receipt?.photoId }.toSet())
+    }
+    var acceptedRevision by remember { mutableIntStateOf(0) }
+    var refreshRequested by remember { mutableStateOf(false) }
     suspend fun load() { photos = request.execute("catSubmissions", JSONObject()).mimiRequireRows("photos") }
+    DisposableEffect(uploadQueue) {
+        val activeQueue = uploadQueue
+        if (activeQueue == null) {
+            queueItems = emptyList()
+            onDispose { }
+        } else {
+            val unobserve = activeQueue.observe { list ->
+                queueItems = list
+                val accepted = list.filter { it.status == MimiUploadStatus.Accepted }
+                    .mapNotNull { it.receipt?.photoId }.toSet()
+                val fresh = accepted - seenAccepted
+                if (fresh.isNotEmpty()) {
+                    seenAccepted = seenAccepted + fresh
+                    acceptedRevision += 1
+                }
+            }
+            onDispose { unobserve() }
+        }
+    }
     LaunchedEffect(Unit) { state.run(quiet = true) { load() } }
+    LaunchedEffect(acceptedRevision) { if (acceptedRevision > 0) refreshRequested = true }
+    LaunchedEffect(refreshRequested, state.busy) {
+        if (refreshRequested && !state.busy) {
+            refreshRequested = false
+            state.run(quiet = true) { load() }
+        }
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
         item {
             MimiCard {
@@ -67,6 +101,24 @@ internal fun PanelSubmissions(
                     MimiPill("刷新投稿", enabled = !state.busy) {
                         state.run { load(); attempted = attempted.filter { it.appeal }.toSet() }
                     }
+                }
+            }
+        }
+        if (queueItems.isNotEmpty()) item {
+            val counts = queueItems.groupingBy { it.status }.eachCount()
+            MimiCard {
+                PanelHeading("上传队列")
+                PanelHint("共 ${queueItems.size} 张 · 已受理 ${counts[MimiUploadStatus.Accepted] ?: 0} · " +
+                    "上传中 ${counts[MimiUploadStatus.Sending] ?: 0} · 等待 ${counts[MimiUploadStatus.Queued] ?: 0} · " +
+                    "失败 ${counts[MimiUploadStatus.Failed] ?: 0} · 待核对 ${counts[MimiUploadStatus.Unconfirmed] ?: 0}")
+                if (uploadQueue?.idempotencySupported == false &&
+                    queueItems.any { it.status.pending || it.canRetry }) {
+                    PanelHint("服务尚未确认幂等能力，待上传内容已暂停，不会自动重发。")
+                }
+                queueItems.sortedByDescending { it.createdAt }.take(8).forEach { item ->
+                    val title = if (item.batchSize > 1) "第 ${item.batchIndex} / ${item.batchSize} 张" else "投稿照片"
+                    PanelHeading(title + " · " + item.catName.ifBlank { "照片投稿" })
+                    PanelHint(mimiUploadStatusText(item))
                 }
             }
         }
@@ -156,7 +208,14 @@ internal fun PanelUpload(
     target: MimiNativePanelTarget.Upload, cats: List<MimiPanelCat>, state: PanelWork, request: MimiPanelRequest,
     pickPhoto: ((String?) -> Unit) -> Unit, open: (MimiNativePanelTarget) -> Unit,
     changed: (MimiPanelReceipt) -> Unit, loadPublicPhoto: suspend (String) -> ImageBitmap?,
+    pickBatchPhotos: ((List<MimiUploadPhotoDraft>?) -> Unit) -> Unit = {},
+    uploadQueue: MimiUploadQueueAccess? = null,
 ) {
+    val known = remember(cats, target.cat) { (cats + target.cat).distinctBy { it.id } }
+    if (uploadQueue != null && !target.direct) {
+        PanelBatchUpload(target.cat, known, state, pickBatchPhotos, uploadQueue, open)
+        return
+    }
     val cat = target.cat
     var photo by remember { mutableStateOf("") }
     var multiple by remember { mutableStateOf(false) }
@@ -166,7 +225,6 @@ internal fun PanelUpload(
     var sent by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
     val choose = rememberPanelPicker(state, pickPhoto) { photo = it; attempted = false; state.message = "" }
-    val known = remember(cats, cat) { (cats + cat).distinctBy { it.id } }
     var choosingCats by remember { mutableStateOf(false) }
     if (choosingCats) {
         MimiCatPicker(known, selected, { choosingCats = false }) {

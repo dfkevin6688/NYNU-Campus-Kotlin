@@ -1,6 +1,5 @@
 package cn.nynu.campusdemo
 
-import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.net.Uri
@@ -19,36 +18,15 @@ import java.util.function.Supplier
 import java.util.function.Predicate
 import java.util.concurrent.Executors
 import org.json.JSONObject
-import org.json.JSONArray
-import org.json.JSONException
 
 /** The services that start before the local view is mounted. No official request policy here. */
-internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivity<Bridge>(), AccountSync.Host, LibrarySync.Host {
+internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivity<Bridge>(), AccountSync.Host {
     @JvmField protected val reportExecutor = Executors.newSingleThreadExecutor()
     @JvmField protected var clearingSession = false
     private var vaults: ServiceHostVaults? = null
-    private val libraryRead = HostAccountReadLifetime(LibrarySync::start, LibrarySync::close)
     private val trajectoryRead = HostTrajectoryRead<WebView, TrajectorySync>(
         Consumer(TrajectorySync::start), Consumer(TrajectorySync::close),
     )
-    private val pageReadReply = HostPageReadReply(
-        Consumer(::runOnUiThread), BooleanSupplier { allowsServiceCallback() }, Supplier { screen },
-        BooleanSupplier { !isDestroyed && !isFinishing }, BiConsumer<WebView, String> { page, script ->
-            page.evaluateJavascript(script, null)
-        },
-    )
-    @JvmField protected val dormPower = DormPowerBridge(pageReadReply)
-    protected fun startHostedLibraryRead(read: LibrarySync) = libraryRead.start(read)
-    protected fun hasHostedLibraryRead() = libraryRead.current != null
-    protected fun closeHostedLibraryRead() = libraryRead.close()
-    protected fun clearHostedLibraryRead() = libraryRead.clear()
-    protected fun closeAndClearHostedLibraryRead() = libraryRead.closeAndClear()
-    override fun libraryReadAbandoned(source: LibrarySync) {
-        if (libraryRead.current === source) libraryRead.clear()
-    }
-    override fun allowsLibraryReadPrincipal(account: String?): Boolean = true
-    override fun nativeLibraryLoanRead(reader: String): LibrarySync.LoanReadLoop? = null
-    override fun nativeLibraryRenewAttempt(): BooleanSupplier? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -98,20 +76,10 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
     override fun onDestroy() {
         disposeLocalHost(Runnable { }, reportExecutor, Runnable {
                 closeHostedAccountRead()
-                closeHostedLibraryRead()
                 clearHostedTrajectory()
                 closeHostedCampusNetwork()
             })
         super.onDestroy()
-    }
-
-    final override fun legacyPowerDiagnosticMode(): Boolean = !nativeHost()
-
-    @Throws(Exception::class)
-    protected fun startDormRead(request: String, kind: String, requestParams: String, schoolAccount: String?) {
-        val account = schoolAccount?.takeIf(schoolId::matches).orEmpty()
-        startHostedAccountRead(AccountSync(this, checkNotNull(root), this, "power", account, "",
-            SystemClock.elapsedRealtime(), "", false, false, kind, requestParams, request))
     }
 
     protected fun connectHostedAccount(
@@ -201,32 +169,6 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
         }
     }
 
-    protected fun allowsHostedReadBridge(bridge: Bridge): Boolean =
-        !nativeHost() || (mainBridge === bridge && allowsServiceCallback())
-
-    protected fun dormReadBusy(): Boolean = hasHostedAccountRead() || clearingSession
-
-    protected fun requestNativeDormRefresh(id: String, params: String, owner: String, ownsRequest: BooleanSupplier) {
-        val source = mainBridge
-        if (!nativeHost() || source == null) {
-            powerComplete(id, null, "upstream")
-            return
-        }
-        dormPower.requestNativeRead(
-            id, params, BooleanSupplier { allowsHostedReadBridge(source) && currentServicePage() },
-            ownsRequest, BooleanSupplier(::dormReadBusy),
-            DormPowerBridge.PowerStart { request, mode, body -> startDormRead(request, mode, body, owner) },
-            Runnable(::releaseDormRead), DormPowerBridge.PowerProblem(::powerComplete),
-        )
-    }
-
-    protected fun releaseDormRead() = clearHostedAccountRead()
-
-    protected open fun consumeNativeDormResult(id: String, data: JSONObject?, issue: String?): Boolean = false
-
-    override fun powerComplete(id: String, data: JSONObject?, issue: String?) =
-        dormPower.complete(id, data, issue, Runnable(::releaseDormRead), DormPowerBridge.NativeResult(::consumeNativeDormResult))
-
     override fun syncComplete(data: JSONObject?, issue: String?, auth: Boolean) =
         finishHostedAccount(Runnable(::clearHostedAccountRead), data, issue, auth)
 
@@ -239,16 +181,8 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
     override fun showLearningVerification(visible: Boolean) = showHostedVerification(visible)
 
     override fun syncRendererGone(sender: AccountSync, kind: String, message: String) {
-        val power = kind == "power"
-        recoverSiblingRenderer(BooleanSupplier { ownsHostedAccountRead(sender) }, kind, power, Runnable {
-            if (power) {
-                val id = dormPower.currentPower()
-                clearHostedAccountRead()
-                powerComplete(id, ReadOnlyWebReply.dormIssue("upstream", message), message)
-            } else {
-                syncComplete(null, message, false)
-            }
-        }, BooleanSupplier(::hasHostedAccountRead))
+        recoverSiblingRenderer(BooleanSupplier { ownsHostedAccountRead(sender) }, kind, false,
+            Runnable { syncComplete(null, message, false) }, BooleanSupplier(::hasHostedAccountRead))
     }
 
     @Throws(Exception::class)
@@ -266,32 +200,7 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
     override fun ownsPickerPage(origin: WebView): Boolean =
         origin === screen && !isDestroyed && !isFinishing && isHostedMainPage(origin)
 
-    protected fun requestDormReading(id: String, params: String, owner: String) {
-        val bridge = mainBridge
-        if (nativeHost() && bridge != null) requestHostedDormReading(bridge, id, "read", params, owner)
-        else powerComplete(id, null, "upstream")
-    }
-
-    private fun requestHostedDormReading(bridge: Bridge, id: String?, mode: String?, params: String?, schoolAccount: String?) {
-        dormPower.request(id, mode, params, BooleanSupplier { allowsHostedReadBridge(bridge) && currentServicePage() },
-            BooleanSupplier(::dormReadBusy),
-            DormPowerBridge.PowerStart { request, kind, body -> startDormRead(request, kind, body, schoolAccount) },
-            Runnable(::releaseDormRead), DormPowerBridge.PowerProblem(::powerComplete))
-    }
-
     protected fun currentServicePage(): Boolean = !isDestroyed && isHostedMainPage(screen)
-
-    /** Generic local-page service routes; Mimi no longer uses this JavaScript channel. */
-    protected fun enqueueHostedServiceRequest(bridge: Bridge, id: String?, operation: String?, body: String?) {
-        if (id == null || body == null || operation == null ||
-            !CompatibilityServiceCommands.allowed(operation)) return
-        val source = screen ?: return
-        runOnUiThread {
-            if (mainBridge !== bridge || source !== screen || !currentServicePage() ||
-                !allowsServiceCallback()) return@runOnUiThread
-            hostedCampusNetwork()?.request(id, operation, body)
-        }
-    }
 
     protected fun requestHostedTrajectory(id: String?, account: String?, ownsBridge: BooleanSupplier) {
         if (id == null || !readId.matches(id) || account == null || !schoolId.matches(account)) return
@@ -326,62 +235,6 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
             }
         }
     }
-
-    override fun librarySilentResult(id: String, renew: Boolean, data: JSONObject?, issue: String?) {
-        closeAndClearHostedLibraryRead()
-        runOnUiThread {
-            if (!allowsServiceCallback() || isDestroyed || isFinishing) return@runOnUiThread
-            val page = screen ?: return@runOnUiThread
-            val script = if (renew) "window.libraryPersonalRenewResult?.(${JSONObject.quote(id)},${data ?: "null"})"
-                else HostLibraryReadReply.silentRead(id, data, issue)
-            page.evaluateJavascript(script, null)
-        }
-    }
-
-    protected fun requestHostedLibraryPersonalRead(bridge: Bridge, id: String?) {
-        if (id == null || !readId.matches(id)) return
-        runOnUiThread {
-            if (!allowsHostedReadBridge(bridge) || isDestroyed || isFinishing || screen == null ||
-                hasHostedLibraryRead()) return@runOnUiThread
-            try {
-                val ownership = if (nativeHost()) BooleanSupplier { allowsHostedReadBridge(bridge) } else null
-                startHostedLibraryRead(LibrarySync(this, this, checkNotNull(root), id, "", false, ownership))
-            } catch (_: Exception) {
-                clearHostedLibraryRead()
-                librarySilentResult(id, false, null, "response")
-            }
-        }
-    }
-
-    protected fun requestHostedLibraryPersonalRenewal(id: String?, idsJson: String?) {
-        if (id == null || !readId.matches(id) || idsJson == null || idsJson.length > 4096) return
-        val parsed = try { JSONArray(idsJson) } catch (_: JSONException) { return }
-        if (parsed.length() !in 1..20) return
-        for (index in 0 until parsed.length()) {
-            val item = parsed.opt(index)
-            if (item !is String || item.isEmpty() || item.length > 128) return
-        }
-        val ids = parsed.toString()
-        runOnUiThread {
-            if (isDestroyed || isFinishing || screen == null || hasHostedLibraryRead()) return@runOnUiThread
-            try {
-                startHostedLibraryRead(LibrarySync(this, this, checkNotNull(root), id, ids, true))
-            } catch (_: Exception) {
-                clearHostedLibraryRead()
-                librarySilentResult(id, true, null, "response")
-            }
-        }
-    }
-
-    protected fun openHostedLibraryLogin(bridge: Bridge) {
-        runOnUiThread {
-            if (allowsHostedReadBridge(bridge) && !isDestroyed && !isFinishing && isHostedMainPage(screen)) {
-                startActivity(Intent(this, LibraryLoginActivity::class.java))
-            }
-        }
-    }
-
-
 
     protected fun setHostedBarTheme(light: Boolean) =
         HostBrowserUi.changeBarTheme(this, light, BooleanSupplier { isHostedMainPage(screen) })
@@ -523,14 +376,8 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
             HostWindowAppearance.systemDark(owner.resources.configuration.uiMode)
         @JavascriptInterface fun appVersion(): String = owner.hostedCampusNetwork()?.version().orEmpty()
         @JavascriptInterface fun serviceConfigured(): Boolean = owner.hostedCampusNetwork()?.configured() == true
-        @JavascriptInterface fun powerQuery(id: String?, mode: String?, params: String?, schoolAccount: String?) =
-            owner.requestHostedDormReading(identity(), id, mode, params, schoolAccount)
-
         @JavascriptInterface fun setBarTheme(light: Boolean) = owner.setHostedBarTheme(light)
         @JavascriptInterface fun openProjectRepository() = owner.openHostedProjectRepository()
-        @JavascriptInterface fun serviceRequest(id: String?, operation: String?, body: String?) =
-            owner.enqueueHostedServiceRequest(identity(), id, operation, body)
-
         @JavascriptInterface fun pinScheduleWidget(kind: String?) = owner.pinHostedScheduleWidget(identity(), kind)
         @JavascriptInterface fun learningCredentialStatus(): Int = owner.hostedCredentialStatus(identity(), "learning")
         @JavascriptInterface fun forgetLearningCredentials(): Boolean = owner.forgetHostedCredentials(identity(), "learning")
@@ -544,9 +391,6 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
         @JavascriptInterface
         fun connect(kind: String?, account: String?, password: String?, homeworkScope: String?, remember: Boolean, manualSaved: Boolean) =
             owner.connectHostedAccount(kind, account, password, homeworkScope, remember, manualSaved)
-        @JavascriptInterface fun libraryPersonalSync(id: String?) = owner.requestHostedLibraryPersonalRead(identity(), id)
-        @JavascriptInterface fun libraryPersonalRenew(id: String?, idsJson: String?) = owner.requestHostedLibraryPersonalRenewal(id, idsJson)
-        @JavascriptInterface fun verifyLibraryLogin() = owner.openHostedLibraryLogin(identity())
         @JavascriptInterface fun logout(scope: String?) = owner.logoutHostedAccount(scope)
     }
 

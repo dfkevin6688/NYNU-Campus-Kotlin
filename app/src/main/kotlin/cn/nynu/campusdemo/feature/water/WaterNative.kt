@@ -42,6 +42,8 @@ internal class WaterNativeController(
     private val executor = Executors.newSingleThreadExecutor()
     private val zone = ZoneId.of("Asia/Shanghai")
     private var state = WaterNativeState()
+    private class HomeRefresh(var ownsBusy: Boolean = true)
+    private var homeRefresh: HomeRefresh? = null
     @Volatile private var closed = false
     private val polling = WaterPollWindow(android.os.SystemClock::elapsedRealtime)
     private var observation: WaterMeterObservation? = null
@@ -81,11 +83,35 @@ internal class WaterNativeController(
     /** 是否被用户可见的请求占用；静默刷新期间仍允许用户操作（任务在单线程队列中顺序执行）。 */
     @Synchronized private fun busy(): Boolean = state.busy && !state.silent
 
+    @Synchronized private fun startForeground(block: (WaterNativeState) -> WaterNativeState): Boolean {
+        if (closed || state.working) return false
+        homeRefresh?.ownsBusy = false
+        update { block(it).copy(busy = true, silent = false) }
+        return true
+    }
+
+    @Synchronized private fun startHomeRefresh(
+        silent: Boolean,
+        block: (WaterNativeState) -> WaterNativeState = { it },
+    ): Boolean {
+        if (closed || homeRefresh != null) return false
+        homeRefresh = HomeRefresh()
+        update { block(it).copy(busy = true, silent = silent) }
+        return true
+    }
+
+    @Synchronized private fun finishHomeRefresh() {
+        val refresh = homeRefresh ?: return
+        homeRefresh = null
+        if (refresh.ownsBusy && state.busy) update { it.copy(busy = false, silent = false) }
+    }
+
     private fun fail(message: String) = update { it.copy(busy = false, silent = false, error = message, message = "") }
 
-    fun close() {
-        polling.stop()
+    @Synchronized fun close() {
         closed = true
+        homeRefresh = null
+        polling.stop()
         executor.shutdownNow()
     }
 
@@ -109,8 +135,8 @@ internal class WaterNativeController(
                 update { it.copy(stage = WaterStage.LOGIN, busy = false, silent = false, phone = readPhone()) }
                 refreshCaptchaInternal()
             } else {
-                update { it.copy(stage = WaterStage.READY, busy = true, silent = true, favorites = loadFavorites()) }
-                refreshHomeInternal()
+                val started = startHomeRefresh(silent = true) { it.copy(stage = WaterStage.READY, favorites = loadFavorites()) }
+                if (started) refreshHomeInternal()
             }
         }
     }
@@ -127,9 +153,8 @@ internal class WaterNativeController(
         if (!target.matches(Regex("\\d{11}"))) { fail("请输入 11 位手机号"); return }
         if (state.captchaUrl.isEmpty()) { fail("先点「获取图形码」"); return }
         if (code.isEmpty()) { fail("请输入图形验证码"); return }
-        if (busy()) return
         val seed = currentSeed
-        update { it.copy(busy = true, silent = false, message = "正在发送…", error = "") }
+        if (!startForeground { it.copy(message = "正在发送…", error = "") }) return
         submit {
             val reply = callFlow.handle("sendCode", JSONObject().put("phone", target).put("captcha", code).put("seed", seed))
             if (reply.issue.isNotEmpty()) {
@@ -153,25 +178,16 @@ internal class WaterNativeController(
         val code = sms.trim()
         if (target != state.sentPhone || target.isEmpty()) { fail("请先为当前手机号发送短信验证码"); return }
         if (!code.matches(Regex("\\d{6}"))) { fail("请输入 6 位短信验证码"); return }
-        if (busy()) return
-        update { it.copy(busy = true, silent = false, message = "正在登录…", error = "") }
+        if (!startForeground { it.copy(message = "正在登录…", error = "") }) return
         submit {
             val reply = callFlow.handle("login", JSONObject().put("phone", target).put("sms", code))
             if (reply.issue.isNotEmpty()) {
                 fail(reply.issue)
             } else {
-                update {
-                    it.copy(
-                        busy = true,
-                        silent = false,
-                        stage = WaterStage.READY,
-                        phone = target,
-                        sentPhone = "",
-                        message = "登录成功",
-                        error = "",
-                    )
+                val started = startHomeRefresh(silent = false) {
+                    it.copy(stage = WaterStage.READY, phone = target, sentPhone = "", message = "登录成功", error = "")
                 }
-                refreshHomeInternal()
+                if (started) refreshHomeInternal()
             }
         }
     }
@@ -216,7 +232,7 @@ internal class WaterNativeController(
         if (busy() || state.authorized) return
         val did = state.did
         if (!did.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { fail("设备编号无效，请重新扫码"); return }
-        update { it.copy(busy = true, silent = false, error = "", message = "正在授权这台饮水机…") }
+        if (!startForeground { it.copy(error = "", message = "正在授权这台饮水机…") }) return
         val expected = vault.revision()
         submit {
             val token = token()
@@ -380,8 +396,7 @@ internal class WaterNativeController(
 
     /** Bill detail from the existing `/bill/view-full` read mapping (`IlifeReadResponses.billDetail`). */
     fun openBill(id: String) {
-        if (busy() || id.isEmpty()) return
-        update { it.copy(busy = true, silent = false, error = "") }
+        if (id.isEmpty() || !startForeground { it.copy(error = "") }) return
         submit {
             val token = token()
             if (token.isEmpty()) { fail("请先登录慧生活"); return@submit }
@@ -410,27 +425,29 @@ internal class WaterNativeController(
      * 刷新首页账单/今日消费/积分。silent=true 用于进入页面或回到前台：不显示加载动画；
      * 手动刷新（silent=false）在静默刷新进行中点击时，转为可见刷新而不重复请求。
      */
-    fun refreshHome(silent: Boolean = false) {
-        if (state.busy) {
-            if (!silent && state.silent) update { it.copy(silent = false) }
+    @Synchronized fun refreshHome(silent: Boolean = false) {
+        if (closed || state.stage != WaterStage.READY) return
+        val active = homeRefresh
+        if (active != null) {
+            if (active.ownsBusy && state.busy && state.silent && !silent) update { it.copy(silent = false) }
             return
         }
-        update { it.copy(busy = true, silent = silent, error = "") }
-        submit { refreshHomeInternal() }
+        if (!state.busy && startHomeRefresh(silent) { it.copy(error = "") }) submit { refreshHomeInternal() }
     }
 
     // ------------------------------------------------------------------ internals
 
     private fun scanDid(did: String) {
-        if (did.isEmpty() || busy()) return
-        update {
+        if (did.isEmpty()) return
+        val started = startForeground {
             it.copy(
-                busy = true, silent = false, error = "", message = "正在读取饮水机信息…",
+                error = "", message = "正在读取饮水机信息…",
                 did = did, deviceName = "", deviceAddress = "", cash = null, gift = null,
                 favorite = favoriteIds().contains(did), pourEnded = false, online = null, running = null, out = null,
                 authorized = false, measuredMl = null, estimatedLiters = null,
             )
         }
+        if (!started) return
         polling.stop()
         submit {
             val token = token()
@@ -467,7 +484,20 @@ internal class WaterNativeController(
 
     private fun refreshHomeInternal() {
         val expected = vault.revision()
+        try {
+            readHome(expected)
+        } catch (_: Exception) {
+            if (currentHomeRead(expected)) update { it.copy(error = "网络异常，请稍后重试", message = "") }
+        } finally {
+            finishHomeRefresh()
+        }
+    }
+
+    private fun currentHomeRead(revision: Long) = !closed && vault.revision() == revision
+
+    private fun readHome(expected: Long) {
         val token = token()
+        if (!currentHomeRead(expected)) return
         if (token.isEmpty()) {
             update { it.copy(busy = false, silent = false, stage = WaterStage.LOGIN) }
             refreshCaptchaInternal()
@@ -485,10 +515,11 @@ internal class WaterNativeController(
         var expired = false
 
         val billsReply = runCatching { reads.bills(token) }.getOrNull()
+        if (!currentHomeRead(expected)) return
         val todayReply = billsReply?.let { first ->
             runCatching { reads.spendOn(token, spendDate, first) }.getOrNull()
         }
-        if (vault.revision() != expected || closed) return
+        if (!currentHomeRead(expected)) return
         if (todayReply != null) {
             if (todayReply.optInt("code", 0) in listOf(-21, -99)) expired = true
             val problem = IlifeReadResponses.todaySpend(JSONObject(), todayReply)
@@ -521,10 +552,13 @@ internal class WaterNativeController(
             home.edit().putString("waterBillIssue", if (issue.isNotEmpty() || todayReply == null || todayReply.optLong("cents",-1L) < 0)
                 spendDate.toString() else "").apply()
         }
-        if (vault.revision() != expected || closed) return
+        if (!currentHomeRead(expected)) return
         if (expired) {
             val logout = callFlow.handle("logout", JSONObject(), expected)
-            if (logout.issue.isNotEmpty()) { fail(logout.issue); return }
+            if (logout.issue.isNotEmpty()) {
+                if (currentHomeRead(expected)) update { it.copy(error = logout.issue, message = "") }
+                return
+            }
             billsRevision = null
             resetDevice()
             update {
@@ -538,12 +572,9 @@ internal class WaterNativeController(
             return
         }
         update {
-            if (vault.revision() != expected) return@update it
+            if (!currentHomeRead(expected)) return@update it
             billsRevision = expected
             it.copy(
-                // 静默刷新结束时不覆盖期间用户新发起的可见请求（其 busy/silent 已被改写）。
-                busy = it.busy && !it.silent,
-                silent = false,
                 todayCents = today.takeIf { spendDate == LocalDate.now(clock.withZone(zone)) },
                 todayDay = spendDate,
                 bills = bills,

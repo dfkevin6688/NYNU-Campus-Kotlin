@@ -32,6 +32,8 @@ internal fun MimiNativeFeaturePanel(
     loadPublicPhoto: suspend (String) -> ImageBitmap? = { null },
     onClearCache: (() -> Unit)? = null,
     cache: MimiPanelCache? = null,
+    uploadQueue: MimiUploadQueueAccess? = null,
+    pickBatchPhotos: ((List<MimiUploadPhotoDraft>?) -> Unit) -> Unit = {},
 ) = key(target) {
     val scope = rememberCoroutineScope()
     val state = remember(scope, cache) { PanelWork(scope, cache ?: MimiPanelCache()) }
@@ -62,13 +64,14 @@ internal fun MimiNativeFeaturePanel(
             if (!isAdmin && current.requiresAdmin()) PanelHint("此操作需要有效的管理员权限。")
             else when (current) {
                 MimiNativePanelTarget.Ranking -> PanelRanking(null, cats, state, request, onChanged)
-                MimiNativePanelTarget.Submissions -> PanelSubmissions(state, request, activity, onChanged, { zoom = it }, loadPublicPhoto)
+                MimiNativePanelTarget.Submissions -> PanelSubmissions(state, request, activity, onChanged, { zoom = it }, loadPublicPhoto, uploadQueue)
                 MimiNativePanelTarget.Review -> Unit // Review uses its own two-level header below.
                 MimiNativePanelTarget.Device -> PanelDevice(state, request)
                 MimiNativePanelTarget.More -> PanelMore(isAdmin, open, onClearCache)
                 MimiNativePanelTarget.About -> PanelAbout()
                 is MimiNativePanelTarget.Vote -> PanelRanking(current.cat, cats, state, request, onChanged)
-                is MimiNativePanelTarget.Upload -> PanelUpload(current, cats, state, request, pickPhoto, open, onChanged, loadPublicPhoto)
+                is MimiNativePanelTarget.Upload -> PanelUpload(current, cats, state, request, pickPhoto, open, onChanged, loadPublicPhoto,
+                    pickBatchPhotos = pickBatchPhotos, uploadQueue = uploadQueue)
                 is MimiNativePanelTarget.Note -> PanelNote(current.cat, state, request, onChanged)
                 is MimiNativePanelTarget.Appeal -> PanelAppeal(current, state, request, onChanged)
                 is MimiNativePanelTarget.Tag -> PanelTag(current, cats, state, request, onChanged)

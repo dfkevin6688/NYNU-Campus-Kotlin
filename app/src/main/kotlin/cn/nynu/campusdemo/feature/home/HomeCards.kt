@@ -147,8 +147,13 @@ internal fun HomeTile(item: HomeItem, plan: DailyPlan, now: Instant, state: Camp
                     if (!wide) Info(summary, color = accent)
                     journal.tasks.take(if (wide) 4 else 2).forEachIndexed { index, task ->
                         if (index > 0) HorizontalDivider(color = accent.copy(.12f))
-                        val due = if (task.group == JournalGroup.Soon) task.remaining else task.dateLabel
-                        val tint = if (task.group == JournalGroup.Soon) MaterialTheme.colorScheme.error else accent
+                        val overdue = task.group == JournalGroup.Overdue
+                        val due = when {
+                            overdue -> listOf(task.dateLabel, task.remaining.ifBlank { "已逾期" }).joinToString(" · ")
+                            task.group == JournalGroup.Soon -> task.remaining
+                            else -> task.dateLabel
+                        }
+                        val tint = if (task.group == JournalGroup.Soon || overdue) MaterialTheme.colorScheme.error else accent
                         Column {
                             Text(task.shortTitle, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = if (wide) 2 else 1, overflow = TextOverflow.Ellipsis)

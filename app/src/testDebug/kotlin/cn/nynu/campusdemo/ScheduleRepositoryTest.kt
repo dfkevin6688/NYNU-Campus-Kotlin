@@ -141,6 +141,26 @@ class ScheduleRepositoryTest {
         assertEquals(old, repo.restore())
     }
 
+    @Test fun unavailableCalendarKeepsTheConfirmedOwnersStoredTimetable() = runTest {
+        val next = repo.finish(old, id, SyncReply(id, "", null, false, "当前学期缺少对应校历。"))
+        assertEquals(LoginState.SignedIn, next.login)
+        assertSame(snapshot, next.schedule)
+        assertSame(snapshot, repo.restore().schedule)
+    }
+
+    @Test fun rejectedPortalGridKeepsTheConfirmedOwnersStoredTimetable() = runTest {
+        val calendar = checkNotNull(SchoolScheduleCalendar.at(at))
+        val fields = JSONArray(listOf(listOf("课程名称", "示例"), listOf("上课时间", "[1周]星期一[1节]")))
+        val cells = JSONArray(listOf(listOf("weekly01_1", fields), listOf("weekly02_1", fields)))
+        val raw = JSONObject().put("term", "2026-1").put("occupiedCells", 2).put("cells", cells)
+        val error = assertThrows(SchoolScheduleParseException::class.java) { calendar.parseTimetable(raw) }
+        val next = repo.finish(old, id, SyncReply(id, "", null, false, error.message.orEmpty()))
+        assertEquals(LoginState.SignedIn, next.login)
+        assertEquals(error.message, next.message)
+        assertSame(snapshot, next.schedule)
+        assertSame(snapshot, repo.restore().schedule)
+    }
+
     @Test fun wrongIdentityNeverMerges() = runTest {
         repo.finish(old, id, SyncReply(other, "乙", payload(), false, ""))
         assertEquals(old, repo.restore())

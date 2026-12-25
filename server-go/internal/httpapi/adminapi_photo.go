@@ -41,6 +41,12 @@ func (s *Server) adminGetPhoto(w http.ResponseWriter, r *http.Request, id string
 	photo["unknown_cats"] = anyToBool(photo["unknown_cats"])
 	photo["tag_cat_ids"] = splitCSVAny(photo["tag_cat_ids"])
 	photo["tag_cat_names"] = splitListAny(photo["tag_cat_names"], "\x1f")
+	sighting, _ := s.adminLoadSighting(ctx, id)
+	if sighting != nil {
+		photo["sighting"] = sighting
+	} else {
+		photo["sighting"] = nil
+	}
 	tags, _ := adminRows(ctx, s, `SELECT cat_id, status, x, y FROM cat_photo_tags WHERE photo_id=? ORDER BY cat_id`, id)
 	adminAPIJSON(w, 200, map[string]any{"photo": photo, "tags": tags})
 }

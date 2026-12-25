@@ -28,7 +28,7 @@ internal fun interface PowerLedgerDispatch {
 }
 
 internal class PowerNativeFlow(
-    val directory: PowerDormDirectoryPort,
+    directory: PowerDormDirectoryPort?,
     private val gateway: PowerAuthorizedGateway,
     private val bindings: PowerBindingStore,
     private val readings: PowerReadingStore,
@@ -37,16 +37,26 @@ internal class PowerNativeFlow(
     private val publish: (PowerNativeState) -> Unit = {},
     /** Persistent timestamp of the last automatic entry refresh; null keeps legacy/test behaviour. */
     private val entryRefreshLast: (() -> Long)? = null,
-    private val entryRefreshMark: ((Long) -> Unit)? = null,
+    private val entryRefreshMark: ((Long) -> Boolean)? = null,
+    private val entryRefreshSuccessfulAt: (() -> Long)? = null,
+    /** Recorded only when an automatic entry read has been verified and saved to its meter ledger. */
+    private val entryRefreshSuccess: ((Long) -> Unit)? = null,
 ) {
     @Volatile
     var state: PowerNativeState = PowerNativeState()
         private set
 
+    private val bundledDirectory = directory
+    private var directory = bundledDirectory
+
     private sealed interface Pending {
         val ticket: PowerTicket
 
-        data class Authorize(override val ticket: PowerTicket, val entryRefresh: Boolean) : Pending
+        data class Authorize(
+            override val ticket: PowerTicket,
+            val entryRefresh: Boolean,
+            val refreshAfterAuthorized: Boolean = false,
+        ) : Pending
 
         data class Refresh(
             override val ticket: PowerTicket, val binding: NativeDormBinding, val entryRefresh: Boolean,
@@ -72,7 +82,8 @@ internal class PowerNativeFlow(
     // ---------------------------------------------------------------- 生命周期 / 授权
 
     /**
-     * 页面打开时调用：先加载本地绑定与缓存读数展示（不置授权），再向官方确认授权。
+     * 页面打开时调用：先加载本地绑定与缓存读数展示。已有绑定时优先用官方读数验证当前会话
+     * 并刷新该房间；没有绑定时才先读取官方 areas。
      * 幂等：已授权/已在确认/已失败时再次调用不会重复发请求；重新检查请用 [checkAuthorization]。
      */
     @Synchronized
@@ -104,27 +115,60 @@ internal class PowerNativeFlow(
             }
             return PowerActionResult.OK
         }
-        return checkAuthorizationLocked(entryRefresh && entryRefreshDue())
+        // The quiet page-entry path must not even perform the preliminary official authorization
+        // read during the settlement window. A user-triggered retry remains an explicit action.
+        if (entryRefresh && powerSettling(clock())) {
+            entryRestoring = false
+            update(state)
+            return PowerActionResult.OK
+        }
+        val due = entryRefresh && (state.binding == null || entryRefreshDue())
+        if (state.authorization === PowerAuthorization.Checking || pending != null) {
+            entryRestoring = false
+            update(state)
+            return PowerActionResult.OK
+        }
+        if (entryRefresh && !due) {
+            // A successful manual or automatic reading already satisfies today. Avoid another
+            // automatic balance request while keeping an explicit manual refresh.
+            entryRestoring = false
+            update(state)
+            return PowerActionResult.OK
+        }
+        if (entryRefresh && state.binding != null) {
+            // The selected room is already known. Its verified official reading is enough to
+            // reuse the current session, so avoid a separate areas authorization round-trip.
+            entryRestoring = false
+            return refreshLocked(entryRefresh = true)
+        }
+        return checkAuthorizationLocked(entryRefresh = due)
     }
 
     /** Auto entry refresh is due only when the cached reading and the last auto attempt are both
      *  older than 30 minutes (a failed attempt also suppresses retries for the next 30 minutes). */
     private fun entryRefreshDue(): Boolean {
         val last = entryRefreshLast ?: return true
-        return PowerRefreshPolicy.entryRefreshDue(last(), state.ledger?.last?.at ?: 0L, clock())
+        return PowerRefreshPolicy.entryRefreshDue(
+            lastAttemptMark = last(),
+            lastReadingAt = state.ledger?.last?.at ?: 0L,
+            now = clock(),
+            lastAutomaticSuccess = entryRefreshSuccessfulAt?.invoke() ?: 0L,
+        )
     }
 
     /** 重新向官方确认授权（登录失败后重试、从官方登录页返回）。进行中/选择器打开时拒绝。 */
     @Synchronized
     fun checkAuthorization(): PowerActionResult = checkAuthorizationLocked()
 
-    private fun checkAuthorizationLocked(entryRefresh: Boolean = false): PowerActionResult {
+    private fun checkAuthorizationLocked(
+        entryRefresh: Boolean = false, refreshAfterAuthorized: Boolean = false,
+    ): PowerActionResult {
         if (pending != null || state.readingBusy) return PowerActionResult.rejected(PowerRejection.Busy, PowerNativeCopy.BUSY)
         if (state.selection != null) {
             return PowerActionResult.rejected(PowerRejection.NotAvailable, PowerNativeCopy.SELECTION_BUSY)
         }
         val ticket = nextTicket()
-        val operation = Pending.Authorize(ticket, entryRefresh)
+        val operation = Pending.Authorize(ticket, entryRefresh, refreshAfterAuthorized)
         pending = operation
         update(state.copy(authorization = PowerAuthorization.Checking, issue = null))
         val started = attempt { gateway.read(ticket, PowerReadRequest.areas()) { reply -> onReply(ticket, reply) } }
@@ -138,13 +182,24 @@ internal class PowerNativeFlow(
 
     // ---------------------------------------------------------------- 刷新
 
-    /** 刷新当前房间读数；需要官方授权 + 已绑定房间 + 无在途读 + 非结算时段。重复点击不重复发请求。 */
+    /** 刷新当前房间读数；手动刷新需要官方授权 + 已绑定房间。重复点击不重复发请求。 */
     @Synchronized
-    fun refresh(): PowerActionResult = refreshLocked()
+    fun refresh(): PowerActionResult {
+        if (state.authorization.authorized) return refreshLocked()
+        if (state.binding == null) {
+            return PowerActionResult.rejected(PowerRejection.NotAuthorized, PowerNativeCopy.NOT_AUTHORIZED)
+        }
+        if (state.authorization is PowerAuthorization.LoginRequired) {
+            return PowerActionResult.rejected(PowerRejection.NotAuthorized, PowerNativeCopy.NOT_AUTHORIZED)
+        }
+        return checkAuthorizationLocked(refreshAfterAuthorized = true)
+    }
 
     private fun refreshLocked(entryRefresh: Boolean = false): PowerActionResult {
         val current = state
-        if (!current.authorization.authorized) {
+        // Only the quiet page-entry path may use a bound-room read to verify the session. Manual
+        // refreshes remain behind the explicit authorization gate in refresh().
+        if (!current.authorization.authorized && !entryRefresh) {
             return PowerActionResult.rejected(PowerRejection.NotAuthorized, PowerNativeCopy.NOT_AUTHORIZED)
         }
         if (pending != null || current.readingBusy || current.selection != null) {
@@ -165,7 +220,11 @@ internal class PowerNativeFlow(
         val operation = Pending.Refresh(ticket, binding, entryRefresh)
         pending = operation
         update(current.copy(readingBusy = true, issue = null))
-        if (entryRefresh) entryRefreshMark?.invoke(clock())
+        if (entryRefresh && entryRefreshMark != null && entryRefreshMark.invoke(clock()) != true) {
+            pending = null
+            update(state.copy(readingBusy = false, issue = refreshIssue(operation, "upstream")))
+            return PowerActionResult.OK
+        }
         val started = attempt { gateway.read(ticket, request) { reply -> onReply(ticket, reply) } }
         if (!started && pending === operation) {
             pending = null
@@ -203,7 +262,7 @@ internal class PowerNativeFlow(
         if (pending != null || current.readingBusy) {
             return PowerActionResult.rejected(PowerRejection.Busy, PowerNativeCopy.BUSY)
         }
-        val step = selection.step as? PowerSelectionStep.Areas
+        selection.step as? PowerSelectionStep.Areas
             ?: return PowerActionResult.rejected(PowerRejection.NotAvailable, PowerNativeCopy.AREA_NOT_SELECTED)
         val area = areas().firstOrNull { it.id == areaId }
             ?: return PowerActionResult.rejected(PowerRejection.InvalidSelection, PowerNativeCopy.BAD_SELECTION)
@@ -232,7 +291,7 @@ internal class PowerNativeFlow(
             ?: return PowerActionResult.rejected(PowerRejection.NotAvailable, PowerNativeCopy.BUILDING_NOT_SELECTED)
         val building = buildings(step.area).firstOrNull { it.id == buildingId }
             ?: return PowerActionResult.rejected(PowerRejection.InvalidSelection, PowerNativeCopy.BAD_SELECTION)
-        val bundled = runCatching { directory.bundledGroups(building) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val bundled = runCatching { directory?.bundledGroups(building) }.getOrNull()?.takeIf { it.isNotEmpty() }
         if (bundled != null) {
             val floors = bundled.map { PowerFloorChoice(it.floor, it.rooms) }
             update(
@@ -245,7 +304,7 @@ internal class PowerNativeFlow(
             )
             return PowerActionResult.OK
         }
-        val static = runCatching { directory.staticFloors(building) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val static = runCatching { directory?.staticFloors(building) }.getOrNull()?.takeIf { it.isNotEmpty() }
         if (static != null) {
             val floors = static.map { PowerFloorChoice(it, emptyList()) }
             update(
@@ -421,7 +480,7 @@ internal class PowerNativeFlow(
         if (current.selection == null) {
             return PowerActionResult.rejected(PowerRejection.NotAvailable, PowerNativeCopy.NO_SELECTION)
         }
-        if (pending is Pending.RoomsRead) pending = null
+        if (pending is Pending.RoomsRead) cancelPending()
         update(current.copy(selection = null))
         return PowerActionResult.OK
     }
@@ -449,7 +508,7 @@ internal class PowerNativeFlow(
                 ),
             )
             is PowerSelectionStep.LoadingRooms -> {
-                if (pending is Pending.RoomsRead) pending = null
+                if (pending is Pending.RoomsRead) cancelPending()
                 update(current.copy(selection = selection.copy(step = step.back, issue = null)))
             }
             is PowerSelectionStep.RoomReadFailed -> update(
@@ -506,8 +565,10 @@ internal class PowerNativeFlow(
     fun expire(ticketId: String): PowerActionResult {
         val operation = pending?.takeIf { it.ticket.id == ticketId }
             ?: return PowerActionResult.rejected(PowerRejection.NotAvailable, "请求已结束")
-        if (operation is Pending.Authorize) entryRestoring = false
-        pending = null
+        if (operation is Pending.Authorize || (operation is Pending.Refresh && operation.entryRefresh)) {
+            entryRestoring = false
+        }
+        cancelPending()
         when (operation) {
             is Pending.Authorize -> update(
                 state.copy(authorization = PowerAuthorization.Unavailable(PowerNativeCopy.AUTH_TIMEOUT)),
@@ -536,16 +597,17 @@ internal class PowerNativeFlow(
 
     /**
      * 页面销毁/账号或会话代次变化时调用：递增代次、丢弃在途票据、清空授权/绑定展示/账本/选择器/详情。
-     * 旧代次的迟到回包不会写入；之后再调用 [start] 会重新加载本地绑定并向官方确认授权。
+     * 旧代次的迟到回包不会写入；之后再调用 [start] 会重新加载本地绑定并复用可用官方会话。
      */
     @Synchronized
     fun reset() {
         entryRestoring = false
-        pending = null
+        cancelPending()
         generation++
         serial = 0
         bindingLoaded = false
         confirming = false
+        directory = bundledDirectory
         update(PowerNativeState())
     }
 
@@ -554,14 +616,24 @@ internal class PowerNativeFlow(
     @Synchronized
     private fun onReply(ticket: PowerTicket, reply: PowerReadReply) {
         val operation = pending?.takeIf { it.ticket == ticket && ticket.generation == generation } ?: return
-        if (operation is Pending.Authorize) entryRestoring = false
+        if (operation is Pending.Authorize || (operation is Pending.Refresh && operation.entryRefresh)) {
+            entryRestoring = false
+        }
         pending = null
         when (operation) {
             is Pending.Authorize -> {
-                val authorization = PowerOfficialReply.authorize(reply)
+                var authorization = PowerOfficialReply.authorize(reply)
+                if (bundledDirectory == null) {
+                    directory = if (authorization.authorized) PowerOfficialAreas.directory(reply.data) else null
+                    if (authorization.authorized && directory == null) {
+                        authorization = PowerAuthorization.Unavailable(PowerNativeCopy.DIRECTORY_UNAVAILABLE)
+                    }
+                }
                 update(state.copy(authorization = authorization))
                 if (operation.entryRefresh && authorization.authorized && state.binding != null) {
                     refreshLocked(entryRefresh = true)
+                } else if (operation.refreshAfterAuthorized && authorization.authorized && state.binding != null) {
+                    refreshLocked()
                 }
             }
             is Pending.Refresh -> completeRefresh(operation, reply)
@@ -578,13 +650,18 @@ internal class PowerNativeFlow(
             is PowerReadOutcome.Accepted -> {
                 // Official callbacks arrive on main. Persist off main without holding the flow
                 // monitor. readingBusy serializes new reads until the main-thread receipt.
+                update(state.copy(authorization = PowerAuthorization.Authorized))
                 ledgerDispatch.record({
                     if (operation.ticket.generation != generation) null
                     else runCatching { readings.record(operation.binding, outcome.data) }.getOrNull()
                 }) { saved ->
                     synchronized(this) {
                         if (operation.ticket.generation == generation && state.binding?.raw == operation.binding.raw) {
-                            if (saved != null) update(state.copy(readingBusy = false, ledger = saved.ledger, issue = null))
+                            if (saved != null) {
+                                val readingAt = saved.ledger.last?.at ?: clock()
+                                if (operation.entryRefresh) entryRefreshSuccess?.invoke(readingAt)
+                                update(state.copy(readingBusy = false, ledger = saved.ledger, issue = null))
+                            }
                             else update(state.copy(readingBusy = false, issue = refreshIssue(operation, "upstream")))
                         }
                     }
@@ -667,10 +744,17 @@ internal class PowerNativeFlow(
 
     // ---------------------------------------------------------------- 内部
 
-    private fun areas(): List<DormArea> = runCatching { directory.areas }.getOrNull().orEmpty()
+    @Synchronized
+    fun areas(): List<DormArea> = directory?.areas.orEmpty()
 
-    private fun buildings(area: DormArea): List<DormBuilding> =
-        runCatching { directory.buildings(area) }.getOrNull().orEmpty()
+    @Synchronized
+    fun buildings(area: DormArea): List<DormBuilding> = directory?.buildings(area).orEmpty()
+
+    private fun cancelPending() {
+        val operation = pending ?: return
+        pending = null
+        runCatching { gateway.cancel(operation.ticket) }
+    }
 
     private fun nextTicket(): PowerTicket {
         val ticketGeneration = generation

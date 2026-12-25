@@ -23,7 +23,7 @@ internal const val LIBRARY_OFFICIAL_MESSAGE_MAX = 200
 internal const val LIBRARY_MAX_LOANS = 20
 internal const val LIBRARY_MAX_HISTORY = 20
 
-/** 一次续借请求最多 20 本（沿用现有 `libraryPersonalRenew` 桥接的参数上限）。 */
+/** 一次续借请求最多 20 本。 */
 internal const val LIBRARY_MAX_RENEW_BATCH = 20
 
 /** 官方借阅列表中的一条在借记录；字段只保留界面需要的部分。 */
@@ -81,7 +81,7 @@ internal data class LibrarySnapshot(
     val truncated: Boolean get() = currentTruncated || historyTruncated
 }
 
-/** 官方读取/续借失败的归类；由宿主按既有 `LibrarySync` / `HostLibraryReadReply` 语义映射。 */
+/** 官方读取与续借失败的归类。 */
 internal enum class LibraryIssue {
     /** 未登录或馆方会话已失效（官方自动登录失败也归入此类），应引导官方登录。 */
     LoginRequired,
@@ -101,7 +101,7 @@ internal enum class LibraryIssue {
     ;
 
     companion object {
-        /** 映射现有 `LibrarySync` / `HostLibraryReadReply` 的代码；未知代码按数据异常处理。 */
+        /** 映射官方会话错误代码，未知代码按数据异常处理。 */
         fun fromHostCode(code: String?): LibraryIssue = when (code?.trim()?.lowercase()) {
             "login" -> LoginRequired
             "captcha", "verify", "verification" -> VerificationRequired

@@ -16,16 +16,24 @@ class StudyJournalTest {
     private fun snapshot(vararg rows: JSONObject) = JSONObject().put("connected", true).put("ready", true)
         .put("format", 2).put("synced", now).put("items", JSONArray().apply { rows.forEach { put(it) } })
 
-    @Test fun expiresExactlyAtDeadlineAndLeavesScopedCacheIntact() {
+    @Test fun expiredRowsRemainVisibleAsOverdueAndLeaveScopedCacheIntact() {
         val data = snapshot(row("expired", now - 1), row("exact", now), row("next", now + 1), row("undated"))
         val before = data.toString()
         val current = studyJournal(data, now)
-        assertEquals(listOf("next", "undated"), current.tasks.map { it.title })
+        assertEquals(listOf("expired", "exact", "next", "undated"), current.tasks.map { it.title })
+        assertEquals(listOf(JournalGroup.Overdue, JournalGroup.Overdue, JournalGroup.Soon, JournalGroup.Undated),
+            current.tasks.map { it.group })
+        assertTrue(current.tasks[0].overdue)
+        assertEquals("已逾期", current.tasks[0].remaining)
+        assertEquals("已逾期", current.tasks[1].remaining)
         assertEquals(1L, current.wakeAfterMillis)
-        assertEquals("2 项 · 今日 1 项", homeTaskSummary(data, current))
+        assertEquals(1, current.today)
+        assertEquals("4 项 · 今日 1 项", homeTaskSummary(data, current))
         val later = studyJournal(data, now + 1)
-        assertEquals(listOf("undated"), later.tasks.map { it.title })
-        assertEquals("1 项 · 今日 0 项", homeTaskSummary(data, later))
+        assertEquals(listOf("expired", "exact", "next", "undated"), later.tasks.map { it.title })
+        assertEquals(3, later.tasks.count { it.group == JournalGroup.Overdue })
+        assertEquals(0, later.today)
+        assertEquals("4 项 · 今日 0 项", homeTaskSummary(data, later))
         assertEquals(before, data.toString())
     }
 
@@ -34,7 +42,8 @@ class StudyJournalTest {
             row("today", now + 3 * hour + 1), row("urgent", now + 3 * hour), row("first", now + hour))
         val shown = studyJournal(data, now)
         assertEquals(listOf("first", "urgent", "today", "tomorrow", "later", "undated"), shown.tasks.map { it.title })
-        assertEquals(JournalGroup.entries.toList(), shown.tasks.map { it.group }.distinct())
+        assertEquals(listOf(JournalGroup.Soon, JournalGroup.Today, JournalGroup.Tomorrow, JournalGroup.Later,
+            JournalGroup.Undated), shown.tasks.map { it.group }.distinct())
         assertEquals(1L, shown.wakeAfterMillis)
         assertEquals(3, shown.today)
         assertEquals(3, studyJournal(data, now + 1).tasks.count { it.group == JournalGroup.Soon })
@@ -72,7 +81,7 @@ class StudyJournalTest {
 
     @Test fun noSessionOrFailedSyncNeverMeansAllDone() {
         val data = snapshot(row("cached", now - 1))
-        assertEquals("暂无待办", homeTaskSummary(data, studyJournal(data, now)))
+        assertEquals("1 项 · 今日 0 项", homeTaskSummary(data, studyJournal(data, now)))
         data.put("authRequired", true)
         assertEquals("登录学习通", homeTaskSummary(data, studyJournal(data, now)))
         val signedOut = snapshot(row("unavailable")).put("connected", false)
@@ -86,7 +95,100 @@ class StudyJournalTest {
         val shown = studyJournal(data, now)
         assertEquals(now + hour, shown.tasks.single().endAt)
         assertTrue(shown.tasks.single().previous)
-        assertTrue(studyJournal(data, now + hour).tasks.isEmpty())
+        val expired = studyJournal(data, now + hour).tasks.single()
+        assertTrue(expired.overdue)
+        assertEquals(JournalGroup.Overdue, expired.group)
+        assertEquals("已逾期", expired.remaining)
         assertEquals(1, data.getJSONArray("items").length())
+    }
+
+    @Test fun unfinishedOverdueKeepsOriginalDeadlineAndStatus() {
+        val raw = snapshot(
+            row("作业", null).put("due", "已截止").put("deadline", "2026-12-16 21:00").put("status", "未交")
+        )
+        val data = renderTaskDashboard(raw, java.time.LocalDate.parse("2026-12-17"))
+        val task = studyJournal(data, now).tasks.single()
+        assertTrue(task.overdue)
+        assertEquals(JournalGroup.Overdue, task.group)
+        assertEquals("2026年12月16日 21:00", task.dateLabel)
+        assertEquals("已逾期 15 小时", task.remaining)
+        assertEquals("2026-12-16 21:00", task.deadline)
+        assertEquals("未交", task.status)
+        assertEquals("1 项 · 今日 0 项", homeTaskSummary(data, studyJournal(data, now)))
+    }
+
+    @Test fun onlyExplicitCompletionHidesRows() {
+        val data = snapshot(
+            row("done", now - hour).put("status", "已完成"),
+            row("submitted", now - hour).put("status", "已提交"),
+            row("handed", now - hour).put("status", "已交"),
+            row("graded", now - hour).put("status", "已批阅"),
+            row("closed", now - hour).put("status", "已截止"),
+            row("expired-status", now - hour).put("status", "已过期")
+        )
+        val shown = studyJournal(data, now)
+        assertEquals(listOf("closed", "expired-status"), shown.tasks.map { it.title })
+        assertTrue(shown.tasks.all { it.group == JournalGroup.Overdue })
+        assertEquals(2, shown.visible(JournalFilter.All).size)
+        assertEquals(2, shown.visible(JournalFilter.Other).size)
+        assertTrue(shown.visible(JournalFilter.Today).isEmpty())
+        assertTrue(shown.visible(JournalFilter.Recent).isEmpty())
+    }
+
+    @Test fun overdueCueWithoutTimestampStillCountsAsOverdueNotUndated() {
+        val raw = snapshot(
+            row("closed", null).put("due", "已截止").put("deadline", "").put("status", "未交"),
+            row("unparsed", null).put("due", "已截止").put("deadline", "9月31日 25:00").put("status", "未交")
+        )
+        val data = renderTaskDashboard(raw, java.time.LocalDate.parse("2026-12-17"))
+        val shown = studyJournal(data, now)
+        assertEquals(listOf("closed", "unparsed"), shown.tasks.map { it.title })
+        assertTrue(shown.tasks.all { it.overdue && it.group == JournalGroup.Overdue })
+        assertEquals("已截止", shown.tasks[0].dateLabel)
+        assertEquals("已逾期", shown.tasks[0].remaining)
+        assertEquals("已截止", shown.tasks[0].deadline)
+        assertEquals("9月31日 25:00", shown.tasks[1].dateLabel)
+        assertEquals("已逾期", shown.tasks[1].remaining)
+        assertEquals("9月31日 25:00", shown.tasks[1].deadline)
+        assertTrue(shown.tasks.none { it.dateLabel == "暂无截止时间" })
+    }
+
+    @Test fun unparsedDeadlineIsDisplayedVerbatimWhileTrulyMissingStaysUndated() {
+        val raw = snapshot(
+            row("unreadable", null).put("due", "").put("deadline", "下周五 23:59").put("status", "未交"),
+            row("missing", null).put("due", "").put("deadline", "").put("status", "未交"),
+            row("pending-notice", null).put("due", "待公布").put("status", "未交")
+        )
+        val data = renderTaskDashboard(raw, java.time.LocalDate.parse("2026-12-17"))
+        val shown = studyJournal(data, now)
+        val unreadable = shown.tasks.single { it.title == "unreadable" }
+        assertFalse(unreadable.overdue)
+        assertEquals(JournalGroup.Undated, unreadable.group)
+        assertEquals("下周五 23:59", unreadable.dateLabel)
+        assertEquals("下周五 23:59", unreadable.deadline)
+        assertFalse(unreadable.dateLabel == "暂无截止时间")
+        val missing = shown.tasks.single { it.title == "missing" }
+        assertEquals(JournalGroup.Undated, missing.group)
+        assertEquals("暂无截止时间", missing.dateLabel)
+        val notice = shown.tasks.single { it.title == "pending-notice" }
+        assertEquals("待公布", notice.dateLabel)
+    }
+
+    @Test fun overdueAppearsInOtherFilterWithoutDoubleCountingToday() {
+        val data = snapshot(
+            row("overdueToday", now - hour),
+            row("today", now + hour),
+            row("recent", now + 25 * hour),
+            row("later", now + 96 * hour),
+            row("undated")
+        )
+        val shown = studyJournal(data, now)
+        assertTrue(shown.tasks.first { it.title == "overdueToday" }.overdue)
+        assertEquals(1, shown.today)
+        assertEquals(listOf("today"), shown.visible(JournalFilter.Today).map { it.title })
+        assertEquals(listOf("recent"), shown.visible(JournalFilter.Recent).map { it.title })
+        assertEquals(listOf("overdueToday", "later", "undated"), shown.visible(JournalFilter.Other).map { it.title })
+        assertEquals(shown.tasks.size,
+            listOf(JournalFilter.Today, JournalFilter.Recent, JournalFilter.Other).sumOf { shown.visible(it).size })
     }
 }

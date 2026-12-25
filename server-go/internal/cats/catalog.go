@@ -228,7 +228,28 @@ func (s *Service) Detail(ctx context.Context, token, catID string) (map[string]a
 	if len(cats) == 0 {
 		return nil, apierr.ResourceNotFound("cat")
 	}
-	return map[string]any{"version": res["version"], "cat": cats[0]}, nil
+	snapshot, err := s.PublicSightingSnapshot(ctx, catID)
+	if err != nil {
+		return nil, err
+	}
+	latestPhotoArea := any(nil)
+	if snapshot.LatestPhotoArea != nil {
+		latestPhotoArea = *snapshot.LatestPhotoArea
+	}
+	latestSighting := any(nil)
+	if snapshot.LatestSighting != nil {
+		latestSighting = map[string]any{
+			"date": snapshot.LatestSighting.Date,
+			"area": snapshot.LatestSighting.Area,
+		}
+	}
+	return map[string]any{
+		"version":           res["version"],
+		"cat":               cats[0],
+		"sightings_version": snapshot.Version,
+		"latest_photo_area": latestPhotoArea,
+		"latest_sighting":   latestSighting,
+	}, nil
 }
 
 // Ranking implements cat_ranking.

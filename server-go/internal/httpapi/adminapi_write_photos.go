@@ -33,7 +33,7 @@ func (s *Server) adminPhotoAction(w http.ResponseWriter, r *http.Request, id str
 		err = s.cats.AdminRejectPhoto(r.Context(), id)
 		status = "rejected"
 	case "restore":
-		err = s.cats.AdminRestoreRejectedPhoto(r.Context(), id)
+		err = s.cats.AdminRestoreRejectedToPending(r.Context(), id)
 		status = "pending"
 	case "delete":
 		if adminStr(args, "confirm") != "PERMANENT_DELETE" {
@@ -85,6 +85,15 @@ func (s *Server) adminPhotoTags(w http.ResponseWriter, r *http.Request, id strin
 		seen[sid] = true
 		ids = append(ids, sid)
 	}
+	primaryID := adminStr(args, "primary_cat_id")
+	if _, supplied := args["primary_cat_id"]; supplied && primaryID == "" {
+		adminAPIErr(w, 400, "invalid_primary_cat", "primary_cat_id must be a cat id")
+		return
+	}
+	if primaryID != "" && !seen[primaryID] {
+		adminAPIErr(w, 400, "invalid_primary_cat", "primary_cat_id must be included in cat_ids")
+		return
+	}
 	group := false
 	if b, ok := args["group_photo"].(bool); ok {
 		group = b
@@ -104,8 +113,25 @@ func (s *Server) adminPhotoTags(w http.ResponseWriter, r *http.Request, id strin
 				return errors.New("unknown_cat")
 			}
 		}
+		oldIDs, err := adminRows(ctx, s, "SELECT cat_id FROM cat_gallery_members WHERE photo_id=?", id)
+		if err != nil {
+			return err
+		}
+		var oldPrimary string
+		if err := tx.QueryRowContext(ctx, "SELECT cat_id FROM cat_photos WHERE photo_id=?", id).Scan(&oldPrimary); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM cat_photo_tags WHERE photo_id=?", id); err != nil {
 			return err
+		}
+		if primaryID != "" {
+			if _, err := tx.ExecContext(ctx, "UPDATE cat_photos SET cat_id=? WHERE photo_id=?", primaryID, id); err != nil {
+				return err
+			}
+		} else if !seen[oldPrimary] {
+			if _, err := tx.ExecContext(ctx, "UPDATE cat_photos SET cat_id=? WHERE photo_id=?", ids[0], id); err != nil {
+				return err
+			}
 		}
 		flag := 0
 		if group || len(ids) > 1 {
@@ -122,12 +148,19 @@ func (s *Server) adminPhotoTags(w http.ResponseWriter, r *http.Request, id strin
 				return err
 			}
 		}
+		touched := make(map[string]bool, len(ids)+len(oldIDs))
+		for _, row := range oldIDs {
+			touched[adminStr(row, "cat_id")] = true
+		}
 		for _, cid := range ids {
+			touched[cid] = true
+		}
+		for cid := range touched {
 			if _, err := tx.ExecContext(ctx, "UPDATE cats SET gallery_revision=gallery_revision+1 WHERE cat_id=?", cid); err != nil {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE catalog_state SET revision=revision+1 WHERE id=1")
+		_, err = tx.ExecContext(ctx, "UPDATE catalog_state SET revision=revision+1 WHERE id=1")
 		return err
 	})
 	if err != nil {
@@ -139,5 +172,9 @@ func (s *Server) adminPhotoTags(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	s.adminAudit(r, "photos.tags", map[string]any{"photo_id": id, "cat_ids": ids})
-	adminAPIJSON(w, 200, map[string]any{"ok": true, "photo_id": id, "cat_ids": ids, "group_photo": group || len(ids) > 1})
+	response := map[string]any{"ok": true, "photo_id": id, "cat_ids": ids, "group_photo": group || len(ids) > 1}
+	if primaryID := adminStr(args, "primary_cat_id"); primaryID != "" {
+		response["primary_cat_id"] = primaryID
+	}
+	adminAPIJSON(w, 200, response)
 }

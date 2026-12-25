@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo
 
 import java.io.IOException
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -49,13 +48,4 @@ class HostGalleryLibraryReplyTest {
         assertSame(expected, actual)
     }
 
-    @Test fun passiveReadOnlyLibraryReplyShowsExistingStatusButDoesNotReadIssueOnSuccess() {
-        val data = JSONObject().put("count", 4)
-        assertEquals("""window.libraryPersonalResult?.("r",{"count":4},null)""",
-            HostLibraryReadReply.silentRead("r", data, "timeout"))
-        assertEquals("""window.libraryPersonalResult?.("r",null,"图书馆响应超时，请稍后重试")""",
-            HostLibraryReadReply.silentRead("r", null, "timeout"))
-        assertEquals("""window.libraryPersonalResult?.("r",null,"未能读取馆藏数据，请稍后重试")""",
-            HostLibraryReadReply.silentRead("r", null, "synthetic unknown"))
-    }
 }

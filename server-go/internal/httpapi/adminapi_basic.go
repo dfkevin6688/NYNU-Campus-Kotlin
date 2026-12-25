@@ -9,16 +9,17 @@ import (
 
 func (s *Server) adminGetCapabilities(w http.ResponseWriter, r *http.Request) {
 	adminAPIJSON(w, 200, map[string]any{
-		"service_version": adminAPIServiceVersion,
-		"api_version":     adminAPIVersion,
-		"generated_at":    adminNow(),
+		"service_version":          adminAPIServiceVersion,
+		"api_version":              adminAPIVersion,
+		"photo_upload_idempotency": true,
+		"generated_at":             adminNow(),
 		"features": map[string]bool{
 			"session": true, "summary": true,
 			"cats_read": true, "cats_write": true,
 			"photos_read": true, "photos_upload": true, "photos_review": true, "photos_tags": true,
 			"feedback_read": true, "feedback_write": true,
 			"devices_read": true, "devices_manage": true,
-			"errors_read": true, "reviews_read": true, "appeals_read": true, "appeals_write": true, "changes_read": true,
+			"errors_read": true, "reviews_read": true, "appeals_read": true, "appeals_write": true, "appeals_reject": true, "changes_read": true,
 			"courses_read": true, "courses_write": true, "devices_roles": true,
 			"export":      true,
 			"update_read": true, "update_publish": s.adminReleaseWriteEnabled(), "update_stage": true,
@@ -65,12 +66,12 @@ func (s *Server) adminGetSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	adminAPIJSON(w, 200, map[string]any{
 		"generated_at":          adminNow(),
-		"csrf_token":            s.admin.CSRF(),
+		"csrf_token":            r.Context().Value(adminIdentityKey{}).(adminIdentity).CSRF,
 		"service_version":       adminAPIServiceVersion,
 		"public_version":        publicVersion,
 		"feedback_total":        count("SELECT COUNT(*) FROM suggestions WHERE status!='cancelled'"),
-		"pending_reviews":       count("SELECT COUNT(*) FROM review_tasks WHERE status='pending'"),
-		"pending_photo_reviews": count("SELECT COUNT(*) FROM review_tasks WHERE status='pending' AND target_type IN ('photo','tag')"),
+		"pending_reviews":       count("SELECT COUNT(*) FROM review_tasks t WHERE t.status='pending' AND (t.target_type!='tag' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))"),
+		"pending_photo_reviews": count("SELECT COUNT(*) FROM review_tasks t WHERE t.status='pending' AND t.target_type IN ('photo','tag') AND (t.target_type!='tag' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))"),
 		"pending_appeals":       count("SELECT COUNT(*) FROM appeals WHERE status='pending'"),
 		"suggestions_total":     count("SELECT COUNT(*) FROM suggestions"),
 		"devices_total":         count("SELECT COUNT(*) FROM devices"),

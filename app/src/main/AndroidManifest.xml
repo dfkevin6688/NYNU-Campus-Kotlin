@@ -12,6 +12,14 @@
     <uses-permission android:name="android.permission.GET_TASKS"/>
     <queries>
         <package android:name="com.eg.android.AlipayGphone"/>
+        <intent>
+            <action android:name="android.intent.action.PICK"/>
+            <data android:mimeType="image/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT"/>
+            <data android:mimeType="image/*"/>
+        </intent>
     </queries>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application android:name=".CampusApplication" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_install" android:roundIcon="@mipmap/ic_launcher_install" android:theme="@style/CampusAppTheme" android:allowBackup="false">
@@ -33,6 +41,8 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ServiceActivity" android:exported="false" android:theme="@style/CampusWindowTheme"
             android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
+        <service android:name=".feature.power.PowerDailyRefreshJobService" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name=".CompatibilityTimetableActivity" android:exported="false" android:theme="@style/CampusWindowTheme"
             android:windowSoftInputMode="adjustResize" android:configChanges="uiMode" />
         <activity android:name=".CampusActivity" android:exported="true"
@@ -116,5 +126,8 @@
         </receiver>
         <provider android:name=".UpdateFileProvider" android:exported="false"
             android:authorities="${applicationId}.updates" android:grantUriPermissions="true" />
+        <!-- 咪咪批量投稿队列：仅系统 JobScheduler 可绑定，断网/进程重启后由持久任务继续 -->
+        <service android:name=".MimiUploadJobService" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

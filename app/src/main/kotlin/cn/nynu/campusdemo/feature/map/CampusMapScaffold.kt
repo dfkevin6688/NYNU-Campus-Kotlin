@@ -54,7 +54,6 @@ internal class MapScaffold(
     val debugBuild: Boolean,
     val browseStore: MapBrowseStore,
     val createdElapsedMs: Long,
-    val target: String?,
 ) {
     // 与右下工具列的 48dp 触点、8dp 间隔同步。整列外多留 4dp 的标签间距。
     val toolBounds: Rect = with(density) {

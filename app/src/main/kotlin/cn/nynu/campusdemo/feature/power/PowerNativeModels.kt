@@ -29,17 +29,17 @@ import org.json.JSONObject
  *       本模块不得把本地缓存/余额/偏好当作授权成功。
  *
  * ## 授权/就绪模型
- *  - 页面打开调用 `start()`：先读本地绑定/缓存用于展示（不置授权），再执行一次官方 `areas` 授权读。
- *    只有合法、非空的官方 `areas` 回包才进入 [PowerAuthorization.Authorized]；`areas` 是既有
- *    `PowerReadContract`/`power-reader.js` 模式，旧选房器首步即调用，不新增上游接口/模式/权限。
- *  - 刷新、选房与官方房间目录读取都要求 [PowerAuthorization.Authorized]；任何读回 `login_required`
+ *  - 页面打开调用 `start()`：先读本地绑定/缓存用于展示（不置授权）；已绑定房间直接向官方读取，
+ *    无绑定或需要在线房间目录时才读取官方 `areas`。只有合法官方读数或 `areas` 回包可确认会话。
+ *  - 选房、手动刷新与官方房间目录读取要求 [PowerAuthorization.Authorized]；仅进页自动刷新可用已绑定
+ *    房间的官方读数直接验证当前会话。任何读回 `login_required`
  *    或官方要求重新登录都会降级为 [PowerAuthorization.LoginRequired] 并保留已有展示，动作禁用。
  *  - 22:40–02:30 官方结算时段仍由 `powerSettling` 暂停刷新（房间目录读取不受影响）。
  *
  * 详细宿主接线见 `PowerNativePage.kt` 文件头。
  */
 
-/** 官方授权/就绪态；只有 [Authorized] 允许刷新、选房与房间目录读取。 */
+/** 官方会话/就绪态；手动刷新、选房与房间目录读取要求 [Authorized]。 */
 internal sealed interface PowerAuthorization {
     /** 尚未向官方确认；动作禁用。 */
     data object Unknown : PowerAuthorization
@@ -47,7 +47,7 @@ internal sealed interface PowerAuthorization {
     /** 正在向官方确认（`areas` 授权读在途）；动作禁用。 */
     data object Checking : PowerAuthorization
 
-    /** 官方授权读成功；动作可用。 */
+    /** 官方 areas 或绑定房间读数成功；手动刷新、选房和目录读取可用。 */
     data object Authorized : PowerAuthorization
 
     /** 官方明确要求重新登录/续登失败；动作禁用，引导现有官方流程。 */
@@ -139,6 +139,7 @@ internal data class PowerTicket(val id: String, val generation: Long)
  */
 internal interface PowerAuthorizedGateway {
     fun read(ticket: PowerTicket, request: PowerReadRequest, complete: (PowerReadReply) -> Unit): Boolean
+    fun cancel(ticket: PowerTicket) = Unit
 }
 
 /** 选房偏好端口；宿主映射 `NativeDormPreference`（不含授权语义）。 */
@@ -228,8 +229,8 @@ internal data class PowerSelectionState(
 }
 
 /**
- * 电费原生页完整不可变状态。`canRefresh`/`canPick` 都以官方授权 `Authorized` 为前提，
- * 不会因本地绑定或缓存读数而变 true。
+ * 电费原生页完整不可变状态。`canPick` 以官方授权 `Authorized` 为前提。`canRefresh` 保留已绑定
+ * 房间的刷新入口，但实际手动读取仍由 `PowerNativeFlow.refresh()` 执行官方授权门禁。
  */
 internal data class PowerNativeState(
     val authorization: PowerAuthorization = PowerAuthorization.Unknown,
@@ -255,11 +256,17 @@ internal data class PowerNativeState(
     val authChecking: Boolean get() = authorization === PowerAuthorization.Checking
 
     val showManualRefreshProgress: Boolean get() = readingBusy && !entryRefreshPending
-    val showAuthorizationCard: Boolean get() = !authorized && !entryRefreshPending
+    /** A cached balance remains useful when today's automatic refresh was intentionally skipped.
+     *  Avoid covering it with an unknown-auth warning every time the page is reopened. */
+    val showAuthorizationCard: Boolean
+        get() = !authorized && !entryRefreshPending &&
+            !(authorization === PowerAuthorization.Unknown && binding != null &&
+                (ledger?.last != null || ledger?.points?.isNotEmpty() == true))
 
     /** 官方授权完成且已绑定房间、无在途读、未打开选择器。 */
     val canRefresh: Boolean
-        get() = authorized && binding != null && !readingBusy && selection == null && !authChecking
+        get() = binding != null && !readingBusy && selection == null && !authChecking &&
+            authorization !is PowerAuthorization.LoginRequired
 
     /** 官方授权完成、无在途读、未打开选择器。 */
     val canPick: Boolean

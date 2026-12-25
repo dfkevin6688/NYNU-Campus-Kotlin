@@ -155,6 +155,7 @@ internal fun NativeTasks(
         HorizontalDivider(Modifier.padding(vertical = 14.dp))
         Text("截止时间", fontSize = 13.sp, color = colors.onSurfaceVariant)
         Text(selected.deadline, fontWeight = FontWeight.SemiBold)
+        if (selected.overdue) Text("已逾期", Modifier.padding(top = 12.dp), color = colors.error, fontWeight = FontWeight.SemiBold)
         if (selected.status.isNotBlank()) {
             Text("作业状态", Modifier.padding(top = 12.dp), fontSize = 13.sp, color = colors.onSurfaceVariant)
             Text(selected.status)
@@ -204,6 +205,7 @@ private fun JournalFilters(journal: StudyJournal, active: JournalFilter, select:
 private fun JournalCard(row: JournalAssignment, dark: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val (stripe, ink) = when (row.group) {
+        JournalGroup.Overdue -> Color(0xffd64545) to Color(0xff9b1c1c)
         JournalGroup.Soon -> Color(0xffe96877) to Color(0xffb52c46)
         JournalGroup.Today -> Color(0xfff5a44d) to Color(0xff934b00)
         JournalGroup.Tomorrow -> Color(0xff3489da) to Color(0xff1564ab)

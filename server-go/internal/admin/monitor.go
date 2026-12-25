@@ -132,6 +132,10 @@ func (h *Handler) backupMonitorData() map[string]any {
 		return map[string]any{"available": false, "message": "备份状态文件无法解析（暂无数据）"}
 	}
 	status["available"] = true
+	if ok, known := status["backup_ok"].(bool); known {
+		status["ok"] = ok && status["verify_ok"] != false && status["integrity"] != "failed"
+		status["last_success_at"] = status["backup_at"]
+	}
 	status["source"] = path
 	return status
 }

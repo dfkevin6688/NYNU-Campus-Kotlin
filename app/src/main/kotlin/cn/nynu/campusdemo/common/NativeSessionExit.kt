@@ -116,7 +116,8 @@ private fun clearLocal(app: Application): Boolean {
     for ((key, value) in retained) edit.putString(key, value)
     val cleared = edit.commit()
     val laundryCleared = cn.nynu.campusdemo.feature.laundry.clearLaundrySessionPrefs(app)
-    return vaults.all { it } && cleared && laundryCleared
+    val uploadCleared = runCatching { MimiUploadQueue.clearAll(app); true }.getOrDefault(false)
+    return vaults.all { it } && cleared && laundryCleared && uploadCleared
 }
 
 private val cookieRemoval = CallbackCleanup()

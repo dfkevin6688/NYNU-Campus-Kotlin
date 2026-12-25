@@ -176,9 +176,16 @@ internal class PowerSyncFlow(
         val pair = vault.read() ?: return false
         try {
             val savedOwner = pair.getOrNull(0) ?: return false
-            if (!ctx.requestedAccount.equals(savedOwner, ignoreCase = true)) return false
+            val savedSecret = pair.getOrNull(1).orEmpty()
+            if (PowerLoginReusePolicy.source(
+                    hasWebViewSession = false,
+                    requestedAccount = ctx.requestedAccount,
+                    savedOwner = savedOwner,
+                    savedSecret = savedSecret,
+                ) != PowerLoginReusePolicy.Source.SavedAccount
+            ) return false
             ctx.account = savedOwner
-            ctx.password = pair.getOrNull(1).orEmpty()
+            ctx.password = savedSecret
         } finally {
             java.util.Arrays.fill(pair, null)
         }

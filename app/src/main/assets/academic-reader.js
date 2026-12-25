@@ -1,8 +1,8 @@
-async function readAcademicData(kind, timetable, expectedAccount = "") {
+async function readAcademicData(kind, timetable, expectedAccount = "", readContext = null) {
   const directAcademic = ["http://nysyjw.nynu.edu.cn", "https://nysyjw.nynu.edu.cn"].includes(location.origin);
   const portal = directAcademic ? location.origin : "https://vpn.nynu.edu.cn";
   // 解析规则集中在 parsers.js，本文件只负责找到页面、等它加载完。
-  // 调试包才带：把解析过的原始页面一并回传，Java 侧写到 files/fixtures/ 供单测抓样本。
+  // 调试读取可把解析过的原始页面一并回传，Kotlin 侧写到 files/fixtures/ 供单测使用。
   let fixtureHtml = "";
   function capture(doc) {
     if (!window.__nynuDebug || !doc || !doc.documentElement) return;
@@ -20,8 +20,7 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
 
   const P = typeof NYNUParsers === "undefined" ? null : NYNUParsers;
   if (!P) return {code:"upstream", error:"解析模块未加载，请更新应用"};
-  const {clean, text, termKey, columns, bodyText, fieldValue, curriculumRows, availableClassrooms, classroomPeriods} = P;
-  const course = P.courseLabel;
+  const {clean, text, termKey, bodyText, fieldValue, curriculumRows, availableClassrooms, classroomPeriods} = P;
   function frames(win) {
     try {
       if (win.location.origin !== portal) return [];
@@ -36,6 +35,42 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
       await new Promise(resolve => setTimeout(resolve, 200));
     } while (Date.now() < until);
     throw new Error(message);
+  }
+  async function readReport(frame, submit, ready, message, ms) {
+    const before = frame.contentDocument;
+    const current = () => {
+      const doc = frame.contentDocument;
+      return doc && doc !== before && doc.readyState === "complete" && ready(doc);
+    };
+    let wake, until;
+    function onLoad() {
+      if (!wake || Date.now() >= until) return;
+      if (current()) wake();
+    }
+    // Form submission can navigate the frame without changing its src.
+    frame.addEventListener("load", onLoad);
+    try {
+      submit();
+      until = Date.now() + ms;
+      do {
+        const value = current();
+        if (value) return value;
+        let timer;
+        await new Promise(resolve => {
+          const finish = () => {
+            if (wake !== finish) return;
+            wake = null;
+            clearTimeout(timer);
+            resolve();
+          };
+          wake = finish;
+          timer = setTimeout(finish, Math.min(200, Math.max(0, until - Date.now())));
+        });
+      } while (Date.now() < until);
+      throw new Error(message);
+    } finally {
+      frame.removeEventListener("load", onLoad);
+    }
   }
   async function openMenu(label, path) {
     const button = await waitFor(() => {
@@ -54,17 +89,134 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
     return (match ? match[0] : jw.location.pathname.replace(/frame\/.*$/, "")) + "nysfjw/";
   }
 
+  const academicHeaderSelector = "footer .header-user label, .header-user";
+  const academicFrameSelector = "iframe, frame";
+  const academicHeaderMatch = el => text(el).match(/^\[([\da-z-]+)\]\s*([^\r\n]*)/i);
+
+  function scanAcademicHeader(win = window, visit = () => {}) {
+    try {
+      const doc = win.document;
+      visit(doc);
+      const hit = [...doc.querySelectorAll(academicHeaderSelector)].map(academicHeaderMatch).find(Boolean);
+      if (hit) return hit;
+      for (let i = 0; i < win.length; i++) {
+        const nested = scanAcademicHeader(win.frames[i], visit);
+        if (nested) return nested;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function waitForAcademicHeader() {
+    const until = Date.now() + 6000;
+    const documents = [];
+    const initial = scanAcademicHeader(window, doc => documents.push(doc));
+    if (initial) return initial;
+
+    const listeners = new Map();
+    let timer, wakeDelay, done = false;
+    const waiting = () => !done && Date.now() < until;
+
+    function wake() {
+      if (!wakeDelay || !waiting()) return;
+      // Recheck the live tree in its original order, even if a detached frame fired.
+      const header = scanAcademicHeader();
+      if (header) {
+        const resolve = wakeDelay;
+        wakeDelay = null;
+        resolve(header);
+      }
+    }
+    function checkFrame(frame) {
+      if (waiting() && frame.isConnected && scanAcademicHeader(frame.contentWindow, watch)) wake();
+    }
+    function hasHeader(node) {
+      return (node.matches?.(academicHeaderSelector) && academicHeaderMatch(node)) ||
+        [...node.querySelectorAll(academicHeaderSelector)].some(academicHeaderMatch);
+    }
+    function watch(doc) {
+      if (!waiting() || listeners.has(doc)) return;
+      let observer;
+      const onReady = event => {
+        if (!waiting()) return;
+        if (event.type === "DOMContentLoaded") {
+          if (hasHeader(doc)) wake();
+        } else if (event.target.matches?.(academicFrameSelector)) checkFrame(event.target);
+      };
+      listeners.set(doc, () => {
+        doc.removeEventListener("DOMContentLoaded", onReady);
+        doc.removeEventListener("load", onReady, true);
+        observer?.disconnect();
+      });
+      doc.addEventListener("DOMContentLoaded", onReady);
+      doc.addEventListener("load", onReady, true);
+      const Observer = doc.defaultView?.MutationObserver;
+      if (!Observer) return;
+      try {
+        observer = new Observer(records => {
+          if (!waiting()) return;
+          // Ignore unrelated churn. Only look at changed header content or newly added subtrees.
+          for (const record of records) {
+            const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+            const header = target?.closest(".header-user");
+            if (header && hasHeader(header)) wake();
+            for (const node of record.addedNodes) {
+              if (node.nodeType !== 1) continue;
+              if (hasHeader(node)) wake();
+              if (node.matches(academicFrameSelector)) checkFrame(node);
+              for (const frame of node.querySelectorAll(academicFrameSelector)) checkFrame(frame);
+            }
+            if (done) return;
+          }
+        });
+        observer.observe(doc, {subtree:true, childList:true, characterData:true,
+          attributes:true, attributeFilter:["class"]});
+      } catch {
+        observer?.disconnect();
+        observer = null;
+      }
+    }
+    try {
+      documents.forEach(watch);
+      for (let remaining; (remaining = until - Date.now()) > 0;) {
+        const eventHeader = await new Promise(resolve => {
+          wakeDelay = resolve;
+          timer = setTimeout(resolve, Math.min(200, remaining));
+        });
+        wakeDelay = null;
+        clearTimeout(timer);
+        if (eventHeader) return eventHeader;
+        if (!waiting()) break;
+        const header = scanAcademicHeader(window, watch);
+        if (header) return header;
+      }
+      return null;
+    } finally {
+      done = true;
+      clearTimeout(timer);
+      for (const remove of listeners.values()) remove();
+    }
+  }
+
+  function academicExpiredText() {
+    let expiredText = bodyText(document);
+    for (const win of frames(window)) {
+      try { expiredText += bodyText(win.document); } catch {}
+    }
+    return expiredText;
+  }
+
   // KINGOSOFT pages are GBK, even when requested directly.
-  async function academicPage(relative, payload = null) {
+  async function academicPage(relative, payload = null, timeout = payload ? 12000 : 4500) {
     const base = academicPrefix();
     if (!base) return null;
     const buffer = await new Promise(resolve => {
       const request = new XMLHttpRequest();
       request.open(payload ? "POST" : "GET", base + relative);
       request.responseType = "arraybuffer";
-      request.timeout = payload ? 12000 : 4500;
+      request.timeout = timeout;
       request.onload = () => resolve(request.status === 200 ? request.response : null);
-      request.onerror = request.ontimeout = () => resolve(null);
+      request.onerror = request.ontimeout = request.onabort = () => resolve(null);
       if (payload) request.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
       request.send(payload?.toString() ?? null);
     });
@@ -187,26 +339,35 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
     const report = doc.querySelector("#frmReport");
     const button = doc.querySelector("#btnQry");
     if (!report?.contentDocument || !button) throw new Error("教务检索按钮不可用");
-    const direct = snapshot && curriculumPayload(button.form, practice, account);
+    // A table from another frame is not a snapshot of this form's report.
+    const snapshotDocument = report.contentDocument;
+    const direct = snapshot?.ownerDocument === snapshotDocument && curriculumPayload(button.form, practice, account);
     if (direct) {
+      const rowCount = snapshot.rows.length;
       const reply = await academicPage(direct.path, direct.body);
-      capture(reply);
-      if (!reply) throw new Error("学校尚未返回培养方案，请稍后重试");
+      const noReply = "学校尚未返回培养方案，请稍后重试";
+      if (!reply || page.document !== doc || doc.querySelector("#frmReport") !== report ||
+          report.contentDocument !== snapshotDocument || doc.querySelector("#btnQry") !== button ||
+          curriculumPayload(button.form, practice, account)?.body !== direct.body) {
+        throw new Error(noReply);
+      }
       const table = reply.querySelector("#keywords");
-      if (table?.rows.length === snapshot.rows.length) {
+      // An expired-session page can arrive with HTTP 200. Do not submit another request in that case.
+      if (reply.querySelector("input[type=password]") ||
+          (!table && /会话(?:已|已经)?过期|请重新登录|登录超时|未登录/.test(bodyText(reply)))) {
+        throw new Error(noReply);
+      }
+      capture(reply);
+      if (table?.rows.length === rowCount) {
         try {
           const rows = curriculumRows(table, practice);
-          if (rows.length || practice) return table;
-        } catch { /* Fall back to the school's form for a changed table. */ }
+          if (rows.length || practice) return rows;
+        } catch { /* Use the official form once for an incompatible report. */ }
       }
     }
-    const before = report.contentDocument;
-    button.click();
-    return waitFor(() => {
-      const loaded = report.contentDocument;
-      return loaded && loaded !== before && loaded.readyState === "complete" &&
-        loaded.querySelector("#keywords");
-    }, "检索未返回培养方案，请稍后重试", 12000);
+    const table = await readReport(report, () => button.click(), doc => doc.querySelector("#keywords"),
+      "检索未返回培养方案，请稍后重试", 12000);
+    return curriculumRows(table, practice);
   }
   async function readCurriculum(account) {
     const current = termKey(document.body.innerText);
@@ -220,18 +381,18 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
       department: field("#sel_yxb")?.selectedOptions[0],
       majorOption: field("#sel_zy")?.selectedOptions[0],
       major: text(field("#sel_zy")?.selectedOptions[0]).replace(/^\[[^\]]+\]\s*/, ""),
+      // Kotlin parsePlan owns prefix stripping, length limits and placeholder filtering.
       direction: field("#sel_zyfx")?.value ? field("#sel_zyfx").selectedOptions[0] : null,
     };
     if (!Number.isInteger(own.year) || own.year < 2000 || own.year > 2100 || !own.department || !own.majorOption || !own.major)
       throw new Error("教务平台未确认当前年级和专业");
-    const courses = curriculumRows(await queryCurriculum(theory, theoryTable, false, account));
+    const courses = await queryCurriculum(theory, theoryTable, false, account);
     if (!courses.length || !courses.some(row => +row.term.slice(0, 4) === own.year)) throw new Error("未读取到本人的培养方案");
     let practiceIssue = "";
     try {
       const practice = await curriculumTab("实践环节", "/student/pyfa.sjhj.html");
       const previous = await curriculumTable(practice, true);
-      const practiceTable = await queryCurriculum(practice, previous, true, account);
-      courses.push(...curriculumRows(practiceTable, true));
+      courses.push(...await queryCurriculum(practice, previous, true, account));
     } catch (error) { practiceIssue = error.message; }
     const seniorYear = +current.slice(0, 4) - 3;
     let senior = [], reference = [], seniorIssue = "";
@@ -240,21 +401,15 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
     } else if (seniorYear >= 2000 && seniorYear < own.year) {
       try {
         const page = await curriculumTab("理论课程", "/student/pyfa.llkc.html");
-        const all = curriculumRows(await selectCurriculum(page, seniorYear, own));
+        const all = await selectCurriculum(page, seniorYear, own);
         if (!all.some(row => +row.term.slice(0, 4) === seniorYear)) throw new Error("返回的培养方案年级无法确认");
         reference = all;
         senior = reference.filter(row => +row.term.slice(0, 4) === seniorYear + 3);
         if (!senior.length) throw new Error("该年级未返回大四课程");
       } catch (error) { seniorIssue = error.message; }
     } else seniorIssue = "暂无法确认同专业大四年级";
-    // The page already supplies the academic term and selected major direction.
-    // Only forward an actual option label; placeholders are not a professional direction.
-    const rawDirection = own.direction ? text(own.direction).replace(/^\[[^\]]+\]\s*/, "") : "";
-    const direction = rawDirection.length <= 120 &&
-      !/^(?:--+|全部(?:方向)?|不限(?:方向)?|请选择.*|无(?:方向)?|未分方向|不分方向|默认|其他|其它)$/u.test(rawDirection)
-      ? rawDirection : "";
     const currentTerm = /^20[0-9]{2}-[12]$/.test(current) ? current : "";
-    return {curriculum:{year:own.year, major:own.major, direction, currentTerm, courses,
+    return {curriculum:{year:own.year, major:own.major, direction:own.direction ? text(own.direction) : "", currentTerm, courses,
       practiceIssue, seniorYear, senior, reference, seniorIssue}};
   }
   async function readGrades(account) {
@@ -270,14 +425,9 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
     }
     const report = doc.querySelector("#frmReport"), query = doc.querySelector("#btnQry");
     if (!report || !query) throw new Error("教务成绩查询界面未加载");
-    const before = report.contentDocument;
-    query.click();
-    // The form navigates the result frame without necessarily changing its src attribute.
-    const result = await waitFor(() => {
-      const frame = report.contentDocument;
-      return frame && frame !== before && frame.readyState === "complete" &&
-        frame.location.pathname.endsWith("/student/xscj.stuckcj_data.jsp") && frame;
-    }, "教务成绩单未加载完成", 20000);
+    const result = await readReport(report, () => query.click(),
+      frame => frame.location.pathname.endsWith("/student/xscj.stuckcj_data.jsp") && frame,
+      "教务成绩单未加载完成", 20000);
     capture(result);
     const admission = bodyText(result).match(/入学(?:日期|时间|年份|学年)\s*[：:]\s*(\d{4})/);
     return {grades: P.gradeReport(result, account), ...(admission ? {admissionYear: +admission[1]} : {})};
@@ -335,7 +485,7 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
       selJSI:query.room, selJSLX:"", txtZC:query.week, lyjc:"1", rad_jc:"1", menucode_current:"SB12",
     });
     // The legacy form includes its hidden print-button value in GBK.
-    const doc = await academicPage("kbbp/dykb.fjsickkxzcjc_data.jsp", payload + "&btnSave=%B4%F2%D3%A1");
+    const doc = await academicPage("kbbp/dykb.fjsickkxzcjc_data.jsp", payload + "&btnSave=%B4%F2%D3%A1", 16000);
     capture(doc);
     if (!doc) throw new Error("学校尚未返回教室节次");
     return classroomPeriods(doc);
@@ -457,13 +607,9 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
       if (get("lyjc")) get("lyjc").checked = true;
       const report = get("frmReport");
       if (!report) throw new Error("学校空教室结果框未加载");
-      const before = report.contentDocument;
-      get("btnQry").click();
-      const result = await waitFor(() => {
-        const loaded = report.contentDocument;
-        return loaded && loaded !== before && loaded.readyState === "complete" &&
-          loaded.location.pathname.endsWith("/" + stem + "_data.jsp") && loaded;
-      }, "学校尚未返回教室节次", 16000);
+      const result = await readReport(report, () => get("btnQry").click(),
+        doc => doc.location.pathname.endsWith("/" + stem + "_data.jsp") && doc,
+        "学校尚未返回教室节次", 16000);
       return classroomPeriods(result);
     } finally {
       frame.remove();
@@ -474,34 +620,19 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
     if (location.origin !== portal) return {code:"login_required", error:"请重新登录学校账号"};
     // 页头的「[学号] 姓名」只在部分入口渲染：走 WebVPN 时顶层是门户壳，标签可能在帧里甚至没有。
     // 依次看顶层文档和每个同源帧；都没有就先用调用方给的账号，让成绩单/课表自己核对学号。
-    const header = await waitFor(() => {
-      const scan = (win) => {
-        try {
-          const hit = [...win.document.querySelectorAll("footer .header-user label, .header-user")]
-            .map(el => text(el).match(/^\[([\da-z-]+)\]\s*([^\r\n]*)/i)).find(Boolean);
-          if (hit) return hit;
-          for (let i = 0; i < win.length; i++) {
-            const nested = scan(win.frames[i]);
-            if (nested) return nested;
-          }
-        } catch {}
-        return null;
-      };
-      return scan(window);
-    }, "", 6000).catch(() => null);
+    const hasSharedDocument = readContext?.headerDocument === document;
+    const header = hasSharedDocument ? scanAcademicHeader() : await waitForAcademicHeader();
+    if (!hasSharedDocument && header && readContext) readContext.headerDocument = document;
+    const expiredText = academicExpiredText();
+    if (/会话(?:已|已经)?过期|请重新登录|登录超时|未登录/.test(expiredText) ||
+        document.querySelector("input[type=password]")) {
+      return {code:"login_required", error:"教务会话已过期，请重新登录校园账号"};
+    }
     const [, headerAccount = "", rawName = ""] = header || [];
     if (headerAccount && expectedAccount && headerAccount.toLowerCase() !== expectedAccount.toLowerCase())
       return {code:"login_required", error:"教务平台仍登录着另一学校账号"};
     if (!header) {
       // 主判据：青果把登录页/过期提示渲染出来（label 为空本身不可靠，正常态未知）。
-      let expiredText = bodyText(document);
-      for (const win of frames(window)) {
-        try { expiredText += bodyText(win.document); } catch {}
-      }
-      if (/会话(?:已经)?过期|请重新登录|登录超时|未登录/.test(expiredText) ||
-          document.querySelector("input[type=password]")) {
-        return {code:"login_required", error:"教务会话已过期，请重新登录校园账号"};
-      }
       console.log("nynu-reader no header, falling back to the saved account");
     }
     const account = headerAccount || expectedAccount || "";
@@ -515,6 +646,7 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
       const direct = await readIdentityDirect(account).catch(() => null);
       if (!direct || direct.schoolAccount.toLowerCase() !== expectedAccount.toLowerCase())
         return {code:"login_required", error:"无法核对教务账号，请重新登录"};
+      if (readContext) readContext.headerDocument = document;
       return direct;
     }
     if (kind === "identity-basic") return identity;
@@ -542,7 +674,6 @@ async function readAcademicData(kind, timetable, expectedAccount = "") {
     } catch (error) {
       return {...identity, assessmentError: error.message || "暂时无法读取培养方案"};
     }
-    console.log("nynu-reader error: " + (error && error.message));
   } catch (error) {
     return {code:"upstream", error: error.message || "暂时无法读取教务数据"};
   }

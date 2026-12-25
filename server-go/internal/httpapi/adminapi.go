@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -8,10 +9,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"nynu-campus/server-go/internal/config"
 )
 
 const adminAPIVersion = "1.0"
-const adminAPIServiceVersion = "0.1.0-go.20261222l"
+const adminAPIServiceVersion = "0.1.0-go.20261223a"
 
 func (s *Server) adminStagingDir() string {
 	if s.cfg.AdminStagingDir != "" {
@@ -89,7 +92,7 @@ func adminInt(args map[string]any, key string, def int) int {
 }
 
 func (s *Server) adminAudit(r *http.Request, action string, detail map[string]any) {
-	fields := []any{"action", action, "method", r.Method, "path", r.URL.Path, "actor", "admin"}
+	fields := []any{"action", action, "method", r.Method, "path", r.URL.Path, "actor", adminActor(r)}
 	for k, v := range detail {
 		fields = append(fields, k, v)
 	}
@@ -97,9 +100,28 @@ func (s *Server) adminAudit(r *http.Request, action string, detail map[string]an
 }
 
 func (s *Server) adminAPI(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	if r.URL.Path == "/admin/api/session/login" && r.Method == http.MethodPost {
+		s.adminLogin(w, r)
 		return
 	}
+	p, ok := s.adminIdentity(r)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", `Basic realm="`+config.AdminBasicRealm+`"`)
+		adminAPIErr(w, 401, "authentication_required", "请登录管理后台")
+		return
+	}
+	if r.URL.Path == "/admin/api/session/logout" && r.Method == http.MethodPost {
+		s.adminSessions.Lock()
+		defer s.adminSessions.Unlock()
+	} else if p.Role == roleCat {
+		s.adminSessions.RLock()
+		defer s.adminSessions.RUnlock()
+		if _, valid := s.adminIdentity(r); !valid {
+			adminAPIErr(w, 401, "authentication_required", "会话已失效")
+			return
+		}
+	}
+	r = r.WithContext(context.WithValue(r.Context(), adminIdentityKey{}, p))
 	if !strings.HasPrefix(r.URL.Path, "/admin/api/") {
 		adminAPIErr(w, 404, "not_found", "route not found")
 		return
@@ -119,11 +141,22 @@ func (s *Server) adminAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		got := r.Header.Get("X-NYNU-CSRF")
-		want := s.admin.CSRF()
+		want := p.CSRF
 		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 			adminAPIErr(w, 403, "csrf_invalid", "CSRF token invalid")
 			return
 		}
 	}
-	s.adminAPIDispatch(w, r, rest)
+	switch {
+	case (rest == "session" || rest == "session/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		s.adminSessionInfo(w, r)
+	case rest == "session/logout" && r.Method == http.MethodPost:
+		s.adminLogout(w, r)
+	case p.Role == roleCat:
+		s.adminCatProfiles(w, r, rest)
+	case rest == "accounts" || strings.HasPrefix(rest, "accounts/"):
+		s.adminAccounts(w, r, rest)
+	default:
+		s.adminAPIDispatch(w, r, rest)
+	}
 }

@@ -7,14 +7,38 @@ import android.view.View
 import android.widget.RemoteViews
 import java.time.LocalDate
 
+internal val widgetWeekDays = arrayOf("一", "二", "三", "四", "五")
+internal const val WIDGET_WEEK_SLOTS = 5
+internal const val WIDGET_WEEK_OVERFLOW_SLOT = WIDGET_WEEK_SLOTS
+internal const val WIDGET_WEEK_MAX_SLOTS = WIDGET_WEEK_SLOTS + 1
+internal const val WIDGET_PERIOD_WIDTH_DP = 32
+internal const val WIDGET_PERIOD_TEXT_DP = 10f
+// Five paired rows cover periods 1–2 … 9–10. The school portal also publishes an 11th
+// evening period (and imported rows may carry later numbers): keep them in one overflow
+// row instead of silently dropping a legal course.
+internal fun widgetPeriodLabel(slot: Int): String = when (slot) {
+    in 0 until WIDGET_WEEK_SLOTS -> "${2 * slot + 1}–${2 * slot + 2}"
+    WIDGET_WEEK_OVERFLOW_SLOT -> "11+"
+    else -> ""
+}
+
+internal fun widgetWeekSlot(from: Int): Int? = when {
+    from < 1 -> null
+    from <= 10 -> (from - 1) / 2
+    else -> WIDGET_WEEK_OVERFLOW_SLOT
+}
+
 internal object WidgetWeek {
-    private val DAYS = arrayOf("一", "二", "三", "四", "五")
+    private val DAYS = widgetWeekDays
     private val COLORS = intArrayOf(
         R.drawable.widget_week_course_mint,
         R.drawable.widget_week_course_lilac,
         R.drawable.widget_week_course_sky
     )
-    private const val SLOTS = 6
+    private const val SLOTS = WIDGET_WEEK_MAX_SLOTS
+    // Period labels are structural (1–2 … 9–10), not prose: size them in dp so system font
+    // scaling cannot clip two-digit ranges in the narrow period column.
+    private const val PERIOD_TEXT_DP = WIDGET_PERIOD_TEXT_DP
 
     fun render(
         context: Context,
@@ -30,6 +54,7 @@ internal object WidgetWeek {
 
         val header = RemoteViews(pkg, R.layout.widget_week_head_row)
         header.setTextViewText(R.id.week_period, "节")
+        header.setTextViewTextSize(R.id.week_period, TypedValue.COMPLEX_UNIT_DIP, PERIOD_TEXT_DP)
         for (day in DAYS.indices) {
             val cell = cell(pkg, day == todayIndex)
             val date = today.plusDays((day - todayIndex).toLong())
@@ -52,9 +77,9 @@ internal object WidgetWeek {
                 if (lesson.name.trim().isEmpty()) continue
                 val day = lesson.date.dayOfWeek.value - 1
                 if (day >= DAYS.size) continue
-                // Android launchers have limited height. Adjacent periods share a row;
-                // retain earlier empty rows and keep all evening courses in the last rows.
-                val slot = minOf(SLOTS - 1, maxOf(0, (lesson.from - 1) / 2))
+                // Android launchers have limited height. Adjacent paired periods share a row;
+                // retain earlier empty rows and keep period 11+ courses in the overflow row.
+                val slot = widgetWeekSlot(lesson.from) ?: continue
                 rows = maxOf(rows, slot + 1)
                 groups[slot * DAYS.size + day].add(lesson)
                 hasCourses = true
@@ -84,7 +109,8 @@ internal object WidgetWeek {
             }
             for (slot in 0 until rows) {
                 val row = RemoteViews(pkg, R.layout.widget_week_row)
-                row.setTextViewText(R.id.week_period, if (slot == 5) "11+" else "${2*slot+1}–${2*slot+2}")
+                row.setTextViewText(R.id.week_period, widgetPeriodLabel(slot))
+                row.setTextViewTextSize(R.id.week_period, TypedValue.COMPLEX_UNIT_DIP, PERIOD_TEXT_DP)
                 for (day in DAYS.indices) {
                     val cell = cell(pkg, day == todayIndex)
                     val courses = groups[slot * DAYS.size + day]

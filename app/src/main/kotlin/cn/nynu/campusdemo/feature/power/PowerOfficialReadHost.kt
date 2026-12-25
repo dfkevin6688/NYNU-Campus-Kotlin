@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.SystemClock
 import android.widget.FrameLayout
 import cn.nynu.campusdemo.AccountSync
+import cn.nynu.campusdemo.CampusNetwork
 import cn.nynu.campusdemo.LearningVault
 import org.json.JSONObject
 
@@ -44,12 +45,25 @@ internal class PowerOfficialReadHost(
     private val schoolVault: LearningVault,
     private val current: () -> Boolean,
     private val schoolAccount: () -> String,
+    checkFallbackVersion: Boolean = false,
 ) : PowerAuthorizedGateway {
+    private val versionNetwork = if (checkFallbackVersion) CampusNetwork(activity) { _, _, _ -> } else null
+    private val versionGate = PowerFallbackVersionGate(::active) { activity.runOnUiThread(it) }
     private var reader: AccountSync? = null
-    private var closed = false
+    private var readerTicket: PowerTicket? = null
+    @Volatile private var closed = false
 
     override fun read(ticket: PowerTicket, request: PowerReadRequest, complete: (PowerReadReply) -> Unit): Boolean {
-        if (closed || !current() || reader != null) return false
+        if (!active() || reader != null) return false
+        val network = versionNetwork
+        if (network?.configured() != true) return readOfficial(ticket, request, complete)
+        return versionGate.read(ticket, request, network::powerFallbackVersion, ::readOfficial, complete)
+    }
+
+    private fun active(): Boolean = !closed && current()
+
+    private fun readOfficial(ticket: PowerTicket, request: PowerReadRequest, complete: (PowerReadReply) -> Unit): Boolean {
+        if (!active() || reader != null) return false
         val params = runCatching { request.params() }.getOrNull() ?: return false
         val account = schoolAccount().trim().takeIf { ACCOUNT.matches(it) }.orEmpty()
         var finished = false
@@ -69,17 +83,19 @@ internal class PowerOfficialReadHost(
             override fun showLearningVerification(visible: Boolean) = Unit
 
             override fun syncRendererGone(sender: AccountSync, kind: String, message: String) {
-                if (finished || sender !== reader) return
+                if (finished || sender !== reader || readerTicket != ticket) return
                 finished = true
                 reader = null
-                complete(PowerReadReply(data = null, issue = message.ifBlank { "电费页面已中断，请重试" }))
+                readerTicket = null
+                if (active()) complete(PowerReadReply(issue = message.ifBlank { "电费页面已中断，请重试" }))
             }
 
             override fun powerComplete(id: String, data: JSONObject?, issue: String?) {
-                if (finished || id != ticket.id) return
+                if (finished || id != ticket.id || readerTicket != ticket) return
                 finished = true
                 reader = null
-                complete(
+                readerTicket = null
+                if (active()) complete(
                     PowerReadReply(
                         data = data,
                         issue = issue,
@@ -96,25 +112,38 @@ internal class PowerOfficialReadHost(
             )
             sync = created
             reader = created
+            readerTicket = ticket
             created.start()
             true
         } catch (_: Exception) {
-            runCatching { sync?.close() }
-            if (reader === sync) reader = null
-            if (!finished) {
-                finished = true
-                complete(PowerReadReply(data = null, issue = PowerNativeCopy.GATEWAY_FAILED))
+            finished = true
+            if (readerTicket == ticket) {
+                readerTicket = null
+                reader = null
             }
+            runCatching { sync?.close() }
             false
         }
+    }
+
+    override fun cancel(ticket: PowerTicket) {
+        versionGate.cancel(ticket)
+        if (readerTicket == ticket) closeReader()
     }
 
     /** 页面/宿主销毁时释放隐藏官方 WebView；未完成的读取不再回调成功。 */
     fun close() {
         if (closed) return
         closed = true
+        versionGate.cancelPending()
+        versionNetwork?.close()
+        closeReader()
+    }
+
+    private fun closeReader() {
         val sync = reader
         reader = null
+        readerTicket = null
         runCatching { sync?.close() }
     }
 
@@ -130,5 +159,59 @@ internal class PowerOfficialReadHost(
 
     private companion object {
         val ACCOUNT = Regex("[A-Za-z0-9-]{4,40}")
+    }
+}
+
+/** Runs on the host thread, with ownership also checked before dispatch on the transport thread. */
+internal class PowerFallbackVersionGate(
+    private val active: () -> Boolean,
+    private val post: (() -> Unit) -> Unit,
+) {
+    private class Check(val ticket: PowerTicket)
+
+    @Volatile private var pending: Check? = null
+    private var networkSerial = 0L
+    private var blocked = false
+    private var allowed = false
+
+    fun read(
+        ticket: PowerTicket,
+        request: PowerReadRequest,
+        send: (String, () -> Boolean, (JSONObject?, String) -> Unit) -> Boolean,
+        readOfficial: (PowerTicket, PowerReadRequest, (PowerReadReply) -> Unit) -> Boolean,
+        complete: (PowerReadReply) -> Unit,
+    ): Boolean {
+        if (!active() || pending != null) return false
+        if (allowed) return readOfficial(ticket, request, complete)
+        val check = Check(ticket)
+        pending = check
+        // CampusNetwork accepts 1–12 digits. The reader still owns the original PowerTicket.
+        networkSerial = networkSerial % 999_999_999_999L + 1
+        fun current() = pending === check && active()
+        val started = send(networkSerial.toString(), ::current) { data, issue ->
+            post {
+                if (current()) {
+                    pending = null
+                    val block = powerFallbackVersionIssue(data, issue, blocked)
+                    blocked = block != null
+                    allowed = !blocked
+                    if (block != null) {
+                        complete(PowerReadReply(issue = block))
+                    } else if (!readOfficial(check.ticket, request, complete)) {
+                        complete(PowerReadReply(issue = PowerNativeCopy.GATEWAY_FAILED))
+                    }
+                }
+            }
+        }
+        if (!started && pending === check) pending = null
+        return started
+    }
+
+    fun cancel(ticket: PowerTicket) {
+        if (pending?.ticket == ticket) cancelPending()
+    }
+
+    fun cancelPending() {
+        pending = null
     }
 }

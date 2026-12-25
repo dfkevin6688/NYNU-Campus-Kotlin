@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo
 
-import android.content.SharedPreferences
-import android.webkit.WebView
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -16,7 +15,6 @@ import cn.nynu.campusdemo.feature.power.PowerNativePage
 import cn.nynu.campusdemo.feature.water.WaterNativePage
 import kotlinx.coroutines.*
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Compose views that belong to a single service family and only read host state / callbacks.
@@ -25,16 +23,11 @@ import org.json.JSONObject
 @Composable
 internal fun ServiceHeader(
     module: String,
-    complete: Boolean,
-    powerDetails: Boolean,
     onBack: () -> Unit,
-    onDetail: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton({ onBack() }) { Text("返回") }
         Text(serviceNames.getValue(module), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (complete && module == "power" && !powerDetails)
-            TextButton({ onDetail() }) { Text("用量详情") }
     }
 }
 
@@ -56,6 +49,20 @@ internal fun ServiceMimiPanel(
     }
     val context = LocalContext.current
     val appContext = context.applicationContext
+    val uploadQueue = mimi?.uploadQueue
+    val ready = host.actionsReady()
+    LaunchedEffect(host, uploadQueue, ready) {
+        if (ready) uploadQueue?.followReceipts(host::actionsReady, host::panelReceipt)
+    }
+    val batchPhotoPicker = rememberLauncherForActivityResult(
+        PickGalleryImages(9),
+    ) { uris -> mimi?.onBatchPhotoResult(uris) }
+    DisposableEffect(mimi, host, batchPhotoPicker) {
+        mimi?.attachBatchPickerLauncher {
+            runCatching { batchPhotoPicker.launch(Unit) }.isSuccess
+        }
+        onDispose { mimi?.attachBatchPickerLauncher(null) }
+    }
     val viewer = remember(host,host.isAdmin,revision) {
         MimiViewerActions(
             loadOriginal = original@ { selection ->
@@ -100,7 +107,9 @@ internal fun ServiceMimiPanel(
                         },
                         host.rows, deferredActions = host.actionsReady(), starting = host.starting,
                         onBack = onBack, onRefreshLocal = host::refresh, viewerActions = viewer,
-                        refreshing = host.refreshing, onUpload = host::startUpload)
+                        refreshing = host.refreshing, onUpload = host::startUpload,
+                        onOpenSightingsMap = { area -> context.openCampusMapRegion(mimiPublicAreaRegion(area)) },
+                        onRequestSightingsMore = host::requestSightingsPage)
                 }
                 if (host.notice.isNotBlank() && host.album == null) {
                     Text(host.notice, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).navigationBarsPadding(),
@@ -114,60 +123,19 @@ internal fun ServiceMimiPanel(
                         host::closePanel, onOpen = host::openPanel, onChanged = host::panelReceipt,
                         activity = host.activity, loadPublicPhoto = { raw ->
                             mimi?.panelImage(raw) { host.panelCurrent(target) }
-                        }, onClearCache = { images.evictAll(); host.clearCache() }, cache = host.panelCache)
+                        }, onClearCache = { images.evictAll(); host.clearCache() }, cache = host.panelCache,
+                        uploadQueue = uploadQueue,
+                        pickBatchPhotos = { deliver -> mimi?.pickBatchPhotos(host, target, deliver) })
                 }
             }
         }
     }
 }
 
-/** The native electricity summary; reads the power host's Compose state and cold scoped history only. */
-@Composable
-internal fun powerOverview(
-    power: PowerServiceHost,
-    epoch: String,
-    serviceOwner: String,
-    scopeKey: String,
-): NativeDormOverview? {
-    val context = LocalContext.current
-    val currentScope = serviceValue(scopeKey)
-    val page = power.nativePowerPage
-    val identity = remember { context.identityPrefs() }
-    fun pending() = runCatching { identity.getBoolean("pendingLogout", false) }.getOrDefault(true)
-    var leaving by remember(identity) { mutableStateOf(pending()) }
-    DisposableEffect(identity) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == "pendingLogout") leaving = pending()
-        }
-        identity.registerOnSharedPreferenceChangeListener(listener)
-        leaving = pending()
-        onDispose { identity.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    val revision = NativeExit.gate.revision
-    val ownsPage = !leaving && currentScope == epoch && page != null && power.ownsNativePower(page, revision)
-    val preferenceKey = remember(serviceOwner, epoch) { nativeDormScope(serviceOwner, epoch) }
-    val persisted = serviceValue(preferenceKey.orEmpty())
-    val selected = remember(persisted) { NativeDormBinding.from(persisted)?.raw }
-    val ownsBinding = ownsPage && power.displaysCurrentBinding(page, revision) { raw ->
-        selected == raw && page.displaysSelection(raw)
-    }
-    val compatibility = power.currentPowerCompatibility()
-    val live = presentNativeDormOverview(ownsPage, ownsBinding, power.powerDisplay, compatibility, power.legacyPowerHint)
-    if (live != null && (ownsBinding || compatibility != null)) return live
-    val cached = power.coldPowerHistory ?: return live
-    val savedLedger = serviceValue(cached.storeKey)
-    if (leaving || currentScope != epoch || !cached.matches(serviceOwner,epoch,revision,selected,savedLedger)) return live
-    return cached.overview()
-}
-
 /** Everything the service panel needs from the Activity; no host state is duplicated here. */
 internal interface ServicePanelHost {
     val module: String
     val error: Boolean
-    val data: JSONObject?
-    val epoch: String
-    val scopeKey: String
-    val serviceOwner: String
     val mimi: MimiServiceHost?
     val library: LibraryServiceHost?
     val laundry: LaundryServiceHost?
@@ -175,24 +143,17 @@ internal interface ServicePanelHost {
     val powerHost: PowerServiceHost
     fun goBack()
     fun finishService()
-    fun act(action: String)
-    fun currentView(): WebView?
-    fun openLaundryFavorite(key: FavoriteKey, revision: Int, capturedEpoch: String)
-    fun useLaundryNearbyControl(
-        action: String, stamp: String, capturedEpoch: String, capturedView: WebView?, capturedRevision: Long,
-    )
-    fun chooseLaundryNearbyFloor(floor: String, stamp: String, capturedEpoch: String)
-    fun openLaundryNearby(key: FavoriteKey, stamp: String, capturedEpoch: String)
+    val canRetryPower: Boolean
+    fun retryPower()
 }
 
 /**
  * The service panel dispatcher. Ordering is unchanged: native power page, native library, utility
- * readiness, laundry slice, water, then the generic power/ujing/tasks/credentials surface with the
- * dorm picker overlay. Mimi is dispatched by the Activity's Panel before this content.
+ * readiness, laundry slice, water, then the loading/error surface. Mimi is dispatched by the
+ * Activity's Panel before this content.
  */
 @Composable
 internal fun ServicePanelContent(host: ServicePanelHost) {
-    val context = LocalContext.current
     fun finish() = host.finishService()
     val nativePower = host.powerHost.powerNativeFlow
     if (host.module == "power" && nativePower != null) {
@@ -207,6 +168,20 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
         }
         return
     }
+    if (host.module == "power") {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            CampusServiceBar("宿舍电量", onBack = host::goBack)
+            if (host.error) Glass {
+                Text("宿舍电量暂时无法打开", color = MaterialTheme.colorScheme.error)
+                if (host.canRetryPower) {
+                    TextButton(onClick = host::retryPower, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("重试")
+                    }
+                } else Text("请返回后重新打开")
+            } else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        return
+    }
     val libraryPage = host.library?.host
     if (host.module == "library" && libraryPage != null) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -216,7 +191,7 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
     }
     if ((host.module == "water" || host.module == "ujing") && host.utilityPresentation != UtilityPresentation.Ready) {
         Column {
-            ServiceHeader(host.module, false, false, { host.goBack() }, {})
+            ServiceHeader(host.module, host::goBack)
             if (host.utilityPresentation == UtilityPresentation.Failed) Glass { Text("服务暂时无法打开，请返回重试。") }
             else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
@@ -240,61 +215,11 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
         }
         return
     }
-    val snapshot = host.data
-    val overview = if (host.module == "power")
-        powerOverview(host.powerHost, host.epoch, host.serviceOwner, host.scopeKey) else null
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column {
-            ServiceHeader(
-                host.module,
-                if (host.module == "power") overview?.historyReady == true else snapshot != null,
-                host.powerHost.powerDetails,
-                { host.goBack() },
-                { host.powerHost.onPowerAction("detail") },
-            )
-            when {
-                host.error -> Glass { Text("服务暂时无法打开，请返回重试。") }
-                overview != null -> androidx.compose.runtime.key(host.powerHost.powerDetails) {
-                    NativePower(
-                        display = overview.display,
-                        compatibilityBusy = overview.compatibilityBusy,
-                        compatibilityIssue = overview.compatibilityIssue,
-                        actionsReady = overview.actionsReady,
-                        historyReady = overview.historyReady,
-                        details = host.powerHost.powerDetails,
-                        action = { host.powerHost.onPowerAction(it) },
-                    )
-                }
-                snapshot == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                host.module == "ujing" -> {
-                    val originEpoch = host.epoch
-                    val originView = host.currentView()
-                    val originRevision = NativeExit.gate.revision
-                    val latestEpoch = serviceValue(host.scopeKey)
-                    if (snapshot.optString("stage") in setOf("favorites", "nearby", "availability") &&
-                        !ownsServiceEpoch(originEpoch, latestEpoch, NativeExit.blocked(context))) {
-                        Glass { Text("服务会话已变更，请返回重试。") }
-                    } else NativeLaundry(snapshot, { host.act(it) },
-                        { key, revision -> host.openLaundryFavorite(key, revision, originEpoch) },
-                        { floor, stamp -> host.chooseLaundryNearbyFloor(floor, stamp, originEpoch) },
-                        { key, stamp -> host.openLaundryNearby(key, stamp, originEpoch) },
-                        { action, stamp -> host.useLaundryNearbyControl(
-                            action, stamp, originEpoch, originView, originRevision,
-                        ) })
-                }
-                host.module == "tasks" -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                host.module == "credentials" -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            val directory = host.powerHost.dormDirectory
-            val pick = host.powerHost.dormPick
-            if (directory != null && pick != null) {
-                NativeDormPicker(directory, host.powerHost.dormPickBusy, host.powerHost.dormPickIssue,
-                    { host.powerHost.closeDormPick() },
-                    fallback = { host.powerHost.fallbackDormPick(pick) },
-                    staticLevels = { building -> host.powerHost.staticLevels(building) },
-                    loadFloor = { building, floor -> host.powerHost.loadNativeDormFloor(pick, building, floor) },
-                    choose = { host.powerHost.onDormChoice(pick, it) })
-            }
+            ServiceHeader(host.module, host::goBack)
+            if (host.error) Glass { Text("服务暂时无法打开，请返回重试。") }
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
 }

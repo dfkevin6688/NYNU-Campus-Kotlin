@@ -25,7 +25,7 @@ internal fun taskContent(data: JSONObject, now: Long, tall: Boolean, wide: Boole
     val stale = now - stamp !in 0..86400000L
     val count = "未交 ${journal.tasks.size} 项"
     val due = if (stale) "上次同步 ${powerTime(stamp).take(5)}" else "今日截止 ${journal.today} 项"
-    val deadline = journal.tasks.mapNotNull { it.endAt }.minOfOrNull {
+    val deadline = journal.tasks.mapNotNull { it.endAt }.filter { it > now }.minOfOrNull {
         val urgent = it - 180 * 60000L
         if (urgent > now) urgent else it
     } ?: Long.MAX_VALUE
@@ -34,12 +34,19 @@ internal fun taskContent(data: JSONObject, now: Long, tall: Boolean, wide: Boole
     fun line(i: Int, label: Boolean): String {
         val row = journal.tasks.getOrNull(i) ?: return ""
         if (label) return if (wide && row.course.isNotEmpty()) "${row.course} · ${row.shortTitle}" else row.shortTitle
-        val urgency = when {
-            row.previous && wide -> "上次查到 · "
-            row.group == JournalGroup.Soon && wide -> "即将截止 · "
-            else -> ""
+        val urgency = buildString {
+            if (row.overdue) append("已逾期 · ")
+            if (row.previous && wide) append("上次查到 · ")
+            else if (!row.overdue && row.group == JournalGroup.Soon && wide) append("即将截止 · ")
         }
-        return urgency + if (row.endAt == null) "截止时间待定" else row.dateLabel
+        val whenText = when {
+            row.overdue -> row.dateLabel
+            row.endAt == null -> row.dateLabel.takeUnless {
+                it.isBlank() || it == "暂无截止时间" || it == "未显示截止时间"
+            } ?: "截止时间待定"
+            else -> row.dateLabel
+        }
+        return urgency + whenText
     }
     return WidgetContent(if (wide) "$count   $due" else if (stale) "待更新 · ${journal.tasks.size} 项" else count, line(0,true), line(0,false),
         line(1,true), line(1,false), boundary = end)

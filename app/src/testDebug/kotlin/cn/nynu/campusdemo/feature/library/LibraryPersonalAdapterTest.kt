@@ -255,6 +255,23 @@ class LibraryPersonalAdapterTest {
         }
     }
 
+    @Test fun directOfficialReadReceiptKeepsSuccessAndDistinctTimeoutAndUnknownMessages() {
+        val f = Harness()
+        applied(f.machine.refresh())
+        f.session.completeRead(LibraryOfficialResult(readData(listOf(loanJson(id = "a"))), ""))
+        assertEquals("a", f.machine.state.value.current.single().id)
+        assertNull(f.machine.state.value.readError)
+
+        for ((issue, message) in listOf(
+            "timeout" to "图书馆响应超时，请稍后重试。",
+            "synthetic unknown" to "未能读取借阅数据，请稍后重试。",
+        )) {
+            applied(f.machine.refresh())
+            f.session.completeRead(LibraryOfficialResult(null, issue))
+            assertEquals(message, f.machine.state.value.readError?.message)
+        }
+    }
+
     // ------------------------------------------------------------ 续借映射与逐本判定
 
     @Test fun acceptedWithChangedDueDateIsTheOnlyConfirmedPath() {
@@ -468,6 +485,27 @@ class LibraryPersonalAdapterTest {
     }
 
     // ------------------------------------------------------------ 刷新/失败/并发
+
+    @Test fun anUnknownRenewalAfterTimeoutRequiresASuccessfulReadBeforeAnotherConfirmation() {
+        val f = Harness()
+        f.beginRenew(listOf("a"))
+        applied(f.machine.confirmRenew())
+        f.session.completeRenew(LibraryOfficialResult(null, "timeout"))
+        assertEquals(LibraryRenewStatus.Unknown, f.machine.state.value.outcome("a")?.status)
+        rejected(f.machine.requestRenewConfirmation(), LibraryPersonalRejection.NotAvailable)
+
+        applied(f.machine.refresh())
+        f.session.completeRead(LibraryOfficialResult(null, "network"))
+        assertEquals(LibraryRenewStatus.Unknown, f.machine.state.value.outcome("a")?.status)
+        rejected(f.machine.requestRenewConfirmation(), LibraryPersonalRejection.NotAvailable)
+
+        applied(f.machine.refresh())
+        f.session.completeRead(LibraryOfficialResult(readData(listOf(loanJson(dueDate = "2026-12-20"))), ""))
+        assertEquals("2026-12-20", f.machine.state.value.current.single().dueDate)
+        assertTrue(f.machine.state.value.canRenewControls)
+        assertTrue(f.machine.state.value.outcomes.isEmpty())
+        assertEquals(1, f.session.renews.size)
+    }
 
     @Test fun refreshFailureKeepsOfficialSnapshotAndUnconfirmedOutcomes() {
         val f = Harness()

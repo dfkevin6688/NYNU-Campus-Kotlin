@@ -156,4 +156,32 @@ func (s *Server) adminCancelAppeal(w http.ResponseWriter, r *http.Request, id st
 	adminAPIJSON(w, 200, map[string]any{"ok": true, "appeal_id": id, "status": "cancelled"})
 }
 
+// adminRejectAppeal processes POST /admin/api/appeals/{id}/reject, mirroring
+// POST /admin/appeals/reject (reject a pending appeal, keeping history/votes).
+func (s *Server) adminRejectAppeal(w http.ResponseWriter, r *http.Request, id string) {
+	id = strings.TrimSpace(id)
+	if id == "" || len(id) > 128 || strings.ContainsAny(id, "/\\") {
+		adminAPIErr(w, 400, "invalid_id", "invalid appeal id")
+		return
+	}
+	if s.cats == nil {
+		adminAPIErr(w, 503, "service_unavailable", "cats service unavailable")
+		return
+	}
+	if err := s.cats.AdminRejectAppeal(r.Context(), id); err != nil {
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "not found"):
+			adminAPIErr(w, 404, "not_found", "appeal not found")
+		case strings.Contains(msg, "processed"):
+			adminAPIErr(w, 409, "state_conflict", "appeal already processed")
+		default:
+			adminAPIErr(w, 500, "internal_error", "reject failed")
+		}
+		return
+	}
+	s.adminAudit(r, "appeals.reject", map[string]any{"appeal_id": id})
+	adminAPIJSON(w, 200, map[string]any{"ok": true, "appeal_id": id, "status": "rejected"})
+}
+
 var _ = fmt.Sprint

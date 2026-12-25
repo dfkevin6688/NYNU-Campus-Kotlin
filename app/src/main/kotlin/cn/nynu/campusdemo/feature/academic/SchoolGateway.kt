@@ -10,6 +10,7 @@ import org.json.JSONObject
 // One adapter per Activity. Service readers own their hidden WebView, not the Compose tree.
 internal class SchoolGateway(private val activity: Activity, private val root: FrameLayout) {
     private var running: WebViewSyncBase<*>? = null
+    val isSyncing: Boolean get() = running != null
 
     fun close() {
         val current = running
@@ -21,8 +22,7 @@ internal class SchoolGateway(private val activity: Activity, private val root: F
              kind: String = "account", query: String = "", stage: (String) -> Unit, done: (SyncReply) -> Unit) {
         check(running == null)
         val timing = SchoolTiming(kind, SystemClock.elapsedRealtime())
-        start(owner, secret, remember, kind, query, { label ->
-            timing.step(label, SystemClock.elapsedRealtime())
+        start(owner, secret, remember, kind, timing, query, { label ->
             stage(label)
         }) { result ->
             if (result.owner.equals(owner, true) && result.data != null && !result.auth) {
@@ -36,6 +36,7 @@ internal class SchoolGateway(private val activity: Activity, private val root: F
     }
 
     private fun start(owner: String, secret: String, remember: Boolean, kind: String,
+                      timing: SchoolTiming,
                       query: String, stage: (String) -> Unit, done: (SyncReply) -> Unit) {
         val vault = LearningVault(activity.applicationContext, "school")
         if (kind == "trajectory") {
@@ -64,6 +65,7 @@ internal class SchoolGateway(private val activity: Activity, private val root: F
             return
         }
         val credentialRevision = vault.revision()
+        var lastStageCode = ""
         val events = object : AccountSync.Host {
             lateinit var request: AccountSync
             private var confirmed = ""
@@ -75,9 +77,14 @@ internal class SchoolGateway(private val activity: Activity, private val root: F
             override fun schoolVault() = vault
             override fun clearSchoolPassword() = request === running && vault.forgetPasswordAt(credentialRevision)
             override fun syncStage(value: String) {
-                if (request === running) stage(when (value) {
+                if (request !== running) return
+                if (value == lastStageCode) return
+                lastStageCode = value
+                timing.step(value, SystemClock.elapsedRealtime())
+                stage(when (value) {
                     "open" -> "正在打开教务系统"
                     "read" -> if (kind == "account") "已核对身份，正在读取课表" else "已核对身份，正在读取教务数据"
+                    "verify" -> "正在核对学号"
                     else -> "正在验证校园账号"
                 })
             }

@@ -93,7 +93,7 @@ func (s *Server) adminGetList(w http.ResponseWriter, r *http.Request, kind strin
 			suggest_name, suggest_status, status, created_at, resolved_at FROM appeals`
 		countQuery = "SELECT COUNT(*) FROM appeals"
 	case "changes":
-		query = `SELECT id, cat_id, field, old_value, new_value, source, created_at FROM cat_change_log`
+		query = `SELECT id, cat_id, field, old_value, new_value, source, actor, created_at FROM cat_change_log`
 		countQuery = "SELECT COUNT(*) FROM cat_change_log"
 	default:
 		adminAPIErr(w, 404, "not_found", "route not found")

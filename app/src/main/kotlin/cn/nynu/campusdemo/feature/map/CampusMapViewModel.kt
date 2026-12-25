@@ -15,110 +15,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-/** 校园地图页面状态。室外/室内共用一套相机与选择状态，楼层非空即处于室内视图。 */
-internal data class CampusMapUiState(
-    val loading: Boolean = true,
-    val error: String? = null,
-    /** 尚未安装基础校园地图（正式版首次进入）：显示原生下载页，不显示错误页或合成样例。 */
-    val needsBaseDownload: Boolean = false,
-    val manifest: CampusMapManifest? = null,
-    val outdoor: OutdoorMap? = null,
-    val points: List<PublicPoint> = emptyList(),
-    val roofs: List<RoofAnchor> = emptyList(),
-    val correctedRoofs: List<RoofAnchor> = emptyList(),
-    val extras: Map<Int, BuildingExtra> = emptyMap(),
-    val demo: Boolean = false,
-    val zone: String = "all",
-    val selectedBuildingId: Int = 0,
-    val selectedPointId: Int = 0,
-    val pointGroup: String? = null,
-    val selectedPkg: Int = 0,
-    val floorLevel: Int? = null,
-    val floors: Map<Int, IndoorFloor>? = null,
-    val sameFloorOpen: Boolean = false,
-    val indoorLoading: Boolean = false,
-    val indoorError: String? = null,
-    val selectedRoomId: Int = 0,
-    val roomName: String? = null,
-    val roomLevel: Int? = null,
-    /** P3 房间联合键（精确回到同一房间；旧数据为空）。 */
-    val roomKey: String? = null,
-    /** P3 当前楼翼筛选（仅多楼翼楼栋生效；null=全部声明的楼翼）。 */
-    val selectedWing: String? = null,
-    val category: String? = null,
-    val searchOpen: Boolean = false,
-    val query: String = "",
-    val searchPending: Boolean = false,
-    val searchResults: PlaceSearchResult = PlaceSearchResult(),
-    /** P4.13 最近搜索（仅本机保存，可清除）。 */
-    val searchHistory: List<String> = emptyList(),
-    val notice: String? = null,
-    val locationNotice: String? = null,
-    val showPublicPoints: Boolean = true,
-    val publicPointFilter: String? = null,
-    val tapCandidates: List<MapTapCandidate> = emptyList(),
-    /** P2.5 官方在线全景/航拍：可选图层开关与当前选中的场景。 */
-    val panoramas: List<PanoramaScene> = emptyList(),
-    val panoramaBuildingLinks: Map<Int, String> = emptyMap(),
-    val showGroundPanorama: Boolean = false,
-    val showAerialPanorama: Boolean = false,
-    val selectedPanoramaId: String = "",
-    /** P4 离线步行路线试验（路网未经现场核验；真实地图含 navigation-v2.json 时开放，界面保留试验提示）。 */
-    val navNetworkReady: Boolean = false,
-    val navPrototypeEnabled: Boolean = false,
-    val navPanelOpen: Boolean = false,
-    /** 动态导航“回到当前位置”：递增触发相机重新跟随。 */
-    val navRecenterTick: Int = 0,
-    val navRoute: NavRoute? = null,
-    val navPick: NavPickTarget? = null,
-    val navStartX: Float? = null,
-    val navStartY: Float? = null,
-    val navStartLabel: String = "",
-    val navEndX: Float? = null,
-    val navEndY: Float? = null,
-    val navEndLabel: String = "",
-    val navEndUnverified: Boolean = false,
-    /** 楼栋终点附近的道路候选（仅诊断/提示；未确认入口时默认仍走最近道路，不因更短自动切换）。 */
-    val navEndCandidates: List<NavEndpointCandidateInfo> = emptyList(),
-    /** 终点是否使用了现场确认的日常入口（存在时优先于道路候选）。 */
-    val navEndConfirmedEntrance: Boolean = false,
-    val navNotice: String? = null,
-    val navNavigating: Boolean = false,
-    val navProgress: NavProgress? = null,
-    val navArrived: Boolean = false,
-    /** P4 indoor prototype: selected room-to-room route (only for prototype buildings). */
-    val indoorRoute: IndoorRoute? = null,
-    /** 该室内路线所属楼栋包 id（0=未知/无）；用于逐段导航校验路线与目标楼栋一致，避免沿用其它楼栋的旧路线。 */
-    val indoorRoutePkg: Int = 0,
-    val indoorPreference: IndoorVerticalPreference = IndoorVerticalPreference.ANY,
-    /** P4.7 室内外分段路线（入口未确认时保持局部路线）。 */
-    val navContinuous: ContinuousRoute? = null,
-    val navTargetRoomLabel: String = "",
-    val navTargetRoomKey: String = "",
-    val navEndBuildingPkg: Int = 0,
-    val entrances: EntranceRegistry = EntranceRegistry.EMPTY,
-    /** P4.12 室内外逐段导航：已确认入口 + 室内路线时的手动确认阶段。 */
-    val navStaged: StagedNavPlan? = null,
-    val navStage: StagedNavStage = StagedNavStage.IDLE,
-    val navStagePrompt: Boolean = false,
-    val navStageNotice: String? = null,
-    val navPromptDistanceM: Float? = null,
-) {
-    val selectedPanorama: PanoramaScene? get() = if (selectedPanoramaId.isBlank()) null else panoramas.firstOrNull { it.id == selectedPanoramaId && it.available }
-    val visiblePanoramas: List<PanoramaScene>
-        get() = panoramas.filter { it.available && ((it.kind == PanoramaKind.GROUND && showGroundPanorama) || (it.kind == PanoramaKind.AERIAL && showAerialPanorama)) }
-    fun panoramaForBuilding(buildingId: Int): PanoramaScene? =
-        panoramaBuildingLinks[buildingId]?.let { id -> panoramas.firstOrNull { it.id == id && it.available } }
-
-    val selectedBuilding: OutdoorBuilding? get() = outdoor?.buildingById?.get(selectedBuildingId)
-    val selectedPoint: PublicPoint? get() = if (selectedPointId == 0) null else points.firstOrNull { it.id == selectedPointId }
-    val selectedInfo: MapBuildingInfo? get() = manifest?.buildingById?.get(selectedPkg)
-    val floor: IndoorFloor? get() = floors?.get(floorLevel)
-    val indoor: Boolean get() = floorLevel != null && floors != null
-}
-
-internal enum class NavPickTarget { START, END }
-
 internal class CampusMapViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * 数据源：优先私有目录中在线分发安装的基础地图；仅开发构建（campus_map_dev_assets=true）才允许
@@ -141,6 +37,7 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
     private var indoorJob: Job? = null
     private var generation = 0
     private var pendingTarget: String? = null
+    private var pendingRegion: CampusMapRegion? = null
     internal var navRouter: NavRouter? = null
     internal var navTracker: NavProgressTracker? = null
     internal var lastLocationLocal: FloatArray? = null // [x, y, accuracyM, headingDeg?]
@@ -148,24 +45,34 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
     private var entrancesLoaded = false
     private val createdAtMs = android.os.SystemClock.elapsedRealtime()
 
-    /** 首次进入加载数据；target 是外部入口传来的地点原文/楼名+房号（浏览时为 null）。 */
-    fun start(target: String?) {
+    /** 首次加载可接收外部地点或区域，地点优先。 */
+    fun start(target: String?, region: CampusMapRegion? = null) {
         val wanted = target?.trim()?.takeIf { it.isNotEmpty() }
         if (started) {
             if (wanted != null) applyTarget(wanted)
             return
         }
         started = true
-        if (wanted != null) pendingTarget = wanted
+        if (wanted != null) {
+            pendingTarget = wanted
+            pendingRegion = null
+        } else if (pendingTarget == null && region != null) {
+            pendingRegion = region
+        }
         viewModelScope.launch {
             try {
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 val loaded = repo.load()
                 val t1 = android.os.SystemClock.elapsedRealtime()
                 bundle = loaded
+                val requestedRegion = pendingRegion
+                pendingRegion = null
+                val zone = requestedRegion?.zoneId?.takeIf { loaded.manifest.zone(it) != null }
                 _state.update {
                     it.copy(
                         loading = false, error = null, needsBaseDownload = false, manifest = loaded.manifest, outdoor = loaded.outdoor,
+                        zone = zone ?: it.zone,
+                        notice = if (requestedRegion != null && zone == null) "当前地图未收录${requestedRegion.label}" else it.notice,
                         points = loaded.points, roofs = loaded.roofs, correctedRoofs = loaded.correctedRoofs,
                         extras = loaded.extras, demo = loaded.manifest.demo,
                         panoramas = loaded.panoramas.scenes,

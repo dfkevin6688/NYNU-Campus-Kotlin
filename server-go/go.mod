@@ -5,6 +5,7 @@ go 1.26.3
 require (
 	github.com/gen2brain/webp v0.6.4
 	github.com/go-chi/chi/v5 v5.5.0
+	golang.org/x/crypto v0.52.0
 	golang.org/x/image v0.49.0
 	modernc.org/sqlite v1.64.0
 )

@@ -91,6 +91,8 @@ type adminBackupManifest struct {
 	TotalBytes    int64  `json:"total_bytes"`
 	FileCount     int    `json:"file_count"`
 	PhotoCount    int    `json:"photo_count"`
+	OriginalCount int    `json:"original_count"`
+	OriginalBytes int64  `json:"original_bytes"`
 }
 
 func (s *Server) adminGetBackups(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +109,7 @@ func (s *Server) adminGetBackups(w http.ResponseWriter, r *http.Request) {
 		}
 		if entries, err := os.ReadDir(dir); err == nil {
 			for _, e := range entries {
-				if !e.IsDir() || !strings.HasPrefix(e.Name(), "backup-") {
+				if !e.IsDir() || !strings.HasPrefix(e.Name(), "backup-") || strings.HasSuffix(e.Name(), ".partial") {
 					continue
 				}
 				item := map[string]any{
@@ -123,7 +125,10 @@ func (s *Server) adminGetBackups(w http.ResponseWriter, r *http.Request) {
 					if derr == nil && m.FormatVersion > 0 && m.CreatedAt != "" && len(m.DBSHA256) == 64 {
 						info, _ := os.Stat(filepath.Join(dir, e.Name(), "service.sqlite3"))
 						item["created_at"] = m.CreatedAt
-						item["bytes"] = m.TotalBytes + m.DBBytes
+						item["bytes"] = m.TotalBytes
+						item["original_count"] = m.OriginalCount
+						item["original_bytes"] = m.OriginalBytes
+						item["integrity_scope"] = "metadata_only"
 						item["photos"] = m.PhotoCount
 						item["files"] = m.FileCount
 						item["integrity_ok"] = info != nil && info.Mode().IsRegular() && info.Size() == m.DBBytes

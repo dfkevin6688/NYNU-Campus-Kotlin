@@ -293,6 +293,35 @@ func (s *Service) AdminCancelAppeal(ctx context.Context, appealID string) error 
 	})
 }
 
+// AdminRejectAppeal marks a pending appeal rejected (keeping history, the
+// review task decision and all cast votes). Unlike AdminCancelAppeal it does
+// not delete the linked task or its votes, mirroring a public-review rejection.
+func (s *Service) AdminRejectAppeal(ctx context.Context, appealID string) error {
+	return s.DB.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var status string
+		err := tx.QueryRowContext(ctx, "SELECT status FROM appeals WHERE appeal_id=?", appealID).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return invalid("not found")
+		}
+		if err != nil {
+			return err
+		}
+		if status != "pending" {
+			return apierr.StateConflict("processed")
+		}
+		stamp := apputil.IsoNow()
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE review_tasks SET status='rejected',decided_at=? WHERE target_type='appeal' AND target_id=? AND status='pending'",
+			stamp, appealID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx,
+			"UPDATE appeals SET status='rejected',resolved_at=? WHERE appeal_id=? AND status='pending'",
+			stamp, appealID)
+		return err
+	})
+}
+
 // applyAppealChanges mirrors apply_appeal_changes inside an existing write tx.
 func applyAppealChanges(ctx context.Context, tx *sql.Tx, ticket string) error {
 	var targetType, targetID, suggestName, suggestStatus string
@@ -597,7 +626,11 @@ func (s *Service) OriginalMediaPath(ctx context.Context, token, photoID string) 
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 8*1024*1024 {
 		return "", invalid("photo")
 	}
-	return abs, nil
+	clean, err := s.Media.SanitizedOriginalPath(abs, photoID)
+	if err != nil {
+		return "", invalid("photo")
+	}
+	return clean, nil
 }
 
 // PreviewMediaPath returns the derived browse WebP for an approved photo.

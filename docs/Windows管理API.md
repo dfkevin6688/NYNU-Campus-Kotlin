@@ -1,6 +1,6 @@
 # Windows 管理中心原生 API 契约（Go 后端）
 
-> 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261222i`
+> 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261225a`
 > 适用范围：Windows 管理中心 `HttpApiClient.Native*.cs`、`Native*Models.cs` 与 `NativeAdminService*.cs`
 > 公网挂载：`https://<NYNU_ORIGIN host>/nynu/admin/api/...`；服务端内部路径统一为 `/admin/api/...`
 > OpenAPI：`server-go/docs/openapi-admin-api.yaml`（同目录） · 联调清单：`Windows管理API-联调交接.md`
@@ -34,7 +34,7 @@
 
 | 方法与路径 | 说明 | 返回关键字段 |
 |---|---|---|
-| `GET /admin/api/summary` | 总览 + CSRF | `generated_at, csrf_token, service_version(0.1.0-go.20261222i), feedback_total, pending_reviews, pending_photo_reviews, pending_appeals, suggestions_total, devices_total, cats_total, photos:{pending,approved,rejected,cancelled}, public_version:{versionName,versionCode}|null, backup:{...}|null` |
+| `GET /admin/api/summary` | 总览 + CSRF | `generated_at, csrf_token, service_version(0.1.0-go.20261225a), feedback_total, pending_reviews, pending_photo_reviews, pending_appeals, suggestions_total, devices_total, cats_total, photos:{pending,approved,rejected,cancelled}, public_version:{versionName,versionCode}|null, backup:{...}|null` |
 | `GET /admin/api/session` | 会话探测 | `authenticated:true, username:"admin", csrf, api_version:"1.0", service_version, generated_at` |
 | `GET /admin/api/capabilities` | 能力与限制（UI 据此决定按钮可用性） | `service_version, api_version, generated_at, features:{session,summary,cats_read,cats_write,photos_read,photos_upload,photos_review,photos_tags,feedback_read,feedback_write,devices_read,devices_manage,errors_read,reviews_read,appeals_read,changes_read,export,update_read,update_stage,update_publish,map_read,map_stage,map_publish,map_rollback,backups_read,ops_read,ops_health,ops_service_restart:false,ops_nginx_reload:false,ops_nginx_check:false}, limits:{page_size_default:20,page_size_max:100,upload_max_bytes:4194304}` |
 

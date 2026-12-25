@@ -28,7 +28,7 @@ func (s *Server) adminSetCatCover(w http.ResponseWriter, r *http.Request, catID 
 	}
 	ctx := r.Context()
 	rows, err := adminRows(ctx, s, `
-		SELECT p.photo_id, p.cat_id, p.original_path, p.status,
+		SELECT p.photo_id, p.cat_id, p.original_path, p.status, p.group_photo,
 		       EXISTS(SELECT 1 FROM cat_photo_tags t WHERE t.photo_id=p.photo_id AND t.cat_id=? AND t.status='approved') AS tagged
 		FROM cat_photos p WHERE p.photo_id=?`, catID, photoID)
 	if err != nil {
@@ -42,7 +42,8 @@ func (s *Server) adminSetCatCover(w http.ResponseWriter, r *http.Request, catID 
 	row := rows[0]
 	owner := adminStr(row, "cat_id")
 	tagged := anyToBool(row["tagged"])
-	if owner != catID && !tagged {
+	groupPhoto := anyToBool(row["group_photo"])
+	if !((owner == catID && !groupPhoto) || tagged) {
 		adminAPIErr(w, 409, "photo_not_in_cat", "photo does not belong to this cat")
 		return
 	}
@@ -74,6 +75,12 @@ func (s *Server) adminSetCatCover(w http.ResponseWriter, r *http.Request, catID 
 	}
 	var oldCover string
 	err = s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// Recheck after asset generation, serialized with deferred media cleanup.
+		var one int
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM cat_photos p WHERE p.photo_id=? AND p.original_path=? AND p.status='approved' "+
+			"AND ((p.group_photo=0 AND p.cat_id=?) OR EXISTS(SELECT 1 FROM cat_photo_tags t WHERE t.photo_id=p.photo_id AND t.cat_id=? AND t.status='approved'))", photoID, original, catID, catID).Scan(&one); err != nil {
+			return err
+		}
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(cover_path,'') FROM cats WHERE cat_id=?", catID).Scan(&oldCover); err != nil {
 			return err
 		}

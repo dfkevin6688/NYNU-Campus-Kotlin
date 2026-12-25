@@ -23,7 +23,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 internal data class GradeRow(
     val term: String,
@@ -45,6 +47,8 @@ private fun JSONObject.str(key: String): String {
     return (get(key) as String).trim()
 }
 
+private val reportCourseLabel = Regex("""^[\[［]([A-Za-z0-9]+)[\]］]\s*(.+)$""")
+
 internal fun parseGrades(data: JSONObject): List<GradeRow> {
     val arr = data.optJSONArray("grades") ?: throw IllegalStateException("成绩数据缺失")
     if (arr.length() == 0) throw IllegalStateException("成绩为空")
@@ -53,12 +57,17 @@ internal fun parseGrades(data: JSONObject): List<GradeRow> {
         val o = arr.optJSONObject(i) ?: throw IllegalStateException("成绩项异常")
         val term = o.str("term")
         if (!term.matches(Regex("20[0-9]{2}-[12]"))) throw IllegalStateException("学期缺失")
-        val name = o.str("name")
+        val label = if (o.has("course")) {
+            reportCourseLabel.matchEntire(o.str("course"))
+                ?: throw IllegalStateException("教务课程缺少代码或名称")
+        } else null
+        val code = label?.groupValues?.get(1)?.lowercase(Locale.ROOT) ?: o.str("code")
+        val name = label?.groupValues?.get(2)?.trim() ?: o.str("name")
         if (name.isEmpty()) throw IllegalStateException("课程名缺失")
         out.add(
             GradeRow(
                 term = term,
-                code = o.str("code"),
+                code = code,
                 name = name,
                 grade = o.str("grade"),
                 credits = o.str("credits"),
@@ -73,6 +82,15 @@ internal fun parseGrades(data: JSONObject): List<GradeRow> {
         )
     }
     return out
+}
+
+internal fun encodeGrades(rows: List<GradeRow>): JSONArray = JSONArray().apply {
+    for (row in rows) {
+        put(JSONObject().put("term", row.term).put("code", row.code).put("name", row.name)
+            .put("grade", row.grade).put("credits", row.credits).put("earned", row.earned)
+            .put("points", row.points).put("creditPoints", row.creditPoints).put("method", row.method)
+            .put("enrollment", row.enrollment).put("category", row.category).put("notes", row.notes))
+    }
 }
 
 internal fun gradeMean(rows: List<GradeRow>, points: Boolean): Double? {
@@ -98,7 +116,6 @@ internal fun LazyListScope.gradeItems(
     onTermClick: (String) -> Unit,
     placeTermRows: Boolean,
     beforeDetailToggle: () -> Unit,
-    onHistory: (Boolean) -> Unit,
 ) {
     val cur = current.trim()
     val filtered = rows.filter { r ->
@@ -109,17 +126,14 @@ internal fun LazyListScope.gradeItems(
         }
     }
     val grouped = filtered.groupBy { it.term }.toSortedMap(reverseOrder())
-    item(key = "grade-tabs") {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val label = if (history) "历史成绩" else "本学期成绩"
-            val subtitle = when {
-                history -> "${grouped.size} 个学期"
-                cur.isNotEmpty() -> gradeTermLabel(cur)
-                else -> "当前学期"
-            }
-            AcademicCover(Scene.Library, label, subtitle, Glyph.chart)
-            AcademicTabs("本学期", "历史", history, selectSecond = onHistory)
+    item(key = "grade-cover") {
+        val label = if (history) "历史成绩" else "本学期成绩"
+        val subtitle = when {
+            history -> "${grouped.size} 个学期"
+            cur.isNotEmpty() -> gradeTermLabel(cur)
+            else -> "当前学期"
         }
+        AcademicCover(Scene.Library, label, subtitle, Glyph.chart)
     }
     if (grouped.isEmpty()) {
         item(key = "grade-empty") {

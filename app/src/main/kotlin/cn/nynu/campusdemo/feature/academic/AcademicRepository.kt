@@ -100,25 +100,33 @@ internal class AcademicRepository(private val app: Context) {
                 return@withContext page.copy(answer = parseAnswer(data.getJSONObject("classroom"), page.filter.mode), issue = "")
             }
             val payload = JSONObject()
-            when (page.topic) {
-                Academic.Grades -> payload.put("grades", data.getJSONArray("grades"))
-                    .put("currentTerm", data.optString("currentTerm"))
-                Academic.Plan -> payload.put("curriculum", data.getJSONObject("curriculum"))
+            val decoded = when (page.topic) {
+                Academic.Grades -> {
+                    payload.put("grades", data.getJSONArray("grades"))
+                        .put("currentTerm", data.optString("currentTerm"))
+                    decodeAcademic(page, payload).also { payload.put("grades", encodeGrades(it.grades)) }
+                }
+                Academic.Plan -> {
+                    payload.put("curriculum", data.getJSONObject("curriculum"))
+                    decodeAcademic(page, payload)
+                }
                 Academic.Trace -> {
                     val fresh = parseTrace(JSONArray(data.getString("rows")))
                     if (fresh.isEmpty() && page.trace.isNotEmpty())
                         return@withContext page.copy(issue = "本次未返回记录，保留上次轨迹。")
+                    val merged = mergeTrace(fresh, page.trace)
                     val rows = JSONArray()
-                    mergeTrace(fresh, page.trace).forEach {
+                    merged.forEach {
                         rows.put(JSONObject().put("time", it.time).put("place", it.place)
                             .put("direction", it.direction).put("gate", it.gate))
                     }
                     payload.put("rows", rows)
+                    // The fresh and cached rows have already been validated by parseTrace.
+                    page.copy(trace = merged)
                 }
                 Academic.Rooms -> error("教室仅支持实时查询")
             }
             val now = System.currentTimeMillis()
-            val next = decodeAcademic(page, payload).copy(synced = now, issue = "")
             val body = payload.toString()
             require(body.toByteArray().size < 1_500_000)
             db.withTransaction {
@@ -126,6 +134,6 @@ internal class AcademicRepository(private val app: Context) {
                 require(dao.session()?.owner == owner)
                 dao.save(AcademicCache(owner, page.topic.kind, now, body))
             }
-            next
+            decoded.copy(synced = now, issue = "")
         }
 }

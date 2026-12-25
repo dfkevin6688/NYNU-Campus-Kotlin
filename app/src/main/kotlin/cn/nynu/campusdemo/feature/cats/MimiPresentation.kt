@@ -49,7 +49,11 @@ internal fun MimiBackground(): Brush {
 }
 
 @Composable
-internal fun MimiCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun MimiCard(
+    spacing: androidx.compose.ui.unit.Dp = 12.dp,
+    padding: androidx.compose.ui.unit.Dp = 15.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -57,7 +61,7 @@ internal fun MimiCard(content: @Composable ColumnScope.() -> Unit) {
         color = lerp(colors.surface, colors.surfaceContainerHigh, .32f),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .70f)),
     ) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing)) {
             val column = this
             CompositionLocalProvider(LocalContentColor provides colors.onSurface) { column.content() }
         }

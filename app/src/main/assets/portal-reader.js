@@ -1,6 +1,4 @@
-(async function readAcademicTimetable() {
-  const P = typeof NYNUParsers === "undefined" ? null : NYNUParsers;
-  if (!P) return {code: "upstream", error: "解析模块未加载，请更新应用"};
+async function readAcademicTimetable(calendar) {
   const origin = ["http://nysyjw.nynu.edu.cn", "https://nysyjw.nynu.edu.cn"].includes(location.origin)
     ? location.origin : "https://vpn.nynu.edu.cn";
   function fail(code, message) {
@@ -18,38 +16,68 @@
     }
     return null;
   }
+  async function waitForTerm() {
+    const until = Date.now() + 25000;
+    const activated = new WeakSet();
+    const termSelect = doc => doc?.querySelector("select[name=xnxq]");
+    const matchesCalendar = doc => calendar?.portalTerm &&
+      termSelect(doc)?.selectedOptions[0]?.value === calendar.portalTerm;
+    let observed, observer, wake;
+    try {
+      for (;;) {
+        const frame = academicFrame(window);
+        const doc = frame?.document;
+        const select = termSelect(doc);
+        if (select?.selectedOptions[0]?.value || Date.now() >= until)
+          return { frame, select };
+        // Limit notifications to the select's section once that section exists.
+        const target = select?.parentNode || doc;
+        if (target !== observed) {
+          observer?.disconnect();
+          observer = null;
+          observed = target;
+          if (target && calendar?.portalTerm && typeof MutationObserver === "function") {
+            observer = new MutationObserver(() => {
+              if (observed === target && wake && matchesCalendar(doc)) wake();
+            });
+            observer.observe(target, {
+              subtree: true, childList: true, attributes: true, attributeFilter: ["name", "value", "selected"],
+            });
+          }
+        }
+        const tab = doc?.querySelector("#byterm");
+        if (tab && !activated.has(tab)) {
+          activated.add(tab);
+          tab.click();
+          // A synchronous update can finish before the observer delivers its first batch.
+          if (matchesCalendar(doc)) continue;
+        }
+        await new Promise(resolve => {
+          let timer;
+          const finish = () => {
+            if (wake !== finish) return;
+            wake = null;
+            clearTimeout(timer);
+            resolve();
+          };
+          wake = finish;
+          timer = setTimeout(finish, Math.min(250, Math.max(0, until - Date.now())));
+        });
+      }
+    } finally {
+      observer?.disconnect();
+    }
+  }
   try {
     if (location.origin !== origin) fail("login_required", "请先登录南阳师范 VPN");
-    let frame, termSelect, activated;
-    for (let i = 0; i < 100; i++) {
-      frame = academicFrame(window);
-      termSelect = frame?.document.querySelector("select[name=xnxq]");
-      if (termSelect?.selectedOptions[0]?.value) break;
-      const termTab = frame?.document.querySelector("#byterm");
-      if (termTab && activated !== termTab) {
-        activated = termTab;
-        termTab.click();
-      }
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    if (!termSelect)
+    const { frame, select } = await waitForTerm();
+    if (!select || frame.document !== select.ownerDocument)
       fail("academic_required", "请从学校官方入口打开教务管理系统");
-    const term = termSelect.selectedOptions[0];
+    const term = select.selectedOptions[0];
     const parts = term?.value.match(/^(\d{4})-([01])$/);
     if (!parts) fail("term_unavailable", "教务平台尚未公布学期");
-    const today = zhDate();
-    const startOfTerm = termStart(today);
-    const academicYear = startOfTerm
-      ? Number(startOfTerm.slice(0, 4)) -
-        (Number(startOfTerm.slice(5, 7)) < 8 ? 1 : 0)
-      : null;
-    if (
-      !startOfTerm ||
-      +parts[1] !== academicYear ||
-      +parts[2] !== (Number(startOfTerm.slice(5, 7)) < 8 ? 1 : 0)
-    )
+    if (!calendar || term.value !== calendar.portalTerm)
       fail("term_unavailable", "当前学期缺少对应校历，已保留本机课表");
-    const week = semesterWeek(today);
     const url = new URL(
       "../desk/showLessonScheduleInfosV14.action",
       frame.location.href,
@@ -85,71 +113,16 @@
     if (!heading.includes(term.text.trim()) || !heading.includes("教学安排表"))
       fail("invalid_data", "教务平台返回的页面与所选学期不一致");
     if (window.__nynuDebug) { try { window.__nynuTimetableHtml = html.slice(0, 400000); } catch {} }
-    const courses = new Map();
-    // The timetable repeats a lesson's full detail under every occupied cell.
-    const cells = doc.querySelectorAll(".weeklesson[id^=weekly]");
-    if (cells.length !== doc.querySelectorAll("td.have-content").length)
-      fail("invalid_data", "部分课表单元格缺少排课明细");
-    for (const cell of cells) {
-      const at = cell.id.match(/^weekly0([1-7])_(\d+)$/);
-      if (!at) fail("invalid_data", "课表单元格格式有变化");
-      let record = null;
-      function add() {
-        if (!record) return;
-        if (!record.name || !record.time)
-          fail("invalid_data", "教务排课缺少课程名或时间");
-        const course = {
-          name: record.name,
-          ...(record.code ? {code: record.code} : {}),
-          room: record.room || "",
-          teacher: record.teacher || "",
-          ...P.lessonTime(record.time, schoolSlots.length),
-        };
-        if (
-          course.day !== +at[1] ||
-          +at[2] < course.start ||
-          +at[2] >= course.start + course.length
-        )
-          fail("invalid_data", "上课时间与官方课表位置不一致");
-        const key = JSON.stringify(course);
-        if (!courses.has(key))
-          courses.set(key, { ...course, ruleWeeks: course.weeks });
-      }
-      for (const li of cell.querySelectorAll("li")) {
-        const b = li.querySelector("b");
-        if (!b) continue;
-        const value = b.textContent.trim(),
-          label = li.textContent.split(/[：:]/, 1)[0].trim();
-        if (label === "课程名称") {
-          add();
-          const named = value.normalize("NFKC").match(/^\[([a-z\d]+)\]\s*(.+)$/i);
-          record = named ? {name: named[2], code: named[1]} : {name: value};
-        } else if (record && ["课程代码", "课程编号"].includes(label)) record.code = value;
-        else if (record && label === "上课时间") record.time = value;
-        else if (record && label === "上课地点") record.room = value;
-        else if (record && label === "任课教师") record.teacher = value;
-      }
-      if (!record) fail("invalid_data", "教务课表单元格内缺少课程明细");
-      add();
-    }
-    if (!courses.size)
-      fail("empty_schedule", "教务平台未返回有效排课，已保留本机课表");
-    const lastWeek = Math.max(
-      week,
-      ...Array.from(courses.values(), (c) => Math.max(...c.weeks)),
-    );
     return {
-      source: "nynu-kingosoft",
-      version: 2,
-      startOfTerm,
-      term: parts[1] + "-" + (+parts[2] + 1),
-      week,
-      slots: schoolSlots,
-      covered: Array.from({ length: lastWeek }, (_, i) => i + 1),
-      importDate: new Date().toISOString(),
-      courses: [...courses.values()].sort(
-        (a, b) => a.day - b.day || a.start - b.start,
-      ),
+      term: calendar.term,
+      occupiedCells: doc.querySelectorAll("td.have-content").length,
+      cells: Array.from(doc.querySelectorAll(".weeklesson[id^=weekly]"), cell => [
+        cell.id,
+        Array.from(cell.querySelectorAll("li")).flatMap(line => {
+          const value = line.querySelector("b");
+          return value ? [[line.textContent.split(/[：:]/, 1)[0], value.textContent]] : [];
+        }),
+      ]),
     };
   } catch (e) {
     return {
@@ -160,4 +133,4 @@
           : "读取教务平台失败，请检查网络后重试",
     };
   }
-})();
+}

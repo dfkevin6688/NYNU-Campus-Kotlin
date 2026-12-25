@@ -90,19 +90,6 @@ func SafeRemove(root, target string) error {
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
 		return ErrBadRoot
 	}
-	info, err := os.Lstat(clean)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ErrMissing
-		}
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return ErrSymlink
-	}
-	if !info.IsDir() {
-		return ErrNotDir
-	}
 	// Check every ancestor between root and target is a real directory, not a
 	// symlink that could redirect the removal outside the allow-list.
 	cur := filepath.Clean(root)
@@ -110,17 +97,29 @@ func SafeRemove(root, target string) error {
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, part)
 		st, serr := os.Lstat(cur)
+		if os.IsNotExist(serr) {
+			return ErrMissing
+		}
 		if serr != nil {
 			return serr
 		}
 		if st.Mode()&os.ModeSymlink != 0 {
 			return ErrSymlink
 		}
-		if cur != clean && !st.IsDir() {
+		if !st.IsDir() {
+			if cur == clean {
+				return ErrNotDir
+			}
 			return ErrUnexpected
 		}
 	}
-	if err := os.RemoveAll(clean); err != nil {
+	// Pin the allowed root so a swapped intermediate link cannot escape it.
+	handle, err := os.OpenRoot(filepath.Clean(root))
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	if err := handle.RemoveAll(rel); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(clean); !os.IsNotExist(err) {

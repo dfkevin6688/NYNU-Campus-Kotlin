@@ -99,3 +99,14 @@
 4. **图片**：相册格按需加载 thumb；查看器优先 browse；只有「看原图」明确触发 photo/original，按响应 MIME/Content-Length 读取并关闭流，不保留原图、不写共享缓存。公开 WebP 使用带版本的不可变 URL，使用同站 HTTPS 解析相对路径。私有投稿、公审缩略图可能是已有内联 data URL；不将待审图发布到静态目录。
 5. **重试**：读取、设置同一照片的同一 liked 状态可通常重试（先保证当前档案和设备仍相同）；快速相反操作在客户端串行合并。普通发帖、投稿、纠错、管理员新增、审核投票不是通用幂等接口，遇断线先刷新已知状态/列表，不自动重放；永远不要把 v2 like 自动回退成 v1 toggle。
 6. **兼容切换**：正式客户端继续 v1；只有确认后端已提供 v2 才启用 Kotlin 新接口。适配层不复制本机关注/缓存账本。新客户端对旧服务的只读回退应显式且按已知安全路径，不能掩盖权限问题。
+
+## 2026-12-25 新增：目击与批量投稿幂等（服务端 `0.1.0-go.20261225a`）
+
+- **device**：成功回包 `data` 增加 `photo_upload_idempotency: true`；客户端只有看到该字段才启用批量投稿队列，否则保持暂停并提示原因。
+- **photos（批量/单张上传）**：请求头可带 `Idempotency-Key`（16–128 位 `[A-Za-z0-9._-]`）；同设备同键同内容重复提交返回首次结果（`ok:true` 或 202 原回执），同键不同内容按冲突错误返回（`409` 系列），格式非法 `400 invalid_request`（`idempotency_key`）。不带该头时保持原语义，不做通用幂等。
+- **写入目击证据**：`photos` 请求体新增可选 `sighting` 对象：
+  - `area`: `"east" | "central" | "west" | null`；`area_source`: `"batch" | "photo" | "legacy_caption" | "manual"`
+  - `captured_at`: ISO 8601 时间或 null；`latitude`/`longitude`/`accuracy_m` 需成对且有限；`location_source`: `"exif" | "manual"`；`location_consent`: bool
+  - 校验失败返回 `400`（`invalid_sighting` 等），不落库。
+- **公开目击分页 `POST /v2/mimi/sightings`**：请求 `cat_id`（必填）、`limit`（默认 20，范围 1–100）、`cursor`、`sightings_version`；回包 `data` 为 `{cat_id, sightings_version, items[], next_cursor, reset}`。`items` 只含公开日期与区域（`area`、日期/计数等粗粒度字段），不含精确时间、坐标与原图 GPS；版本/游标不匹配时 `reset=true`，客户端应丢弃旧页并从第一页重读。
+- **版本随读接口返回**：`detail` / `gallery` / `updates` 请求带 `sightings_cat_id` 时，回包附带 `sightings_version`（64 位十六进制），用于判断是否需要刷新目击列表。

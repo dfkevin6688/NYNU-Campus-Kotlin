@@ -21,6 +21,47 @@ import org.junit.Test
  * 不联网、不访问真实账号/缓存/设备；覆盖授权成功/失败/过期、无本地授权推断、刷新就绪、幂等/并发、迟到回包、重置代次。
  */
 class PowerNativeFlowTest {
+    @Test fun todaysSavedBalanceSuppressesEveryAutomaticReadButKeepsManualRefreshUsable() {
+        val f = PowerFixture()
+        val binding = f.bindingOf(f.bundledBuilding, DormRoom("101", "A101"))
+        f.seedBinding(binding)
+        f.seedReading(binding, "45", TEST_NOON)
+
+        f.flow.start(entryRefresh = true)
+
+        assertTrue(f.gateway.calls.isEmpty())
+        assertTrue(f.flow.state.canRefresh)
+        assertTrue(f.flow.refresh().accepted)
+        assertEquals(1, f.gateway.calls(PowerReadKind.Areas).size)
+        assertEquals(PowerRejection.Busy, f.flow.refresh().reason)
+        f.gateway.reply(0, data = areasData())
+        assertEquals(1, f.gateway.calls(PowerReadKind.Read).size)
+        f.gateway.reply(data = readData("43", TEST_NOON + 1_000L, "A101"))
+        assertEquals(43.0, f.flow.state.ledger!!.last!!.power, 0.0)
+        assertTrue(f.automaticSuccesses.isEmpty())
+    }
+
+    @Test fun foregroundAutomaticSuccessIsRecordedOnlyAfterItsReadingIsSaved() {
+        val f = PowerFixture()
+        val binding = f.bindingOf(f.bundledBuilding, DormRoom("101", "A101"))
+        f.seedBinding(binding)
+        f.seedReading(binding, "45", TEST_NOON - 24 * 60 * 60 * 1000L)
+        f.flow.start(entryRefresh = true)
+        f.gateway.reply(data = readData("43", TEST_NOON + 1_000L, "A101"))
+        assertEquals(listOf(TEST_NOON + 1_000L), f.automaticSuccesses)
+
+        val failedSave = PowerFixture().apply {
+            val selected = bindingOf(bundledBuilding, DormRoom("101", "A101"))
+            seedBinding(selected)
+            seedReading(selected, "45", TEST_NOON - 24 * 60 * 60 * 1000L)
+            failMeterWrites = true
+        }
+        failedSave.flow.start(entryRefresh = true)
+        failedSave.gateway.reply(data = readData("43", TEST_NOON + 1_000L, "A101"))
+        assertTrue(failedSave.automaticSuccesses.isEmpty())
+        assertEquals(45.0, failedSave.flow.state.ledger!!.last!!.power, 0.0)
+    }
+
     @Test fun queuedLedgerWriteDoesNotAcceptSecondRefreshOrWriteAfterOwnerReset() {
         var commit: (() -> Unit)? = null
         val f = PowerFixture(dispatch = PowerLedgerDispatch { work, done -> commit = { done(work()) } })
@@ -52,24 +93,23 @@ class PowerNativeFlowTest {
         f.seedReading(binding, "45", 1_000L)
         f.flow.start(entryRefresh = true)
         assertFalse(f.flow.state.showAuthorizationCard)
-        assertEquals(1, f.gateway.calls.size)
-        f.gateway.reply(0, data = areasData())
         assertEquals(1, f.gateway.calls(PowerReadKind.Read).size)
         assertEquals(45.0, f.flow.state.ledger!!.last!!.power, 0.0)
         assertTrue(f.flow.state.readingBusy)
         assertFalse(f.flow.state.showManualRefreshProgress)
         assertEquals(PowerRejection.Busy, f.flow.refresh().reason)
         f.flow.start(entryRefresh = true)
-        assertEquals(2, f.gateway.calls.size)
+        assertEquals(1, f.gateway.calls.size)
         f.gateway.reply(data = readData("42", TEST_NOON + 2_000L, "A101"))
         assertEquals(42.0, f.flow.state.ledger!!.last!!.power, 0.0)
+        assertTrue(f.flow.state.authorization === PowerAuthorization.Authorized)
         assertFalse(f.flow.state.entryRefreshPending)
         assertTrue(f.flow.refresh().accepted)
         assertTrue(f.flow.state.showManualRefreshProgress)
     }
 
     @Test
-    fun entryKeepsQuietStateAcrossCachedRestoreAndFirstAuthorize() {
+    fun entryKeepsQuietStateAcrossCachedRestoreAndDirectRead() {
         val f = PowerFixture()
         val binding = f.bindingOf(f.bundledBuilding, DormRoom("101", "A101"))
         f.seedBinding(binding)
@@ -84,11 +124,28 @@ class PowerNativeFlowTest {
         assertFalse(f.flow.state.showAuthorizationCard)
         assertTrue(f.flow.state.entryRefreshPending)
         assertFalse(f.flow.state.showManualRefreshProgress)
-        f.gateway.reply(0, data = areasData())
-        assertTrue(f.flow.state.entryRefreshPending)
-        assertFalse(f.flow.state.showAuthorizationCard)
         f.gateway.reply(data = readData("44", TEST_NOON + 2_000L, "A101"))
         assertFalse(f.flow.state.entryRefreshPending)
+    }
+
+    @Test
+    fun sameDayCachedBalanceDoesNotShowUnknownAuthorizationGateOnReopen() {
+        val f = PowerFixture(now = { TEST_NOON })
+        val binding = f.bindingOf(f.bundledBuilding, DormRoom("101", "A101"))
+        f.seedBinding(binding)
+        f.seedReading(binding, "45", TEST_NOON)
+
+        f.flow.start(entryRefresh = true)
+
+        assertEquals(0, f.gateway.calls.size) // Today's successful balance satisfies automatic entry.
+        assertTrue(f.flow.state.authorization === PowerAuthorization.Unknown)
+        assertEquals(45.0, f.flow.state.ledger?.last?.power ?: 0.0, 0.0)
+        assertFalse(f.flow.state.showAuthorizationCard)
+        assertTrue(f.flow.state.canRefresh) // Explicit refresh still checks official authorization.
+
+        assertTrue(f.flow.refresh().accepted)
+        assertEquals(PowerReadKind.Areas, f.gateway.calls.single().request.kind)
+        assertTrue(f.flow.state.showAuthorizationCard)
     }
 
     @Test
@@ -112,7 +169,6 @@ class PowerNativeFlowTest {
         f.seedBinding(binding)
         f.seedReading(binding, "45", 1_000L)
         f.flow.start(entryRefresh = true)
-        f.gateway.reply(0, data = areasData())
         f.flow.expire(f.gateway.calls.last().ticket.id)
         assertNull(f.flow.state.issue)
         assertEquals(45.0, f.flow.state.ledger!!.last!!.power, 0.0)
@@ -135,7 +191,7 @@ class PowerNativeFlowTest {
             f.seedBinding(f.bindingOf(f.bundledBuilding, DormRoom("101", "A101")))
             f.flow.start(entryRefresh = true)
             f.gateway.reply(0, data = loginRequiredData("需要重新登录"), issue = "需要重新登录")
-            assertTrue(f.gateway.calls(PowerReadKind.Read).isEmpty())
+            assertEquals(1, f.gateway.calls(PowerReadKind.Read).size)
             assertTrue(f.flow.state.showAuthorizationCard)
         }
     }
@@ -149,6 +205,8 @@ class PowerNativeFlowTest {
 
         assertTrue(f.flow.start().accepted)
         assertEquals(1, f.gateway.calls.size)
+        assertEquals(PowerRejection.Busy, f.flow.refresh().reason)
+        assertEquals(1, f.gateway.calls.size)
         assertEquals(PowerReadKind.Areas, f.gateway.calls.single().request.kind)
         assertTrue(f.flow.state.authorization === PowerAuthorization.Checking)
         assertEquals("甲校区 · 甲1楼 · A101", f.flow.state.roomLabel)
@@ -158,7 +216,7 @@ class PowerNativeFlowTest {
         assertTrue(f.states.any { it.authorization === PowerAuthorization.Checking })
 
         // 本地缓存只用于展示：授权未确认时没有任何余额读/选房请求。
-        assertEquals(PowerRejection.NotAuthorized, f.flow.refresh().reason)
+        assertEquals(PowerRejection.Busy, f.flow.refresh().reason)
         assertEquals(PowerRejection.NotAuthorized, f.flow.openSelection().reason)
         assertEquals(1, f.gateway.calls.size)
         assertTrue(f.gateway.calls(PowerReadKind.Read).isEmpty())

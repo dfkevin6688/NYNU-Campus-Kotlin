@@ -17,14 +17,18 @@ android {
         applicationId 'cn.nynu.campus'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName '0.2.4'
+        versionCode 9
+        versionName '0.2.5'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
+        def mimiOrigin = providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
         }
+        if (mimiOrigin && mimiOrigin != origin) {
+            throw new GradleException('nynuMimiStagingOrigin must match nynuServiceOrigin')
+        }
         resValue 'string', 'campus_service_origin', origin
-        resValue 'string', 'mimi_staging_origin', ''
+        resValue 'string', 'mimi_staging_origin', mimiOrigin
         // 正式 Release 必须为 false：不读取 assets 内的真实/合成地图，只使用私有目录中在线分发安装的基础地图。
         resValue 'bool', 'campus_map_dev_assets', 'false'
     }
@@ -52,7 +56,12 @@ android {
             signingConfig providers.environmentVariable('NYNU_KEYSTORE').isPresent() ? signingConfigs.getByName('release') : null
             matchingFallbacks = ['debug']
             resValue 'string', 'app_name', '南师一览'
-            resValue 'string', 'mimi_staging_origin', ''
+            def releaseMimiOrigin = providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()
+            def releaseServiceOrigin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
+            if (releaseMimiOrigin && releaseMimiOrigin != releaseServiceOrigin) {
+                throw new GradleException('Release Mimi origin must match the configured service origin')
+            }
+            resValue 'string', 'mimi_staging_origin', releaseMimiOrigin
         }
         // Phase 2: the Legacy (old WebView UI) build variant is retired. Only the native Debug app
         // and the frozen release maintenance line remain until release switches to the native app.

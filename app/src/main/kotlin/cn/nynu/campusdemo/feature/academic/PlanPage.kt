@@ -70,14 +70,21 @@ internal fun parsePlan(data: JSONObject): StudyPlan {
     }
     val practiceMissing = cur.optString("practiceIssue").trim().isNotEmpty()
     val seniorMissing = cur.optString("seniorIssue").trim().isNotEmpty()
-    val direction = (cur.opt("direction") as? String)?.trim()?.takeIf {
-        it.length in 1..120 && it.none { char -> char.isISOControl() } &&
-            it != major && !major.contains("（$it）") && !major.contains("($it)")
-    }
+    val direction = normalizePlanDirection(cur.opt("direction") as? String, major)
     val currentTerm = (cur.opt("currentTerm") as? String)?.takeIf {
         termValid(it) && it.take(4).toInt() in 2000..2100
     }
     return StudyPlan(year, major, courses, seniorYear, reference, practiceMissing, seniorMissing, direction, currentTerm)
+}
+
+internal fun normalizePlanDirection(raw: String?, major: String): String? {
+    val value = raw.orEmpty().trim().replace(Regex("""^\[[^]]+\]\s*"""), "")
+    if (value.length !in 1..120 || value.any(Char::isISOControl)) return null
+    if (value.matches(Regex("""^(?:--.*|全部(?:方向)?|不限(?:方向)?|请选择.*|无(?:方向)?|未分方向|不分方向|默认|其他|其它)$"""))) {
+        return null
+    }
+    if (value == major || major.contains("（$value）") || major.contains("($value)")) return null
+    return value
 }
 
 private fun termValid(t: String): Boolean =

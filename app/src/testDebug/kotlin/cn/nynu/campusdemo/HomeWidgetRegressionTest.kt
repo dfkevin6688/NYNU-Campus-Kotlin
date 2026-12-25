@@ -85,10 +85,16 @@ class HomeWidgetRegressionTest {
         items.put(JSONObject().put("title","作业"))
         items.put(JSONObject().put("title","报告").put("endAt",now+120000))
         val data = taskContent(snapshot,now,true,true,false)
-        assertEquals("报告",data.title)
-        assertEquals("截止时间待定",data.tail)
-        assertEquals("未交 2 项",taskContent(snapshot,now,true,true,true).title)
+        assertEquals("过期",data.title)
+        assertTrue(data.detail.startsWith("已逾期 · "))
+        assertTrue(data.detail.contains("2026年9月7日 09:00"))
+        assertEquals("报告",data.note)
+        assertTrue(data.tail.contains("即将截止"))
+        assertEquals("未交 3 项",taskContent(snapshot,now,true,true,true).title)
         assertFalse(taskContent(snapshot.put("authRequired",true),now,true,true,false).toString().contains("报告"))
+        val untimed = JSONObject().put("ready",true).put("connected",true).put("synced",now)
+            .put("items",JSONArray().put(JSONObject().put("title","只有标题")))
+        assertEquals("截止时间待定", taskContent(untimed, now, true, true, false).detail)
     }
 
     @Test fun waterDayAndMissingVolume() {

@@ -458,9 +458,9 @@ func (h *Handler) renderErrors(ctx context.Context, w http.ResponseWriter, r *ht
 
 func (h *Handler) renderReviews(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
 	pendingOnly := r.URL.Query().Get("status") == "pending"
-	where := ""
+	where := " WHERE (t.target_type!='tag' OR t.status!='pending' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))"
 	if pendingOnly {
-		where = " WHERE t.status='pending'"
+		where += " AND t.status='pending'"
 	}
 	headers := []string{"类型 / 猫", "对象", "结果", "票数", "门槛", "决定时间", "创建时间"}
 	var rows [][]string
@@ -585,8 +585,11 @@ func (h *Handler) renderAppeals(ctx context.Context, w http.ResponseWriter, r *h
 			}
 			action := "—"
 			if state == "pending" {
-				action = `<form method="post" action="../admin/appeals/cancel" data-confirm="确认撤销该纠错记录？"><input type="hidden" name="csrf" value="` + esc(h.csrf) +
-					`"><input type="hidden" name="id" value="` + esc(appealID) + `"><button name="decision" value="cancel">撤销纠错</button></form>`
+				action = `<div class="actions">` +
+					`<form method="post" action="../admin/appeals/reject" class="inline-form" data-confirm="确认驳回该纠错申请？驳回后保留记录与投票历史。"><input type="hidden" name="csrf" value="` + esc(h.csrf) +
+					`"><input type="hidden" name="id" value="` + esc(appealID) + `"><button class="quiet" name="decision" value="reject">驳回纠错</button></form>` +
+					`<form method="post" action="../admin/appeals/cancel" class="inline-form" data-confirm="确认撤销该纠错记录？"><input type="hidden" name="csrf" value="` + esc(h.csrf) +
+					`"><input type="hidden" name="id" value="` + esc(appealID) + `"><button name="decision" value="cancel">撤销纠错</button></form></div>`
 			}
 			rows = append(rows, []string{
 				"<strong>" + esc(name) + "</strong><br><small>" + esc(appealID) + "</small>",
@@ -602,10 +605,10 @@ func (h *Handler) renderAppeals(ctx context.Context, w http.ResponseWriter, r *h
 	filters := `<nav class="chips" aria-label="按处理状态筛选">` +
 		chipHref("?", "全部", !pendingOnly) + chipHref("?status=pending", "仅待公审", pendingOnly) + `</nav>`
 	body := `<section class="card wide">` + filters +
-		`<p class="sub">最多 500 条纠错 · 待公审的记录可以由管理员撤销 · 撤销后保留历史</p>` +
+		`<p class="sub">最多 500 条纠错 · 待公审的记录可以由管理员驳回或撤销 · 驳回保留投票历史，撤销关闭关联任务并保留记录</p>` +
 		`<p class="actions"><a class="button" href="changes">查看变更记录</a></p>` +
 		tableRaw(headers, rows, "纠错记录明细", "暂无纠错记录") + `</section>`
-	h.render(w, "/appeals", "查看纠错公审状态和自动修改建议；待公审的纠错可在这里撤销", body)
+	h.render(w, "/appeals", "查看纠错公审状态和自动修改建议；待公审的纠错可在这里驳回或撤销", body)
 	return nil
 }
 

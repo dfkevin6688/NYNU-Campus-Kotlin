@@ -21,6 +21,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
     private var generation = 0L
     /** Page-local generation: opening/leaving an academic page must not cancel account restore. */
     private var pageGeneration = 0L
+    private var pageLoad: Job? = null
     private var reading = false
     private val pendingWrites = ExitWrites()
 
@@ -76,6 +77,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
     init { restore() }
 
     fun restore() {
+        pageLoad?.cancel()
         val id = ++generation
         mutable.value = CampusState()
         viewModelScope.launch {
@@ -204,8 +206,9 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadPage(state: CampusState, page: AcademicPage) {
         val pageId = ++pageGeneration
         val accountId = generation
+        pageLoad?.cancel()
         mutable.value = state.copy(page = page, progress = "正在读取本地记录")
-        viewModelScope.launch {
+        pageLoad = viewModelScope.launch {
             val cached = try { academics.load(state.session.owner, page) }
             catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -219,10 +222,12 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
 
     fun leave(gateway: SchoolGateway) {
         if (mutable.value.page == null) return
-        if (reading) gateway.close()
+        val closeRead = reading
         reading = false
         pageGeneration++
+        pageLoad?.cancel()
         mutable.update { it.copy(page = null, progress = "") }
+        if (closeRead) gateway.close()
     }
 
     fun changeRoom(filter: RoomFilter) {
@@ -263,11 +268,14 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
                     if (e is CancellationException) throw e
                     page.copy(issue = "无法核验或保存返回数据，请稍后重试。")
                 }
-                val updated = if (next.plan != null && next.issue.isEmpty() && state.schedule != null)
-                    withContext(Dispatchers.Default) { state.schedule.withStudyPlan(next.plan, next.synced) }
-                else state.schedule
+                if (pageId != pageGeneration || accountId != generation) return@launchWrite
+                val base = mutable.value.schedule
+                val updated = if (next.plan != null && next.issue.isEmpty() && base != null) {
+                    withContext(Dispatchers.Default) { base.withStudyPlan(next.plan, next.synced) }
+                        .takeUnless { it === base }
+                } else null
                 if (pageId == pageGeneration && accountId == generation) {
-                    mutable.update { it.copy(progress = "", page = next, schedule = updated) }
+                    mutable.update { it.copy(progress = "", page = next, schedule = updated ?: it.schedule) }
                 }
             }
         }
@@ -292,6 +300,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout(gateway: SchoolGateway, nextLogin: String = "") {
         val ticket = NativeExit.gate.begin() ?: return
+        pageLoad?.cancel()
         val writes = pendingWrites.snapshot()
         reading = false
         val id = ++generation

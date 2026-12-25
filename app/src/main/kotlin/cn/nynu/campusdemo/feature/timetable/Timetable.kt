@@ -13,7 +13,9 @@ internal fun campusDay() = LocalDate.now(campusZone)
 internal fun validOwner(id: String) = id.matches(Regex("[a-zA-Z0-9-]{4,40}"))
 
 internal object CampusClock {
-    // Match calendar.js, including the conservative fallback for an unknown half-period.
+    private val publishedTermStarts = listOf(LocalDate.of(2026, 9, 7), LocalDate.of(2027, 2, 22))
+
+    // Keep the conservative fallback for an unknown half-period.
     private val morning = listOf("08:00–08:45", "08:55–09:40", "10:00–10:45", "10:55–11:40")
     private val summer = listOf("15:00–16:30", "16:50–18:20", "19:30–21:00")
     private val winter = listOf("14:20–15:50", "16:10–17:40", "19:00–20:30")
@@ -29,6 +31,9 @@ internal object CampusClock {
 
     fun week(start: LocalDate, day: LocalDate): Int? =
         ChronoUnit.DAYS.between(start, day).takeIf { it in 0L..139L }?.let { it.toInt() / 7 + 1 }
+
+    fun publishedTermStart(day: LocalDate): LocalDate? =
+        publishedTermStarts.firstOrNull { week(it, day) != null }
 
     fun range(day: LocalDate, start: Int, length: Int, slots: List<String>): String {
         val end = start + length - 1

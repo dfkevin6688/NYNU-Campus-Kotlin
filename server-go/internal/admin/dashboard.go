@@ -302,7 +302,7 @@ func (h *Handler) renderDashboard(ctx context.Context, w http.ResponseWriter, r 
 		if e = q1("SELECT COUNT(*) FROM feedback", &queueCourses); e != nil {
 			return e
 		}
-		if e = q1("SELECT COUNT(*) FROM review_tasks WHERE status='pending'", &queueReviews); e != nil {
+		if e = q1("SELECT COUNT(*) FROM review_tasks t WHERE t.status='pending' AND (t.target_type!='tag' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))", &queueReviews); e != nil {
 			return e
 		}
 		if e = q1("SELECT COUNT(*) FROM appeals WHERE status='pending'", &queueAppeals); e != nil {

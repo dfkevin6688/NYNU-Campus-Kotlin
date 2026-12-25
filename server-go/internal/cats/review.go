@@ -63,8 +63,11 @@ func (s *Service) NextReview(ctx context.Context, in ReviewInput) (map[string]an
 			excludedArgs[i] = e
 		}
 		const category = "CASE WHEN t.target_type='tag' THEN 'photo' ELSE t.target_type END"
+		const activeTag = ` (t.target_type!='tag' OR EXISTS (
+			SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'
+		)) `
 		eligible := " FROM review_tasks t JOIN cats c ON c.cat_id=t.claimed_cat_id " +
-			"WHERE t.status='pending' AND NOT EXISTS (SELECT 1 FROM review_votes v " +
+			"WHERE t.status='pending' AND " + activeTag + "AND NOT EXISTS (SELECT 1 FROM review_votes v " +
 			"WHERE v.task_id=t.task_id AND v.device_hash=?) " + skipViewed
 
 		var pending int
@@ -159,7 +162,8 @@ func (s *Service) NextReview(ctx context.Context, in ReviewInput) (map[string]an
 					"m.x,m.y,p.thumb_revision,t.target_type "+
 					"FROM review_tasks t JOIN review_photo_targets m ON m.target_id=t.target_id AND m.kind=t.target_type "+
 					"JOIN cat_photos p ON p.photo_id=m.photo_id JOIN cats c ON c.cat_id=t.claimed_cat_id "+
-					"WHERE t.status='pending' AND (t.target_type='photo' OR (t.target_type='tag' AND ?)) "+
+					"WHERE t.status='pending' AND "+activeTag+
+					"AND (t.target_type='photo' OR (t.target_type='tag' AND ?)) "+
 					"AND NOT EXISTS(SELECT 1 FROM review_votes v WHERE v.task_id=t.task_id AND v.device_hash=?) "+
 					skipViewed+"ORDER BY CASE WHEN m.device_hash=? THEN 1 ELSE 0 END,t.created_at,t.task_id LIMIT 1",
 				args...).Scan(&taskID, &catID, &votesFor, &votesAgainst, &votesSkip, &quorum,
@@ -397,7 +401,10 @@ func (s *Service) ReviewReferences(ctx context.Context, token, taskID string, of
 	var out map[string]any
 	err = s.DB.Read(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var catID string
-		err := tx.QueryRowContext(ctx, "SELECT claimed_cat_id FROM review_tasks WHERE task_id=?", taskID).Scan(&catID)
+		err := tx.QueryRowContext(ctx, `SELECT claimed_cat_id FROM review_tasks t WHERE task_id=?
+			AND (t.target_type!='tag' OR t.status!='pending' OR EXISTS (
+				SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'
+			))`, taskID).Scan(&catID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return invalid("task")
 		}
@@ -442,7 +449,12 @@ func (s *Service) VoteReview(ctx context.Context, token, taskID, vote string) (m
 		}
 		var owner string
 		switch targetType {
-		case "photo", "tag":
+		case "tag":
+			err = tx.QueryRowContext(ctx, "SELECT device_hash FROM cat_photo_tags WHERE tag_id=? AND status='pending'", targetID).Scan(&owner)
+			if errors.Is(err, sql.ErrNoRows) {
+				return apierr.StateConflict("task closed")
+			}
+		case "photo":
 			err = tx.QueryRowContext(ctx, "SELECT device_hash FROM review_photo_targets WHERE kind=? AND target_id=?",
 				targetType, targetID).Scan(&owner)
 		case "note":

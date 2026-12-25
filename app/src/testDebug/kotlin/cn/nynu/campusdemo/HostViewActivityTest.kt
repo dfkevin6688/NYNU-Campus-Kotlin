@@ -8,15 +8,16 @@ import org.junit.Test
 class HostViewActivityTest {
     private data class ViewToken(val name: String)
 
-    @Test fun serviceActivityRunsWithTheKotlinHostAndTheUnchangedStaticBridgeAbi() {
+    @Test fun serviceActivityRunsWithTheKotlinHostWithoutTheRetiredPowerBridge() {
         assertEquals(NativeServiceHostActivity::class.java, ServiceActivity::class.java.superclass)
         assertFalse(generateSequence(ServiceActivity::class.java as Class<*>) { it.superclass }.any { it.simpleName == "MainActivity" })
         val bridge = LegacyServicePageBridge::class.java
         assertFalse(android.app.Activity::class.java.isAssignableFrom(bridge))
         assertEquals(listOf(NativeServiceHostActivity::class.java),
             bridge.declaredConstructors.single().parameterTypes.toList())
-        assertTrue(bridge.getMethod("serviceRequest", String::class.java, String::class.java, String::class.java)
-            .isAnnotationPresent(JavascriptInterface::class.java))
+        val methods = bridge.methods.filter { it.isAnnotationPresent(JavascriptInterface::class.java) }
+        assertTrue(methods.any { it.name == "bindingToken" })
+        assertFalse(methods.any { it.name == "serviceRequest" || it.name == "powerQuery" })
     }
 
     @Test fun javaAdapterInheritsExactlyOneSetOfHostSlotsAndKeepsJsAbi() {

@@ -7,16 +7,24 @@ import org.junit.Test
 class SchoolTimingTest {
     @Test fun timingUsesLocalLabelsAndMonotonicDurations() {
         val timer = SchoolTiming("account", 100)
-        timer.step("untrusted", 120)
-        timer.step("已核对身份，正在读取课表", 180)
+        timer.step("login", 120)
+        timer.step("open", 150)
+        timer.step("verify", 180)
+        timer.step("read", 200)
         val raw = timer.finish("invalid", 260, 1000)
         assertFalse(raw.contains("untrusted"))
         val row = JSONArray(raw).getJSONObject(0)
         assertEquals(160, row.getInt("ms"))
         val phases = row.getJSONArray("phases")
-        assertEquals(3, phases.length())
-        assertEquals(80, phases.getJSONObject(2).getInt("ms"))
-        assertEquals(160, (0 until 3).sumOf { phases.getJSONObject(it).getInt("ms") })
+        assertEquals(4, phases.length())
+        assertEquals("统一认证/门户", phases.getJSONObject(0).getString("name"))
+        assertEquals("教务首页", phases.getJSONObject(1).getString("name"))
+        assertEquals("核对学号", phases.getJSONObject(2).getString("name"))
+        assertEquals("读取教务数据", phases.getJSONObject(3).getString("name"))
+        assertEquals(160, (0 until 4).sumOf { phases.getJSONObject(it).getInt("ms") })
+        assertEquals(row.getInt("ms"), (0 until phases.length()).sumOf {
+            phases.getJSONObject(it).getInt("ms")
+        })
     }
 
     @Test fun lastPerOperationMergesWithServicesInReverseChronologicalOrder() {

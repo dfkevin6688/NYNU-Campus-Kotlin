@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,10 @@ import java.time.format.DateTimeFormatter
 internal const val academicDown = "M6 9L12 15L18 9"
 internal const val academicSearch = "M4 10A6 6 0 1 0 16 10A6 6 0 1 0 4 10M14.5 14.5L20 20"
 
+private enum class GradeTab(val label: String) {
+    Current("本学期"), History("历史"), Fitness("体测成绩")
+}
+
 @Composable
 internal fun AcademicServiceScreen(
     page: AcademicPage,
@@ -54,17 +59,28 @@ internal fun AcademicServiceScreen(
     back: () -> Unit,
     changeRoom: (RoomFilter) -> Unit,
     refresh: (Boolean) -> Unit,
-    scroll: LazyListState = rememberLazyListState(),
+    owner: String,
+    fitnessReadBlock: () -> FitnessResult.Failure?,
+    fitnessPreview: (suspend (Int) -> FitnessResult)? = null,
+    refreshFitnessSchoolAccount: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val busy = progress.isNotEmpty()
     val rooms = page.topic == Academic.Rooms
-    var history by rememberSaveable(page.topic) { mutableStateOf(false) }
+    val grades = page.topic == Academic.Grades
+    var gradeTab by rememberSaveable(page.topic) { mutableStateOf(GradeTab.Current) }
+    val fitness = grades && gradeTab == GradeTab.Fitness
+    var fitnessToolbarAction by remember(page.topic) { mutableStateOf<FitnessToolbarAction?>(null) }
+    val publishFitnessToolbarAction: (FitnessToolbarAction?) -> Unit = remember(page.topic) {
+        { action -> fitnessToolbarAction = action }
+    }
+    val schoolState = rememberSaveableStateHolder()
+    val roomScroll = rememberLazyListState()
     var expandedTerms by rememberSaveable(page.topic) { mutableStateOf(arrayListOf<String>()) }
     var placeTermRows by remember(page.topic) { mutableStateOf(true) }
     LaunchedEffect(page.answer) {
         // The room list has a cover and a form before the result header.
-        if (rooms && page.catalog != null && page.answer != null) scroll.animateScrollToItem(2)
+        if (rooms && page.catalog != null && page.answer != null) roomScroll.animateScrollToItem(2)
     }
     Column(
         Modifier.fillMaxSize()
@@ -73,8 +89,35 @@ internal fun AcademicServiceScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CampusServiceBar(page.topic.title, back) {
-            if (!rooms) CampusServiceAction("同步", { refresh(false) },
-                enabled = !busy, icon = "refresh")
+            if (!rooms) {
+                if (fitness) {
+                    fitnessToolbarAction?.let { action ->
+                        CampusServiceAction(action.label, action.onClick, enabled = action.enabled, icon = "refresh")
+                    }
+                } else CampusServiceAction("同步", { refresh(false) }, enabled = !busy, icon = "refresh")
+            }
+        }
+        if (grades) {
+            Box(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                AcademicTabStrip(GradeTab.entries.map { it.label }, gradeTab.ordinal, enabled = true) {
+                    gradeTab = GradeTab.entries[it]
+                }
+            }
+        }
+        if (grades) {
+            val currentYear = remember { campusDay().year }
+            val fitnessWindow = remember(owner) { FitnessWindowResult(currentYear) }
+            DisposableEffect(fitnessWindow) { onDispose { fitnessWindow.clear() } }
+            if (fitnessReadBlock()?.invalidatesFitnessResult == true) {
+                LaunchedEffect(fitnessWindow) { fitnessWindow.clear() }
+            }
+            if (fitness) {
+                FitnessGrades(owner, fitnessWindow, currentYear,
+                    selected = { gradeTab == GradeTab.Fitness }, readBlock = fitnessReadBlock,
+                    refreshSchoolAccount = refreshFitnessSchoolAccount, preview = fitnessPreview,
+                    publishToolbarAction = publishFitnessToolbarAction)
+                return@Column
+            }
         }
         val status = progress.ifBlank { page.issue }
         if (status.isNotBlank()) {
@@ -94,13 +137,37 @@ internal fun AcademicServiceScreen(
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), trackColor = academicTint(.16f))
             }
         }
+        schoolState.SaveableStateProvider(if (grades) gradeTab.name else page.topic.name) {
+            val scroll = if (rooms) roomScroll else rememberLazyListState()
+            AcademicSchoolList(page, busy, gradeTab == GradeTab.History, scroll, expandedTerms,
+                placeTermRows, onTermClick = { term ->
+                    expandedTerms = ArrayList(expandedTerms).apply { if (!remove(term)) add(term) }
+                    placeTermRows = true
+                }, beforeDetailToggle = { placeTermRows = false }, changeRoom, refresh)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.AcademicSchoolList(
+    page: AcademicPage,
+    busy: Boolean,
+    history: Boolean,
+    scroll: LazyListState,
+    expandedTerms: List<String>,
+    placeTermRows: Boolean,
+    onTermClick: (String) -> Unit,
+    beforeDetailToggle: () -> Unit,
+    changeRoom: (RoomFilter) -> Unit,
+    refresh: (Boolean) -> Unit,
+) {
         LazyColumn(
             Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f),
             state = scroll,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
         ) {
-            if (rooms) {
+            if (page.topic == Academic.Rooms) {
                 item(key = "room-cover") { RoomCover(page, busy, changeRoom) }
                 val catalog = page.catalog
                 if (catalog == null) {
@@ -113,10 +180,7 @@ internal fun AcademicServiceScreen(
             } else {
                 val toggleTerm: (String) -> Unit = { term ->
                     scroll.retainAcademicViewport()
-                    placeTermRows = true
-                    expandedTerms = ArrayList(expandedTerms).apply {
-                        if (!remove(term)) add(term)
-                    }
+                    onTermClick(term)
                 }
                 if (page.topic == Academic.Plan) {
                     // Legacy snapshots have no verified term; stale reads must not badge an old term.
@@ -130,9 +194,8 @@ internal fun AcademicServiceScreen(
                         placeTermRows = placeTermRows,
                         beforeDetailToggle = {
                             scroll.retainAcademicViewport()
-                            placeTermRows = false
+                            beforeDetailToggle()
                         },
-                        onHistory = { history = it },
                     )
                 } else {
                     item { AcademicCover(Scene.Library, "学业成绩", "教务系统", Glyph.chart) }
@@ -154,7 +217,6 @@ internal fun AcademicServiceScreen(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -237,19 +299,25 @@ internal fun AcademicTabs(
     enabled: Boolean = true,
     selectSecond: (Boolean) -> Unit,
 ) {
+    AcademicTabStrip(listOf(first, second), if (secondSelected) 1 else 0, enabled) {
+        selectSecond(it == 1)
+    }
+}
+
+@Composable
+private fun AcademicTabStrip(labels: List<String>, selectedIndex: Int, enabled: Boolean, select: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(academicTint(.06f))
             .padding(3.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        listOf(first, second).forEachIndexed { index, label ->
-            val secondOption = index == 1
-            val selected = secondOption == secondSelected
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
             Box(
                 Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(19.dp))
                     .background(if (selected) colors.primary else Color.Transparent)
-                    .selectable(selected, enabled = enabled, role = Role.Tab) { selectSecond(secondOption) }
+                    .selectable(selected, enabled = enabled, role = Role.Tab) { select(index) }
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -275,7 +343,7 @@ internal const val academicDisclosureMillis = 280
 
 internal fun <T> academicDisclosureTween() = tween<T>(academicDisclosureMillis, easing = LinearEasing)
 
-private fun LazyListState.retainAcademicViewport() {
+internal fun LazyListState.retainAcademicViewport() {
     // The tapped row/header stays in the list. Keep its viewport, using the same
     // measured first-row index and pixel offset for the pending disclosure remeasure.
     if (layoutInfo.visibleItemsInfo.isNotEmpty()) {
@@ -305,6 +373,7 @@ internal fun AcademicTermSummary(
     metrics: List<Pair<String, String>>,
     expanded: Boolean?,
     badge: String? = null,
+    metricColors: Map<String, Color> = emptyMap(),
     onClick: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -359,7 +428,7 @@ internal fun AcademicTermSummary(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(value, fontWeight = FontWeight.Bold, color = colors.primary,
+                        Text(value, fontWeight = FontWeight.Bold, color = metricColors[label] ?: colors.primary,
                             style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         Text(label, color = academicMuted(), style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center)

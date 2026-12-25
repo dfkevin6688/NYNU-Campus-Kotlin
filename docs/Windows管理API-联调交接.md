@@ -1,6 +1,6 @@
 # Windows 管理中心 × Go 原生 API 联调交接
 
-> 对应服务端候选：`0.1.0-go.20261222i`（未部署生产）
+> 对应服务端版本：`0.1.0-go.20261225a`（已部署生产）
 > 契约全文：`server-go/docs/Windows管理API.md` · OpenAPI：`server-go/docs/openapi-admin-api.yaml`
 > 服务端已完成的回归：`go test ./...` 全通过；新增 `tests/adminapi_test.go` 7 组场景全部通过（含真实签名 APK 的服务端校验、暂存、发布、回滚）。
 
@@ -59,7 +59,7 @@ go test ./...                                        # 全量（含既有 Androi
 NYNU_APK_TEST_FILE=../dist/nynu-campus-0.2.2-6.apk go test ./tests -run TestAdminAPI -v
 ```
 
-Windows 端用本地 MockServer 已覆盖的相同契约路径；真实 Go 候选包（`server-go/dist/nynu-campus-go-prod-0.1.0-go.20261222i.tar.gz`）部署到隔离实例后可把 `BaseUrl` 指向隔离地址，依次验证：
+Windows 端用本地 MockServer 已覆盖的相同契约路径；真实 Go 候选包（`server-go/dist/nynu-campus-go-prod-0.1.0-go.20261225a.tar.gz`）部署到隔离实例后可把 `BaseUrl` 指向隔离地址，依次验证：
 1. `summary` 返回 `csrf_token`，写接口带 `Origin`+CSRF 成功；不带时 403；
 2. 新增/编辑猫咪、设置封面、多猫标签、审核动作、上传单图；检查 Android 端目录 revision 刷新；
 3. OTA：`stage` 真实 APK（或本地候选）→ `publish_locked=true`；在隔离实例设 `NYNU_ADMIN_RELEASE_WRITE=1`、`NYNU_ADMIN_SIGNING_CERT_SHA256=27ee0941ac6fa72d382868e1adb6c9160a00aacaac196d96356f9fcbecf67d32`、可写 `NYNU_RELEASE_APK_DIR` 后 publish/rollback；

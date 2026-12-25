@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo
 
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
 internal fun termSummary(start: LocalDate, weeks: Set<Int>, today: LocalDate): List<String> {
     return listOf(
@@ -51,9 +50,7 @@ internal fun weekRanges(weeks: Set<Int>): String {
 }
 
 private fun currentWeekText(start: LocalDate, today: LocalDate): String {
-    val days = ChronoUnit.DAYS.between(start, today)
-    if (days < 0) return "尚未开学"
-
-    val week = days / 7 + 1
-    return if (week > 20) "已超出校历范围" else "当前第 $week 周"
+    if (today < start) return "尚未开学"
+    val week = CampusClock.week(start, today) ?: return "已超出校历范围"
+    return "当前第 $week 周"
 }

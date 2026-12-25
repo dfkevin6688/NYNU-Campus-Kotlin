@@ -70,6 +70,11 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
         }
     }
 
+    /** The existing minimum-version check for the electricity directory fallback. */
+    fun powerFallbackVersion(id: String, active: () -> Boolean,
+                             complete: (JSONObject?, String) -> Unit): Boolean =
+        configured() && enqueue(id, "update", "{}", active, complete = complete)
+
     /** Observe the already requested ordinary registration; never starts an extra registration. */
     fun registrationWithObserver(id: String, body: String, observer: java.util.function.BiConsumer<JSONObject?, String>) {
         enqueue(id, "device", body, { true }) { data, error ->
@@ -145,13 +150,14 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
         active: () -> Boolean,
         complete: (MimiNativeReply) -> Unit,
         calls: CallScope? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): Boolean {
         val base = origin ?: return false
         fun current() = !closed && active() && calls?.isCancelled() != true
         if (!current()) return false
         val staged = CampusNetworkContract.origin(host.getString(R.string.mimi_staging_origin))
         val protocol = if (staged == base) MimiNativeProtocol.StagedV2 else MimiNativeProtocol.LegacyV1
-        val request = MimiNativeHttp.prepare(operation, binding, payload, protocol) ?: return false
+        val request = MimiNativeHttp.prepare(operation, binding, payload, protocol, extraHeaders) ?: return false
         return try {
             pool.execute {
                 val clientPackage = host.packageName

@@ -94,6 +94,8 @@ internal fun NativeCats(
     viewerActions: MimiViewerActions? = null,
     refreshing: Boolean = false,
     onUpload: ((String) -> Unit)? = null,
+    onOpenSightingsMap: ((MimiSightingsArea) -> Unit)? = null,
+    onRequestSightingsMore: (() -> Unit)? = null,
 ) {
     var lastRows by remember { mutableStateOf(emptyList<CatSummary>()) }
     val liveRows = remember(data, confirmedFollows) {
@@ -125,6 +127,8 @@ internal fun NativeCats(
                 onOpenComplete = onOpenComplete,
                 viewerActions = viewerActions,
                 refreshing = refreshing,
+                onOpenSightingsMap = onOpenSightingsMap,
+                onRequestSightingsMore = onRequestSightingsMore,
             )
         }
     }) {

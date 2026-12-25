@@ -29,6 +29,32 @@ class AcademicNormalizedReadbackTest {
         assertThrows(IllegalStateException::class.java) { parseGrades(grades(grade("Sample", "2026-3"))) }
     }
 
+    @Test fun officialLabelsAndOldCacheDecodeToTheSameRowsAndOnlySplitFieldsAreStored() {
+        val report = grades(
+            JSONObject("""{"term":"2026-1","course":" ［Ba1001］　高等数学 ","points":"4.2","notes":" 重修 "}"""),
+            JSONObject("""{"term":"2026-2","course":"[bA1002] 大学英语(一)","earned":"3"}"""),
+        )
+        val cached = grades(
+            JSONObject("""{"term":"2026-1","code":"ba1001","name":"高等数学","points":"4.2","notes":"重修"}"""),
+            JSONObject("""{"term":"2026-2","code":"ba1002","name":"大学英语(一)","earned":"3"}"""),
+        )
+        val rows = decodeAcademic(AcademicPage(Academic.Grades), report).grades
+        assertEquals(parseGrades(cached), rows)
+        val storage = encodeGrades(rows)
+        assertFalse(storage.getJSONObject(0).has("course"))
+        assertEquals("ba1001", storage.getJSONObject(0).getString("code"))
+        assertEquals("高等数学", storage.getJSONObject(0).getString("name"))
+        assertEquals(rows, parseGrades(JSONObject().put("grades", storage)))
+        assertEquals("", parseGrades(grades(grade("旧缓存课程"))).single().code)
+    }
+
+    @Test fun rawOfficialLabelRequiresBothCourseCodeAndName() {
+        for (badLabel in listOf("高等数学", "[] 高等数学", "［B1001］　", "[B-1] 高等数学", "")) {
+            val packet = grades(JSONObject().put("term", "2026-1").put("course", badLabel))
+            assertThrows(IllegalStateException::class.java) { parseGrades(packet) }
+        }
+    }
+
     @Test fun gradeAndPointMeansIgnoreNonfiniteValuesAndUseFallbackWeights() {
         val rows = parseGrades(grades(
             grade("Fixture 1", grade = "90", credits = "2").put("points", "3"),

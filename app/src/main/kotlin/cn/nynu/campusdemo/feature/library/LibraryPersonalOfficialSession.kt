@@ -2,15 +2,15 @@ package cn.nynu.campusdemo.feature.library
 
 import cn.nynu.campusdemo.LibraryRenewAttempt
 import cn.nynu.campusdemo.LibrarySync
+import cn.nynu.campusdemo.LibrarySyncBoundary
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 
 /**
  * 官方馆方会话的薄端口：Android 宿主用既有 `LibrarySync`（官方 WebView + CAS/SSO + 既有读取器 + 既有回跳边界）
  * 实现；JVM 测试用假会话回填合成官方数据。本模块不直接联网。
  *
- * [data]/[issue] 与既有 `MainActivity.librarySilentResult(id, renew, data, issue)` 的语义一致：
+ * 官方会话结果：
  *  - 读取：`data` 是 `LibraryLoanReadLoop`/`LibraryLoanContract` 校验后的借阅快照，失败时 `data=null` + `issue`；
  *  - 续借：`data` 是 [LibraryPersonalRenewScript] 的官方观察（`accepted`/`message`/`before`/`after`/`afterIssue`），
  *    或 `issue` 表示未观察到结果（登录/验证/超时/网络/拦截/响应异常等）。
@@ -42,7 +42,7 @@ internal interface LibraryPersonalOfficialSession {
 /**
  * 官方页内续借观察脚本（薄 JS 桥，仅做官方请求与原始数据回传；不判定逐本结果、不做本机状态机）。
  *
- * 复用的现有请求与旧 `library-renew-reader.js` 完全一致，不新增端点/权限：
+ * 官方请求顺序：
  *   1. `POST /find/homePage/getGroupCode` 取 `groupCode`（同旧读取器）；
  *   2. `POST /find/loanInfo/loanList` 读提交前官方到期日；
  *   3. `POST /find/lendbook/reNew` 提交续借（现有写请求，一次）；
@@ -116,7 +116,7 @@ internal object LibraryPersonalRenewScript {
 })
 """.trim()
 
-    /** 注入脚本并把结果暂存到独立全局变量；与旧 `window.__nynuLib` 互不干扰。 */
+    /** 注入脚本并用续借专属的页内变量暂存结果。 */
     fun inject(ids: List<String>): String {
         val list = JSONArray(ids).toString()
         return "window.$GLOBAL=null;($BODY)($list).then(v=>{window.$GLOBAL=v})" +
@@ -146,7 +146,8 @@ internal class LibraryPersonalRenewReadLoop(
     private var generation = 0L
     private var phase = Phase.Opening
     private var url: String? = null
-    private var injected = false
+    override var writeHandedOff = false
+        private set
     private var finished = false
     private var navigatedAfterInject = false
     private var pollsAfterNavigation = 0
@@ -155,7 +156,7 @@ internal class LibraryPersonalRenewReadLoop(
         generation++
         url = null
         phase = Phase.Opening
-        if (injected && !finished) navigatedAfterInject = true
+        if (writeHandedOff && !finished) navigatedAfterInject = true
     }
 
     override fun ready(address: String) {
@@ -163,7 +164,7 @@ internal class LibraryPersonalRenewReadLoop(
         generation++
         url = address
         phase = Phase.Ready
-        if (injected) pollsAfterNavigation = 0
+        if (writeHandedOff) pollsAfterNavigation = 0
     }
 
     override fun step(address: String, port: LibrarySync.LoanReadPort) {
@@ -178,7 +179,7 @@ internal class LibraryPersonalRenewReadLoop(
                     fail(port, "response")
                     return
                 }
-                if (injected) {
+                if (writeHandedOff) {
                     // 页面在注入后重新就绪：续借可能已经交给官方，绝不再次注入，只短暂等待页内结果。
                     navigatedAfterInject = true
                     pollsAfterNavigation = 0
@@ -191,7 +192,7 @@ internal class LibraryPersonalRenewReadLoop(
                     return
                 }
                 phase = Phase.Injecting
-                injected = true
+                writeHandedOff = true
                 port.evaluate(script) {
                     if (accepts(Phase.Injecting)) {
                         phase = Phase.Waiting
@@ -222,11 +223,11 @@ internal class LibraryPersonalRenewReadLoop(
         }
     }
 
-    private fun deliver(port: LibrarySync.LoanReadPort, raw: String?) {
+    private fun deliver(port: LibrarySync.LoanReadPort, raw: String) {
         if (finished) return
         finished = true
         phase = Phase.Finished
-        val obj = parseObject(raw)
+        val obj = if (raw.length <= MAX_RESULT) LibrarySyncBoundary.parseObject(raw) else null
         if (obj == null) {
             port.error("response")
             return
@@ -249,17 +250,8 @@ internal class LibraryPersonalRenewReadLoop(
         port.error(code)
     }
 
-    private fun parseObject(raw: String?): JSONObject? = try {
-        when (val parsed = JSONTokener(raw ?: "{}").nextValue()) {
-            is JSONObject -> parsed
-            is String -> JSONObject(parsed)
-            else -> null
-        }
-    } catch (_: Exception) {
-        null
-    }
-
     private companion object {
+        const val MAX_RESULT = 40_000
         const val POLL_MS = 300L
         const val NAVIGATION_POLLS = 2
     }

@@ -47,6 +47,7 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
     }
     var editing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var showSchoolAccount by remember(state.session.owner) { mutableStateOf(false) }
     // Ask once, only after an actual login transition in this session; the choice is stored as
     // "stats" true/false so the later settings switch reflects it and the prompt does not repeat.
     var askStats by remember { mutableStateOf(false) }
@@ -88,8 +89,29 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
     if (state.page != null) {
         val back = { vm.leave(gateway) }
         BackHandler(onBack = back)
+        val owner = state.session.owner
+        val identityRevision = remember(owner) { NativeExit.gate.revision }
+        val fitnessReadBlock = {
+            val live = vm.state.value
+            if (live.page?.topic != Academic.Grades || live.session.owner != owner ||
+                identityRevision != NativeExit.gate.revision || NativeExit.blocked(context)
+            ) FitnessResult.Failure.Unavailable
+            else fitnessCampusReadBlock(live.login, gateway.isSyncing)
+        }
         CampusServiceEntrance {
-            AcademicScreen(state.page, state.progress, back, vm::changeRoom) { vm.refresh(gateway, it) }
+            AcademicScreen(state.page, state.progress, back, vm::changeRoom, owner,
+                fitnessReadBlock = fitnessReadBlock,
+                refreshFitnessSchoolAccount = {
+                    val block = fitnessReadBlock()
+                    if (!vm.state.value.busy && !gateway.isSyncing &&
+                        (block == null || block == FitnessResult.Failure.CampusLogin)) {
+                        back()
+                        target = Destination.Me
+                        showSchoolAccount = true
+                        vm.sync(gateway, owner, "", false, sessionOnly = true)
+                    }
+                },
+            ) { vm.refresh(gateway, it) }
         }
         return
     }
@@ -175,7 +197,8 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
                             sync = { vm.sync(gateway, state.session.owner, "", false) }, profile = { go(Destination.Me) })
                     else CampusScreen(state, vm, gateway, dark, profile = false)
                     Destination.Me -> CampusScreen(state, vm, gateway, dark, profile = true, edit = configure,
-                        allowHomeEdit = closeTimetable == null)
+                        allowHomeEdit = closeTimetable == null, showSchoolAccount = showSchoolAccount,
+                        onSchoolAccountShown = { showSchoolAccount = false })
                     Destination.Tasks -> CachedTasks(state, now)
                     Destination.Campus -> CampusDirectoryPage(vm::open, service, { context.openService("tasks") },
                         openMap = { context.openCampusMap() })

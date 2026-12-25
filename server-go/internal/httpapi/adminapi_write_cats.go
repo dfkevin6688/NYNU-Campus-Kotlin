@@ -83,24 +83,20 @@ func (s *Server) adminUpdateCat(w http.ResponseWriter, r *http.Request, id strin
 		adminAPIErr(w, 400, "invalid_json", "invalid JSON body")
 		return
 	}
-	ctx := r.Context()
-	rows, err := adminRows(ctx, s, `
-		SELECT c.name, c.status, c.aliases, COALESCE(n.text,'') AS note
-		FROM cats c LEFT JOIN cat_notes n ON n.cat_id=c.cat_id WHERE c.cat_id=?`, id)
-	if err != nil {
-		adminAPIErr(w, 500, "internal_error", "read failed")
+	if p := r.Context().Value(adminIdentityKey{}).(adminIdentity); p.Role == roleCat && !allowedCatProfileFields(args) {
+		adminAPIErr(w, 400, "invalid_profile_fields", "仅允许名称、别名、状态和备注")
 		return
 	}
-	if len(rows) == 0 {
-		adminAPIErr(w, 404, "not_found", "cat not found")
-		return
-	}
-	oldName := adminStr(rows[0], "name")
-	oldStatus := adminStr(rows[0], "status")
-	oldAliases := adminStr(rows[0], "aliases")
-	oldNote := adminStr(rows[0], "note")
+	actor := adminActor(r)
 	changed := []string{}
-	err = s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.db.Write(r.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		var oldName, oldStatus, oldAliases, oldNote string
+		if err := tx.QueryRowContext(ctx, `
+    SELECT c.name, c.status, c.aliases, COALESCE(n.text,'')
+    FROM cats c LEFT JOIN cat_notes n ON n.cat_id=c.cat_id WHERE c.cat_id=?`, id).
+			Scan(&oldName, &oldStatus, &oldAliases, &oldNote); err != nil {
+			return err
+		}
 		log := func(field, oldV, newV string) error {
 			if oldV == newV {
 				return nil
@@ -108,7 +104,7 @@ func (s *Server) adminUpdateCat(w http.ResponseWriter, r *http.Request, id strin
 			changed = append(changed, field)
 			_, e := tx.ExecContext(ctx,
 				"INSERT INTO cat_change_log(cat_id,field,old_value,new_value,source,actor,created_at) VALUES (?,?,?,?,?,?,?)",
-				id, field, oldV, newV, "windows-desktop", "admin-api", adminNow())
+				id, field, oldV, newV, "windows-desktop", actor, adminNow())
 			return e
 		}
 		if _, has := args["name"]; has {
@@ -156,7 +152,7 @@ func (s *Server) adminUpdateCat(w http.ResponseWriter, r *http.Request, id strin
 				if _, e := tx.ExecContext(ctx,
 					"INSERT INTO cat_notes(cat_id,text,updated_at,updated_by) VALUES (?,?,?,?) "+
 						"ON CONFLICT(cat_id) DO UPDATE SET text=excluded.text,updated_at=excluded.updated_at,updated_by=excluded.updated_by",
-					id, nt, adminNow(), "admin-api"); e != nil {
+					id, nt, adminNow(), actor); e != nil {
 					return e
 				}
 				if e := log("note", oldNote, nt); e != nil {
@@ -167,7 +163,9 @@ func (s *Server) adminUpdateCat(w http.ResponseWriter, r *http.Request, id strin
 		return nil
 	})
 	if err != nil {
-		if err.Error() == "invalid_name" || err.Error() == "invalid_status" {
+		if errors.Is(err, sql.ErrNoRows) {
+			adminAPIErr(w, 404, "not_found", "cat not found")
+		} else if err.Error() == "invalid_name" || err.Error() == "invalid_status" {
 			adminAPIErr(w, 400, err.Error(), err.Error())
 		} else {
 			adminAPIErr(w, 500, "internal_error", "update failed")

@@ -78,6 +78,7 @@ var adminFormRoutes = map[string]v1RouteMeta{
 	"/admin/review":         {120, size24k},
 	"/admin/device":         {40, size24k},
 	"/admin/appeals/cancel": {40, size24k},
+	"/admin/appeals/reject": {40, size24k},
 	"/admin/cat":            {60, size24k},
 	"/admin/photo":          {60, size24k},
 	"/admin/map/rollback":   {30, size24k},
@@ -246,6 +247,11 @@ func pyStrOrEmpty(v any) string {
 }
 
 func (s *Server) v1Post(w http.ResponseWriter, r *http.Request) {
+	if isDesktopAdminToken(r) && strings.HasPrefix(r.URL.Path, "/v1/") &&
+		r.URL.Path != "/v1/admin/import" && r.URL.Path != "/v1/admin/preview" {
+		adminAPIErr(w, 403, "permission_denied", "Use the desktop admin API")
+		return
+	}
 	route := r.URL.Path
 	ctx := r.Context()
 	clHeader := r.Header.Get("Content-Length")
@@ -840,7 +846,7 @@ func (s *Server) v1Post(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// v1AdminForm handles POST /admin/review, /admin/device, /admin/appeals/cancel.
+// v1AdminForm handles POST /admin/review, /admin/device, /admin/appeals/cancel, /admin/appeals/reject.
 func (s *Server) v1AdminForm(w http.ResponseWriter, r *http.Request, route string, size int64) {
 	ctx := r.Context()
 	if !s.requireAdmin(w, r) {
@@ -878,6 +884,9 @@ func (s *Server) v1AdminForm(w http.ResponseWriter, r *http.Request, route strin
 	case "/admin/appeals/cancel":
 		s.admin.HandleAppealCancel(ctx, form)
 		writeRaw(w, 303, "application/json; charset=utf-8", nil, [][2]string{{"Location", "../appeals"}}, DefaultCSP)
+	case "/admin/appeals/reject":
+		s.admin.HandleAppealReject(ctx, form)
+		writeRaw(w, 303, "application/json; charset=utf-8", nil, [][2]string{{"Location", "../appeals"}}, DefaultCSP)
 	case "/admin/cat":
 		loc := s.admin.HandleCatPost(ctx, form)
 		writeRaw(w, 303, "application/json; charset=utf-8", nil, [][2]string{{"Location", loc}}, DefaultCSP)
@@ -896,10 +905,6 @@ func parseForm(body []byte) map[string][]string {
 		return map[string][]string{}
 	}
 	return values
-}
-
-func adminAuthOK(r *http.Request, password string) bool {
-	return auth.CheckAdmin(r.Header.Get("Authorization"), password)
 }
 
 func headerWritten(w http.ResponseWriter) bool {

@@ -29,6 +29,8 @@ TEXT_SUFFIXES = (".kt", ".java", ".js", ".css", ".html", ".xml", ".gradle", ".js
 # a directory copier: legacy migration/rollback code, internal reports, perf
 # tools, production deployment files and binaries are not part of the public set.
 SERVER_GO_ALLOWED = frozenset({
+    "server-go/README.md",
+    "server-go/THIRD_PARTY_NOTICES.md",
     "server-go/cmd/backup/main.go",
     "server-go/cmd/campus/main.go",
     "server-go/cmd/migrate/main.go",
@@ -66,62 +68,23 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/cats/photos.go",
     "server-go/internal/cats/review.go",
     "server-go/internal/cats/service.go",
+    "server-go/internal/cats/sightings.go",
     "server-go/internal/catsseed/seed.go",
     "server-go/internal/config/config.go",
     "server-go/internal/config/config_test.go",
     "server-go/internal/database/database.go",
     "server-go/internal/database/stats.go",
     "server-go/internal/feedback/feedback.go",
-    "server-go/internal/httpapi/hd.go",
-    "server-go/internal/httpapi/helpers.go",
-    "server-go/internal/httpapi/jsonutil.go",
-    "server-go/internal/httpapi/middleware.go",
-    "server-go/internal/httpapi/mimi.go",
-    "server-go/internal/httpapi/monitor.go",
-    "server-go/internal/httpapi/ratelimit.go",
-    "server-go/internal/httpapi/respond.go",
-    "server-go/internal/httpapi/server.go",
-    "server-go/internal/httpapi/upload_gate_test.go",
-    "server-go/internal/httpapi/v1.go",
-    "server-go/internal/media/exif.go",
-    "server-go/internal/media/media.go",
-    "server-go/internal/media/media_test.go",
-    "server-go/internal/media/queue_test.go",
-    "server-go/internal/media/webp_backend.go",
-    "server-go/internal/media/webp_backend_dynamic.go",
-    "server-go/internal/media/webp_backend_nodynamic.go",
-    "server-go/internal/media/webp_backend_test.go",
-    "server-go/internal/monitor/monitor.go",
-    "server-go/internal/monitor/monitor_test.go",
-    "server-go/internal/offsite/oss.go",
-    "server-go/internal/pathsafe/pathsafe.go",
-    "server-go/internal/statistics/statistics.go",
-    "server-go/internal/update/update.go",
-    "server-go/migrations/0001_init.sql",
-    "server-go/migrations/0002_seed_aliases.sql",
-    "server-go/migrations/embed.go",
-    "server-go/README.md",
-    "server-go/tests/android_contract_test.go",
-    "server-go/tests/backup_test.go",
-    "server-go/tests/base_map_test.go",
-    "server-go/tests/concurrency_test.go",
-    "server-go/tests/core_test.go",
-    "server-go/tests/env_test.go",
-    "server-go/tests/hd_test.go",
-    "server-go/tests/robustness_test.go",
-    "server-go/tests/v1_test.go",
-    "server-go/THIRD_PARTY_NOTICES.md",
-    "server-go/web/embed.go",
-    "server-go/web/static/admin/admin.css",
-    "server-go/web/static/admin/admin.js",
-    "server-go/web/templates/admin/layout.html",
+    "server-go/internal/httpapi/admin_accounts.go",
+    "server-go/internal/httpapi/admin_cat_profiles.go",
+    "server-go/internal/httpapi/admin_session.go",
     "server-go/internal/httpapi/adminapi.go",
     "server-go/internal/httpapi/adminapi_apk.go",
     "server-go/internal/httpapi/adminapi_apk_test.go",
     "server-go/internal/httpapi/adminapi_basic.go",
     "server-go/internal/httpapi/adminapi_cats.go",
-    "server-go/internal/httpapi/adminapi_cover.go",
     "server-go/internal/httpapi/adminapi_courses.go",
+    "server-go/internal/httpapi/adminapi_cover.go",
     "server-go/internal/httpapi/adminapi_disk_unix.go",
     "server-go/internal/httpapi/adminapi_disk_windows.go",
     "server-go/internal/httpapi/adminapi_dispatch.go",
@@ -141,8 +104,56 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/httpapi/adminapi_write_cats.go",
     "server-go/internal/httpapi/adminapi_write_misc.go",
     "server-go/internal/httpapi/adminapi_write_photos.go",
+    "server-go/internal/httpapi/cat_sightings.go",
+    "server-go/internal/httpapi/hd.go",
+    "server-go/internal/httpapi/helpers.go",
+    "server-go/internal/httpapi/jsonutil.go",
+    "server-go/internal/httpapi/middleware.go",
+    "server-go/internal/httpapi/mimi.go",
+    "server-go/internal/httpapi/monitor.go",
+    "server-go/internal/httpapi/ratelimit.go",
+    "server-go/internal/httpapi/respond.go",
+    "server-go/internal/httpapi/server.go",
+    "server-go/internal/httpapi/upload_gate_test.go",
+    "server-go/internal/httpapi/v1.go",
+    "server-go/internal/media/exif.go",
+    "server-go/internal/media/media.go",
+    "server-go/internal/media/media_test.go",
+    "server-go/internal/media/queue_test.go",
+    "server-go/internal/media/sanitize.go",
+    "server-go/internal/media/webp_backend.go",
+    "server-go/internal/media/webp_backend_dynamic.go",
+    "server-go/internal/media/webp_backend_nodynamic.go",
+    "server-go/internal/media/webp_backend_test.go",
+    "server-go/internal/monitor/monitor.go",
+    "server-go/internal/monitor/monitor_test.go",
+    "server-go/internal/offsite/oss.go",
+    "server-go/internal/pathsafe/pathsafe.go",
+    "server-go/internal/statistics/statistics.go",
+    "server-go/internal/update/update.go",
+    "server-go/migrations/0001_init.sql",
+    "server-go/migrations/0002_seed_aliases.sql",
+    "server-go/migrations/0003_admin_accounts.sql",
+    "server-go/migrations/0004_cat_sightings.sql",
+    "server-go/migrations/embed.go",
+    "server-go/migrations/rollback/0004_cat_sightings_down.sql",
+    "server-go/tests/admin_appeals_test.go",
     "server-go/tests/adminapi_test.go",
-
+    "server-go/tests/android_contract_test.go",
+    "server-go/tests/backup_test.go",
+    "server-go/tests/base_map_test.go",
+    "server-go/tests/cat_sightings_test.go",
+    "server-go/tests/concurrency_test.go",
+    "server-go/tests/core_test.go",
+    "server-go/tests/env_test.go",
+    "server-go/tests/hd_test.go",
+    "server-go/tests/robustness_test.go",
+    "server-go/tests/v1_test.go",
+    "server-go/web/embed.go",
+    "server-go/web/static/admin/admin.css",
+    "server-go/web/static/admin/admin.js",
+    "server-go/web/static/admin/cats-admin.js",
+    "server-go/web/templates/admin/layout.html",
 })
 
 GO_MODULES = (
@@ -348,10 +359,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.2.4 (versionCode 8), applicationId cn.nynu.campus",
+    check("version 0.2.5 (versionCode 9), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+8\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.2\.4'", gradle) is not None)
+          and re.search(r"versionCode\s+9\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.2\.5'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -458,11 +469,11 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.2.4", 1)[0]
+    first_screen = readme.split("## 0.2.5", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))
-          and "releases/download/v0.2.4/nynu-campus-0.2.4-8.apk" in first_screen)
+          and "releases/download/v0.2.5/nynu-campus-0.2.5-9.apk" in first_screen)
     check("README has concise Quick Start for both Android and Go",
           "## 快速开始" in readme and "### Android 客户端" in readme and "### Go 服务端" in readme
           and "assembleDebug" in readme and "go run ./cmd/migrate" in readme

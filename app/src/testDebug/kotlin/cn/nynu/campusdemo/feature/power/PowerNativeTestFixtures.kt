@@ -80,6 +80,7 @@ internal class FakeGateway : PowerAuthorizedGateway {
     )
 
     val calls = mutableListOf<Call>()
+    val cancelled = mutableListOf<PowerTicket>()
     var accept = true
     var throwOnStart = false
     var beforeRead: (() -> Unit)? = null
@@ -91,6 +92,8 @@ internal class FakeGateway : PowerAuthorizedGateway {
         calls += Call(ticket, request, complete)
         return true
     }
+
+    override fun cancel(ticket: PowerTicket) { cancelled += ticket }
 
     fun calls(kind: PowerReadKind): List<Call> = calls.filter { it.request.kind == kind }
 
@@ -119,6 +122,7 @@ internal class FakeGateway : PowerAuthorizedGateway {
 internal class PowerFixture(
     private val dispatch: PowerLedgerDispatch = PowerLedgerDispatch { work, done -> done(work()) },
     private val now: () -> Long = { TEST_NOON },
+    withBundledDirectory: Boolean = true,
 ) {
     val directory: DormDirectory = requireNotNull(DormDirectory.parse(DIRECTORY_JSON))
     val staticLevels: StaticDormLevels = requireNotNull(StaticDormLevels.parse(STATIC_JSON, directory))
@@ -137,6 +141,7 @@ internal class PowerFixture(
     var meterWrites = 0
         private set
     val states = mutableListOf<PowerNativeState>()
+    val automaticSuccesses = mutableListOf<Long>()
     val bindingPreference = NativeDormPreference(
         "owner-1",
         "epoch-1",
@@ -161,13 +166,17 @@ internal class PowerFixture(
         },
     )
     val flow = PowerNativeFlow(
-        directory = port,
+        directory = port.takeIf { withBundledDirectory },
         gateway = gateway,
         bindings = PowerNativeBindingStore(bindingPreference),
         readings = PowerNativeReadingStore(meterCache),
         ledgerDispatch = dispatch,
         clock = now,
         publish = { states += it },
+        entryRefreshLast = { 0L },
+        entryRefreshMark = { true },
+        entryRefreshSuccessfulAt = { 0L },
+        entryRefreshSuccess = automaticSuccesses::add,
     )
 
     fun bindingOf(building: DormBuilding, room: DormRoom, at: Long = 1_000L): NativeDormBinding =

@@ -226,6 +226,54 @@ private fun encodeUploadBitmap(
 }
 
 /**
+ * Reads one selected photo's own EXIF capture evidence before [readMimiUploadImage] re-encodes and
+ * strips metadata. Never shares a result between URIs; missing timezone/GPS yields null fields.
+ */
+internal fun readMimiUploadCapture(context: Context, uri: Uri): MimiUploadCapture {
+    if (uri.scheme != "content") return MimiUploadCapture()
+    return try {
+        val resolver = context.contentResolver
+        val exif = resolver.openInputStream(uri)?.use { ExifInterface(it) }
+        if (exif == null) MimiUploadCapture() else {
+            val time = mimiUploadCapturedAt(
+                exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
+                exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL),
+            )
+            val location = FloatArray(2)
+            val gps = if (exif.getLatLong(location)) {
+                val accuracy = readMimiExifAccuracyMeters(context, uri, exif)
+                MimiUploadGps.read(location[0].toDouble(), location[1].toDouble(), accuracy)
+            } else null
+            MimiUploadCapture(time, gps)
+        }
+    } catch (_: Exception) {
+        MimiUploadCapture()
+    }
+}
+
+private fun readMimiExifAccuracyMeters(context: Context, uri: Uri, exif: ExifInterface): Double? {
+    runCatching {
+        exif.getAttribute("GPSHPositioningError")?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+    }.getOrNull()?.let { return it }
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val chunk = ByteArray(8_192)
+            var total = 0
+            while (total < 256 * 1_024) {
+                val count = input.read(chunk)
+                if (count < 0) break
+                val take = minOf(count, 256 * 1_024 - total)
+                out.write(chunk, 0, take)
+                total += take
+                if (take < count) break
+            }
+            mimiExifGpsHpError(out.toByteArray())
+        }
+    }.getOrNull()
+}
+
+/**
  * 原生投稿照片读取入口（系统选择器返回的 content URI）：
  * 读取 EXIF 方向并纠正，解码后按统一策略压缩为无元数据的 JPEG data URL；失败或超限返回 null。
  */

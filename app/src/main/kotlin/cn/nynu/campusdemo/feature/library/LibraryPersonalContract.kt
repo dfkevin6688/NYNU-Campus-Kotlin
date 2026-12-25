@@ -1,7 +1,7 @@
 package cn.nynu.campusdemo.feature.library
 
 /**
- * 原生页面使用的新文案与纯判定逻辑（不转写旧 `library-personal-page.js` / `library-renew-reader.js` 的
+ * 原生页面使用的文案与纯判定逻辑（不转写旧图书馆页面的
  * 状态机与提示）。
  *
  * 判定原则（不伪造官方结果）：

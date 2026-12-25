@@ -8,15 +8,17 @@ import org.junit.Test
 
 /** Synthetic JVM tests for the extracted power entry-refresh / issue policy. */
 class PowerRefreshPolicyTest {
-    @Test fun entryRefreshDueRequiresThirtyMinutesSinceLatestAttemptOrReading() {
-        val now = 10_000_000_000L
+    @Test fun entryRefreshDueAllowsFailureRetryAndSkipsSuccessfulReadForTheLocalDay() {
+        val now = java.time.LocalDateTime.parse("2026-01-10T12:00")
+            .atZone(cn.nynu.campusdemo.campusZone).toInstant().toEpochMilli()
+        val yesterday = now - 24 * 60 * 60 * 1000L
         val hour = 60 * 60 * 1000L
-        assertTrue(PowerRefreshPolicy.entryRefreshDue(null, now, now))
+        assertTrue(PowerRefreshPolicy.entryRefreshDue(null, yesterday, now))
         assertTrue(PowerRefreshPolicy.entryRefreshDue(0L, 0L, now))
-        assertTrue(PowerRefreshPolicy.entryRefreshDue(now - hour, now - 2 * hour, now))
+        assertTrue(PowerRefreshPolicy.entryRefreshDue(now - hour, yesterday, now))
         assertFalse(PowerRefreshPolicy.entryRefreshDue(now - hour, now, now))
         assertTrue(PowerRefreshPolicy.entryRefreshDue(now - PowerRefreshPolicy.ENTRY_REFRESH_INTERVAL_MS, 0L, now))
-        assertTrue(PowerRefreshPolicy.entryRefreshDue(0L, now - PowerRefreshPolicy.ENTRY_REFRESH_INTERVAL_MS, now))
+        assertFalse(PowerRefreshPolicy.entryRefreshDue(0L, now - PowerRefreshPolicy.ENTRY_REFRESH_INTERVAL_MS, now))
         assertFalse(PowerRefreshPolicy.entryRefreshDue(now, 0L, now))
     }
 

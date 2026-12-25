@@ -185,24 +185,49 @@ func (s *Service) photoFileCandidates(photoID string, recorded []string) []strin
 	return out
 }
 
+// Failed imports can reuse a photo ID whose earlier source is still a cover.
+// Limit rollback to the new attempt's explicit paths; never enumerate by ID.
+// The write transaction serializes this check with cover publication.
 func (s *Service) removePhotoFiles(photoID string, recorded []string) {
-	for _, p := range s.photoFileCandidates(photoID, recorded) {
-		_ = os.Remove(p)
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = s.DB.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		for _, p := range recorded {
+			rel := s.Media.Rel(p)
+			if !strings.HasPrefix(filepath.Base(p), photoID+".") || (!strings.HasPrefix(rel, "original/") && !strings.HasPrefix(rel, "thumb/")) {
+				continue
+			}
+			if !safeMediaFile(s.Media.Dir, p) {
+				continue
+			}
+			var live int
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cats WHERE cover_path IN (?,?) UNION ALL SELECT 1 FROM cat_photos WHERE original_path IN (?,?) OR thumb_path IN (?,?))", rel, p, rel, p, rel, p).Scan(&live); err != nil {
+				return err
+			}
+			if live == 0 {
+				_ = os.Remove(p)
+			}
+		}
+		return nil
+	})
 }
 
 // SavePhotoInput carries validated raw inputs for SavePhoto.
 type SavePhotoInput struct {
-	Token        string
-	CatID        any
-	CatName      any
-	Image        any
-	Caption      any
-	Raw          bool
-	Direct       bool
-	Marks        any // nil or []any
-	UnknownCats  bool
-	StrictDirect bool
+	Token                string
+	CatID                any
+	CatName              any
+	Image                any
+	Caption              any
+	Raw                  bool
+	Direct               bool
+	Marks                any // nil or []any
+	UnknownCats          bool
+	StrictDirect         bool
+	Sighting             *SightingInput
+	IdempotencyPrincipal string
+	IdempotencyKey       string
+	IdempotencySHA       string
 }
 
 // SavePhoto mirrors save_cat_photo (v1 and v2 upload). Image decoding and asset
@@ -419,6 +444,11 @@ func (s *Service) SavePhoto(ctx context.Context, in SavePhotoInput) (map[string]
 			reviewedAt, viewRev, browseRev, groupInt, unknownInt, origSHA); err != nil {
 			return err
 		}
+		if in.Sighting != nil {
+			if err := WriteSighting(ctx, tx, photoID, in.Sighting); err != nil {
+				return err
+			}
+		}
 		result = map[string]any{
 			"photo_id": photoID,
 			"status":   photoStatus,
@@ -457,6 +487,12 @@ func (s *Service) SavePhoto(ctx context.Context, in SavePhotoInput) (map[string]
 				return err
 			}
 			result["task_id"] = taskID
+		}
+		if in.IdempotencyKey != "" {
+			if err := SaveIdempotencyReceipt(ctx, tx, in.IdempotencyPrincipal, in.IdempotencyKey,
+				in.IdempotencySHA, 202, result); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -719,6 +755,15 @@ func (s *Service) ManagePhotoIdentities(ctx context.Context, token, photoID stri
 		for _, id := range originalIDs {
 			b[id] = struct{}{}
 		}
+		var currentPrimary string
+		if err := tx.QueryRowContext(ctx, "SELECT cat_id FROM cat_photos WHERE photo_id=?", photoID).Scan(&currentPrimary); err != nil {
+			return err
+		}
+		if _, keep := a[currentPrimary]; !keep {
+			if _, err := tx.ExecContext(ctx, "UPDATE cat_photos SET cat_id=? WHERE photo_id=?", catIDs[0], photoID); err != nil {
+				return err
+			}
+		}
 		sameSet := len(a) == len(b)
 		if sameSet {
 			for id := range a {
@@ -786,14 +831,26 @@ func removeGalleryPhoto(ctx context.Context, tx *sql.Tx, photoID, catID string) 
 	if err != nil {
 		return false, err
 	}
-	res, err := tx.ExecContext(ctx,
-		"UPDATE cat_photo_tags SET status='removed' WHERE photo_id=? AND cat_id=? AND status='approved'", photoID, catID)
-	if err != nil {
+	var primaryCat string
+	var groupPhoto int
+	if err := tx.QueryRowContext(ctx, "SELECT cat_id,group_photo FROM cat_photos WHERE photo_id=?", photoID).
+		Scan(&primaryCat, &groupPhoto); err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		if _, err := tx.ExecContext(ctx, "UPDATE cat_photos SET group_photo=1 WHERE photo_id=? AND cat_id=?", photoID, catID); err != nil {
+	removePrimary := primaryCat == catID && groupPhoto == 0
+	// review_votes are deleted by the task foreign key. Decided tasks keep their history.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM review_tasks
+		WHERE target_type='tag' AND status='pending' AND target_id IN (
+			SELECT tag_id FROM cat_photo_tags WHERE photo_id=? AND cat_id=?
+		)`, photoID, catID); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE cat_photo_tags SET status='removed' WHERE photo_id=? AND cat_id=? AND status IN ('approved','pending')", photoID, catID); err != nil {
+		return false, err
+	}
+	if removePrimary {
+		if _, err := tx.ExecContext(ctx, "UPDATE cat_photos SET group_photo=1 WHERE photo_id=?", photoID); err != nil {
 			return false, err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE cats SET gallery_revision=gallery_revision+1 WHERE cat_id=?", catID); err != nil {
@@ -801,6 +858,20 @@ func removeGalleryPhoto(ctx context.Context, tx *sql.Tx, photoID, catID string) 
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE catalog_state SET revision=revision+1 WHERE id=1"); err != nil {
 			return false, err
+		}
+	} else if primaryCat == catID {
+		// The removed cat was the stored primary of a multi-cat photo. Point
+		// cat_photos.cat_id at a remaining approved member so admin lists and
+		// detail responses never advertise a removed association.
+		var next string
+		qerr := tx.QueryRowContext(ctx,
+			"SELECT cat_id FROM cat_photo_tags WHERE photo_id=? AND status='approved' ORDER BY cat_id LIMIT 1", photoID).Scan(&next)
+		if qerr == nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE cat_photos SET cat_id=? WHERE photo_id=?", next, photoID); err != nil {
+				return false, err
+			}
+		} else if !errors.Is(qerr, sql.ErrNoRows) {
+			return false, qerr
 		}
 	}
 	return true, nil
@@ -1036,6 +1107,37 @@ func (s *Service) SaveImportPhoto(ctx context.Context, data map[string]any) (map
 	}
 	replace, _ := data["replace"].(bool)
 
+	caption := "单猫确认压缩导入"
+	adminUpload, _ := data["admin_upload"].(bool)
+	if adminUpload {
+		if v, ok := data["caption"].(string); ok {
+			caption = truncRunesBytes(strings.TrimSpace(v), 120)
+		}
+	}
+	var sighting *SightingInput
+	if v, ok := data["sighting"].(*SightingInput); ok {
+		sighting = v
+	}
+	if err := ValidateSightingInput(sighting); err != nil {
+		return nil, err
+	}
+	var adminCats []string
+	groupFlag := 0
+	if adminUpload {
+		if ids, ok := data["cat_ids"].([]string); ok && len(ids) > 0 {
+			adminCats = ids
+		} else {
+			adminCats = []string{catID}
+		}
+		groupPhoto, _ := data["group_photo"].(bool)
+		if groupPhoto || len(adminCats) > 1 {
+			groupFlag = 1
+		}
+	}
+	idemPrincipal, _ := data["idempotency_principal"].(string)
+	idemKey, _ := data["idempotency_key"].(string)
+	idemSHA, _ := data["idempotency_sha"].(string)
+
 	// Fast pre-check before expensive work: nothing to do when the photo already exists.
 	var out map[string]any
 	precheckErr := s.DB.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -1141,18 +1243,59 @@ func (s *Service) SaveImportPhoto(ctx context.Context, data map[string]any) (map
 			if _, err := tx.ExecContext(ctx,
 				`UPDATE cat_photos SET cat_id=?,original_path=?,thumb_path=?,caption=?,status='approved',reviewed_at=?,
 				   thumb_revision=?,browse_revision=?,original_sha256=? WHERE photo_id=?`,
-				catID, relOriginal, relThumb, "单猫确认压缩导入", stamp, viewRev, browseRev, origSHA, photoID); err != nil {
+				catID, relOriginal, relThumb, caption, stamp, viewRev, browseRev, origSHA, photoID); err != nil {
 				return err
 			}
 			out = map[string]any{"photo_id": photoID, "status": "replaced"}
 			return nil
 		}
+		if adminUpload {
+			for _, cid := range adminCats {
+				var one int
+				err := tx.QueryRowContext(ctx, "SELECT 1 FROM cats WHERE cat_id=?", cid).Scan(&one)
+				if errors.Is(err, sql.ErrNoRows) {
+					return invalid("cat")
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO cat_photos(photo_id,cat_id,device_hash,original_path,thumb_path,caption,status,created_at,
-			   reviewed_at,thumb_revision,browse_revision,original_sha256) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-			photoID, catID, "bulk-import", relOriginal, relThumb, "单猫确认压缩导入", "approved", stamp, stamp,
-			viewRev, browseRev, origSHA); err != nil {
+			   reviewed_at,thumb_revision,browse_revision,group_photo,original_sha256) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			photoID, catID, "bulk-import", relOriginal, relThumb, caption, "approved", stamp, stamp,
+			viewRev, browseRev, groupFlag, origSHA); err != nil {
 			return err
+		}
+		if sighting != nil {
+			if err := WriteSighting(ctx, tx, photoID, sighting); err != nil {
+				return err
+			}
+		}
+		if adminUpload {
+			if groupFlag == 1 {
+				for _, cid := range adminCats {
+					if _, err := tx.ExecContext(ctx,
+						"INSERT INTO cat_photo_tags(tag_id,photo_id,cat_id,device_hash,status) VALUES (?,?,?,?,?)",
+						apputil.RandomHex(16), photoID, cid, "windows-admin", "approved"); err != nil {
+						return err
+					}
+				}
+			}
+			idsAny := make([]any, len(adminCats))
+			for i, cid := range adminCats {
+				idsAny[i] = cid
+			}
+			out = map[string]any{
+				"photo_id": photoID, "status": "approved", "deduplicated": false, "cat_ids": idsAny,
+			}
+			if idemKey != "" {
+				if err := SaveIdempotencyReceipt(ctx, tx, idemPrincipal, idemKey, idemSHA, 201, out); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		out = map[string]any{"photo_id": photoID, "status": "approved"}
 		return nil

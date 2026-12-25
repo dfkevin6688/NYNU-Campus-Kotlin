@@ -123,7 +123,7 @@ func main() {
 		updateStatusFile(statusFile, map[string]any{
 			"last_operation": "backup", "last_operation_at": now, "backup_at": now,
 			"backup_ok": rep.OK, "backup_dir": rep.BackupDir, "integrity": map[bool]string{true: "ok", false: "failed"}[rep.OK],
-			"photos": rep.Manifest.PhotoCount, "originals_verified": rep.OriginalsOK, "backup_error": "",
+			"photos": rep.Manifest.PhotoCount, "originals_verified": rep.OriginalsOK, "original_bytes": rep.Manifest.OriginalBytes, "verify_ok": true, "verify_at": now, "verify_error": "", "backup_error": "",
 			"linked_incremental": rep.Linked, "copied_files": rep.Copied,
 		})
 	case "verify":
@@ -150,7 +150,7 @@ func main() {
 				now := time.Now().Format(time.RFC3339)
 				updateStatusFile(p, map[string]any{
 					"last_operation": "verify", "last_operation_at": now, "verify_at": now,
-					"verify_ok": false, "integrity_check": rep.Integrity,
+					"verify_ok": false, "integrity_check": rep.Integrity, "verify_error": "backup integrity check failed",
 				})
 			}
 			fmt.Fprintln(os.Stderr, "verify failed: backup has issues")

@@ -91,7 +91,9 @@ class LibraryPersonalRenewReadLoopTest {
         val attempt = LibraryRenewAttempt()
         val loop = LibraryPersonalRenewReadLoop(listOf("a", "b"), attempt)
         val port = FakePort()
+        assertFalse(loop.writeHandedOff)
         readyAndInject(loop, port)
+        assertTrue(loop.writeHandedOff)
         assertEquals(1, port.evaluations.size)
         val injected = port.evaluations.single()
         assertTrue(injected.contains("/find/homePage/getGroupCode"))
@@ -231,6 +233,7 @@ class LibraryPersonalRenewReadLoopTest {
         assertEquals(1, port.evaluations.size)
 
         loop.navigating()
+        assertTrue(loop.writeHandedOff)
         loop.ready(other)
         loop.step(other, port) // Ready + injected → 只唤醒轮询，不重新注入
         assertEquals(1, port.evaluations.size)
@@ -266,6 +269,7 @@ class LibraryPersonalRenewReadLoopTest {
         readyAndInject(loop, port)
         assertEquals(listOf("response"), port.errors)
         assertTrue("no script may be injected after the one-shot attempt was consumed", port.evaluations.isEmpty())
+        assertFalse(loop.writeHandedOff)
         assertTrue(port.dones.isEmpty())
         assertEquals(0, port.logins)
     }
@@ -304,6 +308,18 @@ class LibraryPersonalRenewReadLoopTest {
             assertTrue("raw=$raw no done", port.dones.isEmpty())
             assertEquals("raw=$raw no auto-login", 0, port.logins)
         }
+    }
+
+    @Test fun rejectsOversizedObservationWithoutAnotherInjection() {
+        val loop = LibraryPersonalRenewReadLoop(listOf("a"), LibraryRenewAttempt())
+        val port = FakePort()
+        readyAndInject(loop, port)
+        poll(loop, port, observation(accepted = true, message = "x".repeat(40_000)))
+        loop.step(home, port)
+
+        assertEquals(listOf("response"), port.errors)
+        assertTrue(port.dones.isEmpty())
+        assertEquals(2, port.evaluations.size)
     }
 
     @Test fun duplicateLatePollCallbacksCannotDeliverTwice() {

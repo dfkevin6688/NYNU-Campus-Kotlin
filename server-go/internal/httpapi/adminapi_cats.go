@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -114,8 +115,8 @@ func (s *Server) adminGetCat(w http.ResponseWriter, r *http.Request, id string) 
 		       (SELECT GROUP_CONCAT(cat_id) FROM cat_photo_tags t WHERE t.photo_id=p.photo_id AND t.status='approved') AS tag_cat_ids,
 		       (SELECT GROUP_CONCAT(c2.name, char(31)) FROM cat_photo_tags t JOIN cats c2 ON c2.cat_id=t.cat_id
 		         WHERE t.photo_id=p.photo_id AND t.status='approved') AS tag_cat_names
-		FROM cat_photos p LEFT JOIN cats c ON c.cat_id=p.cat_id WHERE p.cat_id=? OR p.photo_id IN
-		  (SELECT photo_id FROM cat_photo_tags WHERE cat_id=? AND status='approved')
+		FROM cat_photos p LEFT JOIN cats c ON c.cat_id=p.cat_id WHERE (p.group_photo=0 AND p.cat_id=?) OR p.photo_id IN
+		  (SELECT photo_id FROM cat_photo_tags WHERE cat_id=? AND status<>'removed')
 		ORDER BY p.created_at DESC LIMIT 500`, id, id)
 	outPhotos := make([]map[string]any, 0, len(photos))
 	for _, p := range photos {
@@ -129,7 +130,7 @@ func (s *Server) adminGetCat(w http.ResponseWriter, r *http.Request, id string) 
 		outPhotos = append(outPhotos, p)
 	}
 	changes, _ := adminRows(ctx, s, `
-		SELECT id, cat_id, field, old_value, new_value, source, created_at
+		SELECT id, cat_id, field, old_value, new_value, source, actor, created_at
 		FROM cat_change_log WHERE cat_id=? ORDER BY id DESC LIMIT 100`, id)
 	adminAPIJSON(w, 200, map[string]any{"cat": cat, "photos": outPhotos, "changes": changes})
 }
@@ -162,6 +163,32 @@ func anyToBool(v any) bool {
 
 func (s *Server) adminGetPhotos(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if vals, poll := r.URL.Query()["review_since"]; poll {
+		raw := ""
+		if len(vals) > 0 {
+			raw = strings.TrimSpace(vals[0])
+		}
+		since, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || since < 0 {
+			adminAPIErr(w, 400, "invalid_review_cursor", "invalid review_since cursor")
+			return
+		}
+		maxID, err := adminScalar(ctx, s, "SELECT COALESCE(MAX(rowid),0) FROM cat_photos")
+		if err != nil {
+			adminAPIErr(w, 500, "internal_error", "query failed")
+			return
+		}
+		newPending, err := adminScalar(ctx, s, "SELECT COUNT(*) FROM cat_photos WHERE status='pending' AND rowid>?", since)
+		if err != nil {
+			adminAPIErr(w, 500, "internal_error", "query failed")
+			return
+		}
+		adminAPIJSON(w, 200, map[string]any{
+			"review_cursor": strconv.FormatInt(maxID, 10),
+			"new_pending":   newPending,
+		})
+		return
+	}
 	page, size := adminPage(r)
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	catID := strings.TrimSpace(r.URL.Query().Get("cat_id"))
@@ -172,7 +199,7 @@ func (s *Server) adminGetPhotos(w http.ResponseWriter, r *http.Request) {
 		args = append(args, status)
 	}
 	if catID != "" {
-		where = append(where, "(p.cat_id=? OR p.photo_id IN (SELECT photo_id FROM cat_photo_tags WHERE cat_id=?))")
+		where = append(where, "((p.group_photo=0 AND p.cat_id=?) OR p.photo_id IN (SELECT photo_id FROM cat_photo_tags WHERE cat_id=? AND status<>'removed'))")
 		args = append(args, catID, catID)
 	}
 	wx := strings.Join(where, " AND ")
@@ -201,5 +228,9 @@ func (s *Server) adminGetPhotos(w http.ResponseWriter, r *http.Request) {
 		row["tag_cat_names"] = splitListAny(row["tag_cat_names"], "\x1f")
 		items = append(items, row)
 	}
-	adminAPIJSON(w, 200, map[string]any{"total": total, "page": page, "page_size": size, "items": items})
+	maxID, _ := adminScalar(ctx, s, "SELECT COALESCE(MAX(rowid),0) FROM cat_photos")
+	adminAPIJSON(w, 200, map[string]any{
+		"total": total, "page": page, "page_size": size, "items": items,
+		"review_cursor": strconv.FormatInt(maxID, 10),
+	})
 }

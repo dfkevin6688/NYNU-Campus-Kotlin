@@ -4,14 +4,25 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import cn.nynu.campusdemo.feature.map.CampusMapActivity
+import cn.nynu.campusdemo.feature.map.CampusMapRegion
 
 /** 打开校园地图：target 为 null 表示浏览；否则是地点原文 / 楼名+房号（课程详情、空教室共用）。 */
 internal fun Context.openCampusMap(target: String? = null) {
     val intent = Intent(this, CampusMapActivity::class.java)
     val text = target?.trim()?.take(CampusMapActivity.MAX_TARGET_LENGTH)
     if (!text.isNullOrEmpty()) intent.putExtra(CampusMapActivity.EXTRA_TARGET, text)
+    launchCampusMap(intent)
+}
+
+internal fun Context.openCampusMapRegion(region: CampusMapRegion) {
+    launchCampusMap(Intent(this, CampusMapActivity::class.java)
+        .putExtra(CampusMapActivity.EXTRA_ZONE, region.zoneId))
+}
+
+private fun Context.launchCampusMap(intent: Intent) {
     val activity = this as? Activity
-    if (activity != null) activity.openCampusModule(intent) else startActivity(intent)
+    if (activity != null) activity.openCampusModule(intent)
+    else startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 private val nonPhysicalRoomWords = listOf(

@@ -21,8 +21,9 @@ internal enum class MimiNativeOperation(
 ) {
     Device("device", "device", setOf("code", "legacy_token"), mayWrite = true),
     Catalogue("catalog", "catCatalog", setOf("cover_ids")),
-    Updates("updates", "catUpdates", setOf("known", "version")),
+    Updates("updates", "catUpdates", setOf("known", "version", "sightings_cat_id")),
     Detail("detail", "catCatalog", setOf("cat_id"), setOf("cat_id")),
+    Sightings("sightings", "catCatalog", setOf("cat_id", "limit", "cursor", "sightings_version"), setOf("cat_id")),
     Gallery("gallery", "catGallery", setOf("cat_id", "before", "limit", "revision"), setOf("cat_id")),
     Ranking("ranking", "catRanking"),
     Vote("vote", "catVote", setOf("cat_id", "cat_name", "votes", "cancel"), setOf("cat_id"), true),
@@ -98,6 +99,7 @@ internal object MimiNativeHttp {
         val path: String,
         val body: ByteArray,
         val detailId: String?,
+        val extraHeaders: Map<String, String>,
         val mutation: Boolean,
         val identityMigration: Boolean,
     )
@@ -111,6 +113,9 @@ internal object MimiNativeHttp {
     private const val MAX_MEDIA = 8 * 1024 * 1024
     private const val MAX_JSON = 8 * 1024 * 1024
     private const val MAX_ERROR = 4_096
+    private val idempotencyKey = Regex("[A-Za-z0-9._-]{16,128}")
+    private val areas = setOf("east", "central", "west")
+    private const val MAX_SIGHTINGS = 100
     private const val MEDIA_JSON_LIMIT = ((MAX_MEDIA + 2) / 3) * 4 + 512
 
     fun isPhotoId(value: String) = photoId.matches(value)
@@ -131,7 +136,12 @@ internal object MimiNativeHttp {
         binding: String,
         payload: JSONObject,
         protocol: MimiNativeProtocol = MimiNativeProtocol.LegacyV1,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): Request? = runCatching {
+        if (extraHeaders.keys.any { it != "Idempotency-Key" } ||
+            extraHeaders["Idempotency-Key"]?.let { !idempotencyKey.matches(it) } == true) return null
+        if (extraHeaders.isNotEmpty() &&
+            (operation != MimiNativeOperation.Upload || protocol != MimiNativeProtocol.StagedV2)) return null
         if (!bindingFormat.matches(binding)) return null
         if (payload.keys().asSequence().any { it !in operation.fields } ||
             operation.required.any { !payload.has(it) || payload.isNull(it) }) return null
@@ -153,6 +163,12 @@ internal object MimiNativeHttp {
             if (!catId.matches(id) && !(id.isEmpty() && operation in
                         setOf(MimiNativeOperation.Upload, MimiNativeOperation.AdminCat))) return null
         }
+        if (body.has("sightings_cat_id")) {
+            // Only the staged v2 updates request may ask for one cat's sightings version.
+            if (operation != MimiNativeOperation.Updates || protocol != MimiNativeProtocol.StagedV2) return null
+            val id = body.opt("sightings_cat_id") as? String ?: return null
+            if (!catId.matches(id)) return null
+        }
         // No request is dispatched from caller-supplied token, path, auth, or retry choices.
         val detail = if (operation == MimiNativeOperation.Detail) body.getString("cat_id") else null
         if (operation == MimiNativeOperation.Like) {
@@ -171,11 +187,22 @@ internal object MimiNativeHttp {
         }
         if (operation == MimiNativeOperation.AdminIdentities && body.has("cat_ids") && body.isNull("cat_ids"))
             return null
+        if (operation == MimiNativeOperation.Sightings) {
+            val limit = if (body.has("limit")) body.opt("limit") as? Int ?: return null else 20
+            if (limit !in 1..MAX_SIGHTINGS) return null
+            // 首屏只带 sightings_version（无 cursor）是合法请求：服务端按版本差异返回 reset。
+            // cursor 仍然必须与版本成对出现。
+            if (body.has("cursor") && !body.has("sightings_version")) return null
+            for (key in listOf("cursor", "sightings_version")) if (body.has(key) &&
+                ((body.opt(key) as? String)?.takeIf { it.isNotBlank() && it.length in 1..512 } == null)) return null
+        }
         if (operation == MimiNativeOperation.AdminIdentities && body.has("cat_ids") &&
             (body.opt("version") as? String)?.matches(Regex("[a-f0-9]{24}")) != true) return null
         if (operation == MimiNativeOperation.Gallery && body.has("before") && !body.isNull("before")) {
             if (body.opt("before") !is String || (body.opt("revision") as? String).isNullOrEmpty()) return null
         }
+        if (operation == MimiNativeOperation.Sightings && protocol == MimiNativeProtocol.LegacyV1)
+            return null
         if (operation == MimiNativeOperation.Detail && protocol == MimiNativeProtocol.LegacyV1) {
             body.remove("cat_id")
             body.put("cover_ids", JSONArray().put(detail))
@@ -188,7 +215,7 @@ internal object MimiNativeHttp {
         val path = if (protocol == MimiNativeProtocol.LegacyV1)
             CampusNetworkContract.route(operation.legacy, raw).path else "/v2/mimi/" + operation.alternate
         val writes = operation.mayWrite || operation == MimiNativeOperation.AdminIdentities && body.has("cat_ids")
-        Request(operation, protocol, path, bytes, detail, writes, identityMigration)
+        Request(operation, protocol, path, bytes, detail, extraHeaders.toMap(), writes, identityMigration)
     }.getOrNull()
 
     /** No retries or automatic cross-protocol fallback, even after a malformed successful reply. */
@@ -211,6 +238,7 @@ internal object MimiNativeHttp {
             unregister = cancel?.register { runCatching { opened.disconnect() } }
             if (!alive()) return null
             connection.setRequestProperty("Content-Type", "application/json;charset=UTF-8")
+            request.extraHeaders.forEach(connection::setRequestProperty)
             Http.writeBody(connection, request.body)
             val status = connection.responseCode
             if (!alive()) return null
@@ -257,6 +285,8 @@ internal object MimiNativeHttp {
             val url = data.opt("image") as? String ?: return badReply(request)
             return mediaDataUrl(url) ?: badReply(request)
         }
+        if (request.operation == MimiNativeOperation.Sightings)
+            return validateSightings(data, request.body)
         if (request.detailId != null) {
             val cat = if (request.protocol == MimiNativeProtocol.StagedV2) data.optJSONObject("cat") else {
                 val matches = data.optJSONArray("cats") ?: return badReply(request)
@@ -265,12 +295,51 @@ internal object MimiNativeHttp {
                 matches.optJSONObject(0)
             } ?: return badReply(request)
             if (cat.opt("cat_id") != request.detailId) return badReply(request)
+            if (request.protocol == MimiNativeProtocol.StagedV2) {
+                listOf("sightings_version", "latest_photo_area", "latest_sighting").forEach { key ->
+                    if (data.has(key)) cat.put(key, data.opt(key))
+                }
+            }
             return MimiNativeReply.Json(JSONObject().put("cat", cat).put("version", data.opt("version")))
         }
         if (request.operation == MimiNativeOperation.AdminIdentities && data.opt("conflict") == true)
             return failure(409, null)
         return MimiNativeReply.Json(data)
     }
+
+    private fun validateSightings(data: JSONObject, body: ByteArray): MimiNativeReply {
+        val request = parse(body) ?: return sightingsMalformed()
+        val catId = request.optString("cat_id")
+        if (data.opt("cat_id") != catId) return failure(404, null)
+        val version = data.opt("sightings_version") as? String ?: return sightingsMalformed()
+        if (version.isBlank() || data.opt("reset") !is Boolean) return sightingsMalformed()
+        val rawItems = data.optJSONArray("items") ?: return sightingsMalformed()
+        val items = JSONArray()
+        for (index in 0 until rawItems.length()) {
+            val item = rawItems.optJSONObject(index) ?: return sightingsMalformed()
+            val date = item.opt("date") as? String ?: return sightingsMalformed()
+            val area = item.opt("area") as? String ?: return sightingsMalformed()
+            if (!isDate(date) || area !in areas) return sightingsMalformed()
+            items.put(JSONObject().put("date", date).put("area", area))
+        }
+        if (items.length() > request.optInt("limit", 20)) return sightingsMalformed()
+        val cursor = when (val value = data.opt("next_cursor")) {
+            null, JSONObject.NULL -> null
+            is String -> value.takeIf { it.isNotBlank() && it.length <= 512 } ?: return sightingsMalformed()
+            else -> return sightingsMalformed()
+        }
+        return MimiNativeReply.Json(JSONObject().put("cat_id", catId).put("sightings_version", version)
+            .put("items", items).put("next_cursor", cursor).put("reset", data.optBoolean("reset")))
+    }
+
+    private fun isDate(value: String) = runCatching {
+        val parsed = java.time.LocalDate.parse(value)
+        parsed.toString() == value && value.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+    }.getOrDefault(false)
+
+    private fun sightingsMalformed() = MimiNativeReply.Failure(
+        "invalid_response", "目击记录暂时无法读取",
+    )
 
     private fun parse(bytes: ByteArray): JSONObject? = runCatching {
         JSONObject(bytes.toString(Charsets.UTF_8))

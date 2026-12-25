@@ -95,7 +95,7 @@ func TestAdminAPIAuthSessionCapabilitiesAndSummary(t *testing.T) {
 			t.Fatalf("summary missing %s: %s", key, sum.body)
 		}
 	}
-	if obj["service_version"] != "0.1.0-go.20261222l" {
+	if obj["service_version"] != "0.1.0-go.20261223a" {
 		t.Fatalf("unexpected service_version %v", obj["service_version"])
 	}
 	public, _ := obj["public_version"].(map[string]any)
@@ -288,6 +288,27 @@ func TestAdminAPIPhotoReviewUploadTagsCoverAndRevisions(t *testing.T) {
 	if got := env.queryInt("SELECT COUNT(*) FROM cat_photo_tags WHERE photo_id=? AND status='approved'", photoID); got != 2 {
 		t.Fatalf("expected 2 approved tags, got %d", got)
 	}
+	primary := env.adminAPI("POST", "/admin/api/photos/"+photoID+"/tags", map[string]any{
+		"cat_ids": []string{catA, catB}, "primary_cat_id": catB, "group_photo": true,
+	}, true)
+	if primary.status != 200 || env.queryString("SELECT cat_id FROM cat_photos WHERE photo_id=?", photoID) != catB {
+		t.Fatalf("primary cat update failed: %d %s", primary.status, primary.body)
+	}
+	if got := env.queryInt("SELECT COUNT(*) FROM cat_gallery_members WHERE photo_id=?", photoID); got != 2 {
+		t.Fatalf("group photo lost an approved gallery identity: members=%d", got)
+	}
+	legacyTags := env.adminAPI("POST", "/admin/api/photos/"+photoID+"/tags", map[string]any{
+		"cat_ids": []string{catA, catB}, "group_photo": true,
+	}, true)
+	if legacyTags.status != 200 || env.queryString("SELECT cat_id FROM cat_photos WHERE photo_id=?", photoID) != catB {
+		t.Fatalf("legacy tags call must preserve the primary cat: %d %s", legacyTags.status, legacyTags.body)
+	}
+	badPrimary := env.adminAPI("POST", "/admin/api/photos/"+photoID+"/tags", map[string]any{
+		"cat_ids": []string{catA}, "primary_cat_id": catB,
+	}, true)
+	if badPrimary.status != 400 {
+		t.Fatalf("primary cat outside cat_ids must fail: %d %s", badPrimary.status, badPrimary.body)
+	}
 	badTags := env.adminAPI("POST", "/admin/api/photos/"+photoID+"/tags", map[string]any{"cat_ids": []string{}}, true)
 	if badTags.status != 400 {
 		t.Fatalf("expected 400 for empty cat_ids, got %d", badTags.status)
@@ -328,8 +349,8 @@ func TestAdminAPIPhotoReviewUploadTagsCoverAndRevisions(t *testing.T) {
 	if r := env.adminAPI("POST", "/admin/api/photos/"+pendingID+"/action", map[string]any{"action": "restore"}, true); r.status != 200 {
 		t.Fatalf("restore: %d %s", r.status, r.body)
 	}
-	if got := env.queryString("SELECT status FROM cat_photos WHERE photo_id=?", pendingID); got != "approved" {
-		t.Fatalf("expected approved after restore, got %q", got)
+	if got := env.queryString("SELECT status FROM cat_photos WHERE photo_id=?", pendingID); got != "pending" {
+		t.Fatalf("expected pending after restore, got %q", got)
 	}
 	// Permanent delete requires the explicit confirmation string.
 	delNoConfirm := env.adminAPI("POST", "/admin/api/photos/"+pendingID+"/action", map[string]any{"action": "delete"}, true)
@@ -515,16 +536,16 @@ func TestAdminAPIOpsBackupsDeploymentHealthAndLockedActions(t *testing.T) {
 	// Synthetic app root with current symlink + releases; synthetic backup dir.
 	tmp := t.TempDir()
 	appRoot := filepath.Join(tmp, "app")
-	if err := os.MkdirAll(filepath.Join(appRoot, "releases", "0.1.0-go.20261222l"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(appRoot, "releases", "0.1.0-go.20261222m"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	symlinkOK := true
-	if err := os.Symlink(filepath.Join("releases", "0.1.0-go.20261222l"), filepath.Join(appRoot, "current")); err != nil {
+	if err := os.Symlink(filepath.Join("releases", "0.1.0-go.20261222m"), filepath.Join(appRoot, "current")); err != nil {
 		// Windows without Developer Mode cannot create symlinks; deployment
 		// symlink resolution is covered on Linux/CI and production.
 		symlinkOK = false
 	}
-	_ = os.WriteFile(filepath.Join(appRoot, "releases", "0.1.0-go.20261222l", "notes.txt"), []byte("native admin api"), 0o644)
+	_ = os.WriteFile(filepath.Join(appRoot, "releases", "0.1.0-go.20261222m", "notes.txt"), []byte("native admin api"), 0o644)
 	backupDir := filepath.Join(tmp, "backups")
 	bdir := filepath.Join(backupDir, "backup-20261222-033000")
 	if err := os.MkdirAll(bdir, 0o755); err != nil {
@@ -554,7 +575,7 @@ func TestAdminAPIOpsBackupsDeploymentHealthAndLockedActions(t *testing.T) {
 	}
 	bi := bitems[0].(map[string]any)
 	if bi["name"] != "backup-20261222-033000" || bi["is_latest"] != true || bi["integrity_ok"] != true ||
-		bi["bytes"].(json.Number).String() != "1013" {
+		bi["bytes"].(json.Number).String() != "1000" {
 		t.Fatalf("unexpected backup item: %v", bi)
 	}
 
@@ -563,7 +584,7 @@ func TestAdminAPIOpsBackupsDeploymentHealthAndLockedActions(t *testing.T) {
 		t.Fatalf("deployment: %d %s", dep.status, dep.body)
 	}
 	dobj := dep.json(t)
-	if symlinkOK && dobj["current_version"] != "0.1.0-go.20261222l" {
+	if symlinkOK && dobj["current_version"] != "0.1.0-go.20261222m" {
 		t.Fatalf("unexpected current_version: %s", dep.body)
 	}
 	rels := dobj["releases"].([]any)

@@ -1,7 +1,7 @@
 // 教务 / 门户页面的纯解析（严格来说：只接收 DOM 或文本，不读 location、不发请求）。
 //
 // 用法：
-//   1. Java 注入时把本文件拼在读者脚本外面，读者通过闭包拿到 NYNUParsers；
+//   1. Kotlin 注入时把本文件拼在读者脚本外面，读者通过闭包拿到 NYNUParsers；
 //   2. Node 单测直接 require，用 jsdom 造 Document 做断言。
 //
 // 这里出现的错误都带 code：invalid_data（页面格式变了）、login_required 由读者自己抛。
@@ -48,45 +48,6 @@ var NYNUParsers = (function () {
     return {code: match[1].toLowerCase(), name: match[2].trim()};
   }
 
-  var DAY_NAMES = "一二三四五六日";
-
-  /**
-   * 「1-8周(单)星期一[1-2节]」→ {day, start, length, rule, weeks}
-   * slotCount 是这所学校一天允许的最多节次，用来兜住脏数据。
-   */
-  function lessonTime(value, slotCount) {
-    var normalized = clean(value);
-    var match = normalized.match(
-      /^\[([^\]]+)周\](?:\(([单双奇偶])\))?(?:星期|周)?([一二三四五六日天])\[(\d+)(?:[-–~至](\d+))?节\]$/,
-    );
-    if (!match) throw fail("invalid_data", "暂时无法识别教务平台返回的上课时间");
-    var weeks = new Set();
-    var parts = match[1].split(/[,、]/);
-    for (var i = 0; i < parts.length; i++) {
-      var range = parts[i].match(/^(\d+)(?:[-~–至](\d+))?$/);
-      if (!range) throw fail("invalid_data", "教务平台的周次格式无法识别");
-      var lo = +range[1];
-      var hi = +(range[2] || range[1]);
-      if (lo < 1 || hi > 24 || hi < lo) throw fail("invalid_data", "教学周超出支持范围");
-      for (var week = lo; week <= hi; week++) {
-        if (!match[2] || week % 2 === ("单奇".indexOf(match[2]) >= 0 ? 1 : 0)) weeks.add(week);
-      }
-    }
-    var start = +match[4];
-    var end = +(match[5] || match[4]);
-    var slots = slotCount == null ? 12 : slotCount;
-    if (!weeks.size || start < 1 || end > slots || end < start) {
-      throw fail("invalid_data", "课程的周次或节次不完整");
-    }
-    return {
-      day: match[3] === "天" ? 7 : DAY_NAMES.indexOf(match[3]) + 1,
-      start: start,
-      length: end - start + 1,
-      rule: match[1] + "周" + (match[2] ? "(" + match[2] + ")" : ""),
-      weeks: Array.from(weeks).sort(function (a, b) { return a - b; }),
-    };
-  }
-
   /** 表头 → 列下标；缺任意一列返回 null（说明表头改版了）。 */
   function columns(row, labels) {
     if (!row) return null;
@@ -115,7 +76,7 @@ var NYNUParsers = (function () {
   };
 
   /**
-   * 成绩报表（xscj.stuckcj_data.jsp）→ [{term, code, name, credits, grade, points, ...}]
+   * 成绩报表（xscj.stuckcj_data.jsp）→ [{term, course, credits, grade, points, ...}]
    * 会核对学号、页数和每页记录数；任一不符都报错，宁可失败也不交出残缺成绩单。
    */
   function gradeReport(doc, account) {
@@ -171,10 +132,8 @@ var NYNUParsers = (function () {
           if (!values.course || row.cells.length !== first.cells.length) {
             throw fail("invalid_data", "成绩单含有不完整的课程记录");
           }
-          var parsed = courseLabel(values.course);
-          var item = {term: term, code: parsed.code, name: parsed.name};
-          for (var key in values) if (key !== "course") item[key] = values[key];
-          items.push(item);
+          values.term = term;
+          items.push(values);
         }
       }
       if (!summary && items.length === before) throw fail("invalid_data", "成绩单有页面缺少课程记录");
@@ -308,7 +267,6 @@ var NYNUParsers = (function () {
     bodyText: bodyText,
     termKey: termKey,
     courseLabel: courseLabel,
-    lessonTime: lessonTime,
     columns: columns,
     gradeReport: gradeReport,
     curriculumRows: curriculumRows,
