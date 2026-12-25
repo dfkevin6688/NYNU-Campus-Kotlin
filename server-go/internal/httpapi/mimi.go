@@ -640,6 +640,7 @@ func (s *Server) handleMimi(w http.ResponseWriter, r *http.Request) {
 	if verr != nil {
 		var ae *apierr.Error
 		if errors.As(verr, &ae) {
+			s.logger.Warn("v2 validation rejected", "request_id", RequestIDFrom(ctx), "op", op, "code", ae.Code, "reason", ae.Reason)
 			v2Error(w, ae)
 		} else {
 			v2Error(w, apierr.InvalidBody())
@@ -695,6 +696,7 @@ func (s *Server) handleMimi(w http.ResponseWriter, r *http.Request) {
 			v2Error(w, apierr.New(500, "internal_error", "internal", "请求暂时无法处理"))
 			return
 		}
+		s.logger.Warn("v2 handler rejected", "request_id", RequestIDFrom(ctx), "op", op, "code", mapped.Code, "reason", mapped.Reason)
 		v2Error(w, mapped)
 		return
 	}

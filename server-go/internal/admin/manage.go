@@ -723,7 +723,7 @@ func (h *Handler) renderHealth(ctx context.Context, w http.ResponseWriter, r *ht
 			{"SELECT COUNT(*) FROM review_tasks t WHERE t.status='pending' AND (t.target_type!='tag' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))", &pendingTasks},
 			{"SELECT COUNT(*) FROM appeals WHERE status='pending'", &pendingAppeals},
 			{"SELECT COUNT(*) FROM media_cleanup", &cleanupJobs},
-			{"SELECT COUNT(*) FROM suggestions", &suggestions},
+			{"SELECT COUNT(*) FROM suggestions WHERE status='pending'", &suggestions},
 		}
 		for _, st := range steps {
 			if err := one(st.q, st.dst); err != nil {

@@ -109,11 +109,21 @@ private fun categoryDistance(location: MapLocationSnapshot, x: Float, y: Float):
 }
 
 internal fun CampusMapViewModel.setPublicPointVisibility(visible: Boolean) {
-    _state.update { it.copy(showPublicPoints = visible) }
+    updatePointLayer(showPublicPoints = visible)
 }
 
+internal fun CampusMapViewModel.setPublicPointFilters(groupIds: Set<String>) {
+    updatePointLayer(publicPointFilters = groupIds)
+}
 
-internal fun CampusMapViewModel.setPublicPointFilter(groupId: String?) {
-    _state.update { it.copy(publicPointFilter = groupId) }
+/** 点位分类多选：已选中的点一下取消，未选中的点一下加入；结果为空表示“全部”。 */
+internal fun togglePointFilter(current: Set<String>, groupId: String): Set<String> =
+    if (groupId in current) current - groupId else current + groupId
+
+/** 图层主行右侧的分类摘要：全部 / 单个分类名 / 已选 N 类。 */
+internal fun publicPointFilterSummary(filters: Set<String>): String = when (filters.size) {
+    0 -> "全部"
+    1 -> PointGroups.groupById(filters.first())?.title ?: "全部"
+    else -> "已选 ${filters.size} 类"
 }
 

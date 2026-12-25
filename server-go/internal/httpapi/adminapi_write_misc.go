@@ -44,16 +44,31 @@ func (s *Server) adminResolveFeedback(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	action := adminStr(args, "action")
-	status := "cancelled"
-	if action == "restore" {
+	var status string
+	switch action {
+	case "handled":
+		status = "handled"
+	case "dismiss":
+		status = "dismissed"
+	case "cancel":
+		status = "cancelled"
+	case "restore":
 		status = "pending"
-	} else if action != "handled" && action != "dismiss" && action != "cancel" {
-		adminAPIErr(w, 400, "invalid_action", "action must be handled/dismiss/restore")
+	default:
+		adminAPIErr(w, 400, "invalid_action", "action must be handled/dismiss/cancel/restore")
 		return
 	}
 	changed := int64(0)
 	err := s.db.Write(r.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "UPDATE suggestions SET status=? WHERE id=?", status, id)
+		var res sql.Result
+		var err error
+		if status == "cancelled" {
+			// Admin-side cancellation follows the author-withdraw convention:
+			// clear the content so it is never presented as a resolved item.
+			res, err = tx.ExecContext(ctx, "UPDATE suggestions SET status=?, message='', image='' WHERE id=?", status, id)
+		} else {
+			res, err = tx.ExecContext(ctx, "UPDATE suggestions SET status=? WHERE id=?", status, id)
+		}
 		if err != nil {
 			return err
 		}

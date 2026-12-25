@@ -70,6 +70,8 @@ func (s *Server) adminGetSummary(w http.ResponseWriter, r *http.Request) {
 		"service_version":       adminAPIServiceVersion,
 		"public_version":        publicVersion,
 		"feedback_total":        count("SELECT COUNT(*) FROM suggestions WHERE status!='cancelled'"),
+		"pending_feedback":      count("SELECT COUNT(*) FROM suggestions WHERE status='pending'"),
+		"handled_feedback":      count("SELECT COUNT(*) FROM suggestions WHERE status IN ('handled','dismissed')"),
 		"pending_reviews":       count("SELECT COUNT(*) FROM review_tasks t WHERE t.status='pending' AND (t.target_type!='tag' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))"),
 		"pending_photo_reviews": count("SELECT COUNT(*) FROM review_tasks t WHERE t.status='pending' AND t.target_type IN ('photo','tag') AND (t.target_type!='tag' OR EXISTS (SELECT 1 FROM cat_photo_tags rt WHERE rt.tag_id=t.target_id AND rt.status='pending'))"),
 		"pending_appeals":       count("SELECT COUNT(*) FROM appeals WHERE status='pending'"),

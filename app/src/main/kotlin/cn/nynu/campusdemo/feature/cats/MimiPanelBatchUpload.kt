@@ -1,8 +1,10 @@
 package cn.nynu.campusdemo
 
 import android.Manifest
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +38,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import cn.nynu.campusdemo.feature.map.CampusMapActivity
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** 地图手选点视为约 10 米的点位精度，仅用于客户端分区建议。 */
+private const val MAP_PICK_ACCURACY_METERS = 10.0
 
 private val uploadPhotoAreaLabels = linkedMapOf(
     "inherit" to "沿用批次区域",
@@ -92,12 +98,21 @@ internal fun PanelBatchUpload(
     var choosingCats by remember(queue) { mutableStateOf(false) }
     var editingPhoto by remember(queue) { mutableIntStateOf(-1) }
     var editingArea by remember(queue) { mutableIntStateOf(-1) }
-    var consentDialog by remember(queue) { mutableStateOf(false) }
     var queueItems by remember(queue) { mutableStateOf(queue.items) }
     var positionConsent by remember(queue) { mutableStateOf<Boolean?>(null) }
     var locationLoading by remember(queue) { mutableStateOf(false) }
     var locationMessage by remember(queue) { mutableStateOf("") }
+    var pickedOnMap by remember(queue) { mutableStateOf(false) }
     val supported = queue.idempotencySupported
+    val photosHaveExifLocation = remember(photos) { photos.any { it.capture.gps != null } }
+    // 带 EXIF 位置的照片只允许用照片位置或地图选点；切走/清除设备当前位置，避免覆盖照片 EXIF。
+    LaunchedEffect(photosHaveExifLocation) {
+        if (photosHaveExifLocation && !pickedOnMap) {
+            batchLocation = null
+            positionConsent = null
+            locationMessage = ""
+        }
+    }
     val areaSuggestion = remember(photos, batchLocation) {
         if (batchLocation != null) {
             mimiUploadSuggestArea(batchLocation)
@@ -162,6 +177,7 @@ internal fun PanelBatchUpload(
                 manualAreaChoice = "none"
                 positionConsent = null
                 locationMessage = ""
+                pickedOnMap = false
             }
         }
     }
@@ -188,6 +204,7 @@ internal fun PanelBatchUpload(
                 }
             } else {
                 batchLocation = gps
+                pickedOnMap = false
                 positionConsent = null
                 locationMessage = ""
             }
@@ -212,6 +229,34 @@ internal fun PanelBatchUpload(
         if (fineGranted) acquireCurrentLocation() else locationPermission.launch(
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
         )
+    }
+
+    val mapPickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val lat = data?.getDoubleExtra(CampusMapActivity.RESULT_LAT, Double.NaN)
+            val lon = data?.getDoubleExtra(CampusMapActivity.RESULT_LON, Double.NaN)
+            if (lat != null && lon != null && lat.isFinite() && lon.isFinite()) {
+                var gps = MimiUploadGps.read(lat, lon, MAP_PICK_ACCURACY_METERS)
+                if (gps != null) {
+                    batchLocation = gps
+                    pickedOnMap = true
+                    positionConsent = null
+                    locationMessage = ""
+                }
+            }
+        }
+    }
+
+    fun openMapPicker() {
+        val initial = batchLocation ?: photos.firstNotNullOfOrNull { it.capture.gps }
+        val intent = Intent(context, CampusMapActivity::class.java)
+            .putExtra(CampusMapActivity.EXTRA_PICK_LOCATION, true)
+        if (initial != null) {
+            intent.putExtra(CampusMapActivity.EXTRA_PICK_LAT, initial.latitude)
+            intent.putExtra(CampusMapActivity.EXTRA_PICK_LON, initial.longitude)
+        }
+        runCatching { mapPickLauncher.launch(intent) }
     }
 
     fun chooseBatchCaptureTime() {
@@ -269,36 +314,56 @@ internal fun PanelBatchUpload(
                     } else {
                         areaMode = "manual"
                         batchLocation = null
+                        pickedOnMap = false
                         positionConsent = null
                         locationMessage = ""
                     }
                 }
                 if (areaMode == "auto") {
-                    // 选好照片后主动检查 EXIF 是否带位置；没有 EXIF 位置时不再显示“自动判断”说明，只给定位与区位两个入口。
-                    val photosHaveExifLocation = photos.any { it.capture.gps != null }
+                    // 带 EXIF 位置的照片：关闭“使用当前位置”，只允许照片 EXIF 或地图选点；
+                    // 没有 EXIF 位置时才提供“获取当前位置”。
                     val hasPositionEvidence = batchLocation != null || photosHaveExifLocation
-                    // 获取定位期间不增删任何行或控件（不闪烁），仅改固定高度按钮的文案。
-                    PanelButton(
-                        when {
-                            locationLoading -> "正在获取当前位置…"
-                            batchLocation == null -> "获取当前位置"
-                            else -> "重新获取当前位置"
-                        },
-                        { requestCurrentLocation() },
-                        enabled = !state.busy && !locationLoading,
-                        secondary = true,
-                    )
+                    if (!photosHaveExifLocation) {
+                        // 获取定位期间不增删任何行或控件（不闪烁），仅改固定高度按钮的文案。
+                        PanelButton(
+                            when {
+                                locationLoading -> "正在获取当前位置…"
+                                batchLocation == null -> "获取当前位置"
+                                else -> "重新获取当前位置"
+                            },
+                            { requestCurrentLocation() },
+                            enabled = !state.busy && !locationLoading,
+                            secondary = true,
+                        )
+                    }
+                    if (hasPositionEvidence) {
+                        PanelButton(
+                            if (pickedOnMap) "在地图上重新选点" else "在地图上选点（可微调）",
+                            { openMapPicker() },
+                            enabled = !state.busy && !locationLoading,
+                            secondary = true,
+                        )
+                    }
                     batchLocation?.let { gps ->
-                        val accuracy = gps.accuracyMeters?.let { "精度约 ±${String.format(Locale.ROOT, "%.1f", it)} 米" }
-                            ?: "设备未提供精度"
-                        PanelHint("已获取当前位置 · $accuracy · 应用于本批 ${photos.size} 张")
+                        if (pickedOnMap) {
+                            PanelHint("已在地图上选点 · 应用于本批 ${photos.size} 张（可重新选点微调）")
+                        } else {
+                            val accuracy = gps.accuracyMeters?.let { "精度约 ±${String.format(Locale.ROOT, "%.1f", it)} 米" }
+                                ?: "设备未提供精度"
+                            PanelHint("已获取当前位置 · $accuracy · 应用于本批 ${photos.size} 张")
+                        }
                     }
                     if (locationMessage.isNotBlank()) PanelHint(locationMessage)
                     val suggestion = areaSuggestion
                     if (suggestion != null && hasPositionEvidence) {
-                        PanelHint("自动判断区域：${suggestion.label}（依据${if (batchLocation != null) "当前定位" else "照片 EXIF"}）")
+                        val basis = when {
+                            pickedOnMap -> "地图选点"
+                            batchLocation != null -> "当前定位"
+                            else -> "照片 EXIF"
+                        }
+                        PanelHint("自动判断区域：${suggestion.label}（依据$basis）")
                     } else if (hasPositionEvidence) {
-                        PanelHint("定位精度不足，无法自动判断区域，请选择区位：")
+                        PanelHint("定位或照片 EXIF 位置靠近分区边界，可点「在地图上选点」微调，或直接选择区位：")
                     }
                     if (suggestion == null) {
                         UploadOptions("选择区位", manualAreaLabels, manualAreaLabel(manualAreaChoice), !state.busy) { label ->
@@ -353,6 +418,15 @@ internal fun PanelBatchUpload(
                                 fontWeight = FontWeight.SemiBold)
                             Text("$catHint · $areaHint", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val exifParts = buildList {
+                                if (photo.capture.capturedAt != null) add("拍摄时间")
+                                if (photo.capture.gps != null) add("位置")
+                            }
+                            if (exifParts.isNotEmpty()) {
+                                Text("已读取照片 EXIF：${exifParts.joinToString("、")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         CampusAnchoredOverflow("照片 ${index + 1} 操作") { close ->
                             DropdownMenuItem(
@@ -409,8 +483,8 @@ internal fun PanelBatchUpload(
                 when {
                     !supported -> state.warn("服务尚未确认逐张幂等能力，暂不能批量上传。")
                     requiresManualArea -> state.warn("无法自动判断区域，请手动选择东区、中区或西区（或不填写区域）。")
-                    hasCoordinates && positionConsent == null -> consentDialog = true
-                    else -> submit(positionConsent == true)
+                    // 不再弹位置确认框：有位置时直接随本批提交。
+                    else -> submit(hasCoordinates)
                 }
             }, enabled = canSubmit)
             PanelButton("查看我的投稿", { open(MimiNativePanelTarget.Submissions) }, secondary = true)
@@ -461,29 +535,6 @@ internal fun PanelBatchUpload(
             }
             if (queueItems.size > latestQueueRows.size) PanelHint("显示最近 ${latestQueueRows.size} 张，较早记录仍保存在本机队列中。")
         }
-    }
-    if (consentDialog) {
-        AlertDialog(
-            onDismissRequest = { consentDialog = false },
-            title = { Text("本批照片的位置") },
-            text = {
-                Text("同意后发送每张最终采用的位置及精度。设备位置应用于本批照片，未添加时沿用各张 EXIF 位置。拍摄时间按上方批次设置处理。")
-            },
-            dismissButton = {
-                TextButton({
-                    positionConsent = false
-                    consentDialog = false
-                    submit(false)
-                }) { Text("跳过位置") }
-            },
-            confirmButton = {
-                TextButton({
-                    positionConsent = true
-                    consentDialog = false
-                    submit(true)
-                }) { Text("同意本批") }
-            },
-        )
     }
 }
 

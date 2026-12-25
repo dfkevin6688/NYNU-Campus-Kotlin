@@ -40,7 +40,8 @@ internal data class CampusMapUiState(
     val notice: String? = null,
     val locationNotice: String? = null,
     val showPublicPoints: Boolean = true,
-    val publicPointFilter: String? = null,
+    /** 公共点位分类筛选（多选）；空集 = 全部。首次进入默认全部，之后记住上次选择。 */
+    val publicPointFilters: Set<String> = emptySet(),
     val tapCandidates: List<MapTapCandidate> = emptyList(),
     /** P2.5 官方在线全景/航拍：可选图层开关与当前选中的场景。 */
     val panoramas: List<PanoramaScene> = emptyList(),
@@ -88,6 +89,10 @@ internal data class CampusMapUiState(
     val navStagePrompt: Boolean = false,
     val navStageNotice: String? = null,
     val navPromptDistanceM: Float? = null,
+    /** 投稿批次定位的地图选点模式：只显示地图与选点层，确认后把局部米制坐标换算为 WGS84 返回。 */
+    val locationPickMode: Boolean = false,
+    val pickedX: Float? = null,
+    val pickedY: Float? = null,
 ) {
     val selectedPanorama: PanoramaScene? get() = if (selectedPanoramaId.isBlank()) null else panoramas.firstOrNull { it.id == selectedPanoramaId && it.available }
     val visiblePanoramas: List<PanoramaScene>

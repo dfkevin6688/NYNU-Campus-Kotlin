@@ -89,13 +89,13 @@ func TestAdminAPIAuthSessionCapabilitiesAndSummary(t *testing.T) {
 	if len(tok) != 32 {
 		t.Fatalf("csrf_token invalid: %q", tok)
 	}
-	for _, key := range []string{"generated_at", "service_version", "feedback_total", "pending_reviews",
-		"pending_photo_reviews", "pending_appeals", "suggestions_total", "devices_total", "cats_total", "photos"} {
+	for _, key := range []string{"generated_at", "service_version", "feedback_total", "pending_feedback", "handled_feedback",
+		"pending_reviews", "pending_photo_reviews", "pending_appeals", "suggestions_total", "devices_total", "cats_total", "photos"} {
 		if _, ok := obj[key]; !ok {
 			t.Fatalf("summary missing %s: %s", key, sum.body)
 		}
 	}
-	if obj["service_version"] != "0.1.0-go.20261223a" {
+	if obj["service_version"] != "0.1.0-go.20261225d" {
 		t.Fatalf("unexpected service_version %v", obj["service_version"])
 	}
 	public, _ := obj["public_version"].(map[string]any)
@@ -463,7 +463,7 @@ func TestAdminAPIFeedbackDevicesErrorsOpsAndLists(t *testing.T) {
 		t.Fatalf("feedback detail: %d %s", fd.status, fd.body)
 	}
 	res := env.adminAPI("POST", "/admin/api/feedback/s-1/resolve", map[string]any{"action": "handled"}, true)
-	if res.status != 200 || res.json(t)["status"] != "cancelled" {
+	if res.status != 200 || res.json(t)["status"] != "handled" {
 		t.Fatalf("resolve feedback: %d %s", res.status, res.body)
 	}
 	if r := env.adminAPI("POST", "/admin/api/feedback/missing/resolve", map[string]any{"action": "handled"}, true); r.status != 404 {

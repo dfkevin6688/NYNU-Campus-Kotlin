@@ -65,18 +65,122 @@ internal data class MimiUploadCapture(
 )
 
 private val mimiExifTime = DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss", Locale.ROOT)
-    .withResolverStyle(ResolverStyle.STRICT)
 private val mimiExifOffset = Regex("[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]")
 private val mimiCapturedFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)
+private val mimiExifLooseTime = DateTimeFormatter.ofPattern("uuuu:M:d H:m:s", Locale.ROOT)
 
-/** Original EXIF time can be sent only if the photo also supplies its own numeric time-zone offset. */
+private fun mimiExifTrim(value: String?): String = value?.trim { it <= ' ' || it == '\u0000' }.orEmpty()
+
+/** 各厂商 EXIF 时间常见 "2026:12:25 16:00:45"，也有单位数月/日/时的写法，按宽松格式回退解析。 */
+internal fun mimiParseExifLocalDateTime(text: String): LocalDateTime? =
+    runCatching { LocalDateTime.parse(text, mimiExifTime) }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(text, mimiExifLooseTime) }.getOrNull()
+
 internal fun mimiUploadCapturedAt(time: String?, offset: String?): String? {
-    val local = time?.trim { it <= ' ' || it == '\u0000' }.orEmpty()
-    val zone = offset?.trim { it <= ' ' || it == '\u0000' }.orEmpty()
+    val local = mimiExifTrim(time)
+    val zone = mimiExifTrim(offset)
     if (local.isEmpty() || zone.isEmpty() || zone == "-00:00" || !mimiExifOffset.matches(zone)) return null
     return runCatching {
-        LocalDateTime.parse(local, mimiExifTime).atOffset(ZoneOffset.of(zone)).format(mimiCapturedFormat)
+        mimiParseExifLocalDateTime(local)?.atOffset(ZoneOffset.of(zone))?.format(mimiCapturedFormat)
     }.getOrNull()
+}
+
+/** 相机 EXIF 没有时区偏移时的兜底：按设备当前时区在该本地时刻的偏移生成（如中国区 +08:00）。 */
+internal fun mimiUploadDeviceOffset(localDateTime: LocalDateTime, zoneId: ZoneId = ZoneId.systemDefault()): String {
+    val seconds = zoneId.rules.getOffset(localDateTime).totalSeconds
+    val sign = if (seconds < 0) "-" else "+"
+    val abs = kotlin.math.abs(seconds)
+    return String.format(Locale.ROOT, "%s%02d:%02d", sign, abs / 3600, (abs % 3600) / 60)
+}
+
+private fun mimiFormatOffsetMinutes(minutes: Long): String? {
+    if (minutes < -12L * 60L || minutes > 14L * 60L) return null
+    val rounded = Math.round(minutes / 15.0).toInt() * 15
+    if (kotlin.math.abs(rounded.toLong() - minutes) > 3L) return null
+    val sign = if (rounded < 0) "-" else "+"
+    val abs = kotlin.math.abs(rounded)
+    return String.format(Locale.ROOT, "%s%02d:%02d", sign, abs / 60, abs % 60)
+}
+
+/**
+ * 多厂商兼容的时区偏移推导：相机只写本地 DateTimeOriginal、不写 OffsetTimeOriginal 时，
+ * 尝试用 GPSDateStamp + GPSTimeStamp（UTC）的差值推算偏移（按 15 分钟取整）。
+ * GPS 日期缺失时也可只按当天时间差推算（按 -12/+14 小时回绕）。
+ */
+internal fun mimiUploadDerivedOffset(time: String?, gpsDate: String?, gpsTime: String?): String? {
+    val localText = mimiExifTrim(time)
+    val dateText = mimiExifTrim(gpsDate)
+    val timeText = mimiExifTrim(gpsTime).substringBefore('.')
+    if (localText.isEmpty() || timeText.isEmpty()) return null
+    return runCatching {
+        val local = mimiParseExifLocalDateTime(localText) ?: return@runCatching null
+        val utcTime = java.time.LocalTime.parse(timeText, DateTimeFormatter.ofPattern("H:m:s", Locale.ROOT))
+        val minutes = if (dateText.isNotEmpty()) {
+            val date = java.time.LocalDate.parse(dateText, DateTimeFormatter.ofPattern("uuuu:M:d", Locale.ROOT))
+            java.time.Duration.between(LocalDateTime.of(date, utcTime), local).toMinutes()
+        } else {
+            var diff = local.toLocalTime().toSecondOfDay().toLong() - utcTime.toSecondOfDay().toLong()
+            val daySeconds = 86_400L
+            while (diff > 14L * 3600L) diff -= daySeconds
+            while (diff < -12L * 3600L) diff += daySeconds
+            diff / 60L
+        }
+        mimiFormatOffsetMinutes(minutes)
+    }.getOrNull()
+}
+
+/** 兼容不同厂商的 GPS 度分秒文本：支持 "32/1,58/1,31.94458/1"、"32,58,31.94458" 或十进制度。 */
+internal fun mimiUploadParseGpsDegrees(raw: String?): Double? {
+    val text = mimiExifTrim(raw)
+    if (text.isEmpty()) return null
+    val parts = text.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }
+    fun number(token: String): Double? {
+        val pieces = token.split('/')
+        return if (pieces.size == 2) {
+            val a = pieces[0].toDoubleOrNull() ?: return null
+            val b = pieces[1].toDoubleOrNull() ?: return null
+            if (b == 0.0) null else a / b
+        } else token.toDoubleOrNull()
+    }
+    return when (parts.size) {
+        1 -> number(parts[0])
+        2 -> {
+            val d = number(parts[0]); val m = number(parts[1])
+            if (d == null || m == null || m !in 0.0..60.0) null else kotlin.math.abs(d) + m / 60.0
+        }
+        else -> {
+            val d = number(parts[0]); val m = number(parts[1]); val sec = number(parts[2])
+            if (d == null || m == null || sec == null || m !in 0.0..60.0 || sec !in 0.0..61.0) null
+            else kotlin.math.abs(d) + m / 60.0 + sec / 3600.0
+        }
+    }
+}
+
+/** 由 EXIF 文本属性组装 WGS84 坐标（某些厂商缺少 ref 或格式特殊时作为 ExifInterface.getLatLong 的回退）。 */
+internal fun mimiUploadGpsFromExifText(
+    latitude: String?, latitudeRef: String?, longitude: String?, longitudeRef: String?,
+): MimiUploadGps? {
+    val lat = mimiUploadParseGpsDegrees(latitude) ?: return null
+    val lon = mimiUploadParseGpsDegrees(longitude) ?: return null
+    val latRef = mimiExifTrim(latitudeRef).firstOrNull()?.uppercaseChar()
+    val lonRef = mimiExifTrim(longitudeRef).firstOrNull()?.uppercaseChar()
+    val signedLat = if (latRef == 'S') -lat else lat
+    val signedLon = if (lonRef == 'W') -lon else lon
+    return MimiUploadGps.read(signedLat, signedLon, null)
+}
+
+/** 属性形式的精度（如 "12.5" 或 "25/2"）解析。 */
+internal fun mimiUploadParseRational(raw: String?): Double? {
+    val text = mimiExifTrim(raw)
+    if (text.isEmpty()) return null
+    val value = if ('/' in text) {
+        val pieces = text.split('/')
+        if (pieces.size != 2) return null
+        val a = pieces[0].trim().toDoubleOrNull() ?: return null
+        val b = pieces[1].trim().toDoubleOrNull() ?: return null
+        if (b == 0.0) null else a / b
+    } else text.toDoubleOrNull()
+    return value?.takeIf { it.isFinite() && it > 0.0 }
 }
 
 /** A user-selected local batch time is explicit and always carries the device's numeric offset. */
@@ -188,10 +292,15 @@ private fun readHpError(bytes: ByteArray, tiffStart: Int, tiffEnd: Int): Double?
 /** A null classifier result means unknown; the UI must let the user pick the area manually. */
 internal typealias MimiUploadAreaClassifier = (MimiUploadGps) -> MimiUploadArea?
 
+/** 相机 EXIF 常缺 GPSHPositioningError；缺精度时按上限 50 米保守估算，仍要求离边界留足余量。 */
+internal const val MIMI_EXIF_MISSING_ACCURACY_METERS = 50.0
+
 internal val mimiDefaultUploadAreaClassifier: MimiUploadAreaClassifier = { gps ->
-    // Temporary project rule from 03: only a clear, accurate point inside one of the three
-    // tentative campus thirds yields a suggestion; boundary/outside/uncertain cases are null.
-    mimiSuggestedArea(gps.latitude, gps.longitude, gps.accuracyMeters)
+    // Temporary project rule from 03: only a clear point inside one of the three tentative
+    // campus thirds yields a suggestion; boundary/outside/uncertain cases are null.
+    // 照片 EXIF 可能没有 GPSHPositioningError：按 50 米保守值参与判断，离边界不足时仍回退手动/地图选点。
+    val accuracy = gps.accuracyMeters ?: MIMI_EXIF_MISSING_ACCURACY_METERS
+    mimiSuggestedArea(gps.latitude, gps.longitude, accuracy)
         ?.let { area -> MimiUploadArea.fromCode(area.wire) }
 }
 

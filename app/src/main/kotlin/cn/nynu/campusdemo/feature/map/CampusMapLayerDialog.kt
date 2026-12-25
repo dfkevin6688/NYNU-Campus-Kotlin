@@ -66,9 +66,9 @@ internal fun MapLayerDialog(
     onImport: () -> Unit,
     points: List<PublicPoint>,
     showPublicPoints: Boolean,
-    publicPointFilter: String?,
+    publicPointFilters: Set<String>,
     onTogglePublicPoints: () -> Unit,
-    onFilterPublicPoints: (String?) -> Unit,
+    onSetPublicPointFilters: (Set<String>) -> Unit,
     panoramaScenes: List<PanoramaScene> = emptyList(),
     showGroundPanorama: Boolean = false,
     showAerialPanorama: Boolean = false,
@@ -159,7 +159,7 @@ internal fun MapLayerDialog(
                         onToggle = onTogglePublicPoints,
                         trailing = if (showPublicPoints && points.isNotEmpty()) {
                             {
-                                val label = PointGroups.groupById(publicPointFilter)?.title ?: "全部"
+                                val label = publicPointFilterSummary(publicPointFilters)
                                 Row(
                                     Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
                                         .clickable(role = Role.Button) { page = LayerPage.CATEGORY }
@@ -216,15 +216,18 @@ internal fun MapLayerDialog(
                     }
                 }
                 LayerPage.CATEGORY -> {
-                    val current = PointGroups.groupById(publicPointFilter)?.id
-                    CategoryRow("全部", selected = current == null) {
-                        onFilterPublicPoints(null)
-                        page = LayerPage.MAIN
+                    Text(
+                        "可同时选择多个分类，筛选结果会记住并在下次进入地图时沿用；点「全部」恢复显示全部点位。",
+                        Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    )
+                    CategoryRow("全部", selected = publicPointFilters.isEmpty()) {
+                        onSetPublicPointFilters(emptySet())
                     }
                     PointGroups.groups.forEach { group ->
-                        CategoryRow(group.title, selected = current == group.id) {
-                            onFilterPublicPoints(group.id)
-                            page = LayerPage.MAIN
+                        val checked = group.id in publicPointFilters
+                        CategoryRow(group.title, selected = checked) {
+                            onSetPublicPointFilters(togglePointFilter(publicPointFilters, group.id))
                         }
                     }
                 }
@@ -474,7 +477,7 @@ private fun CategoryRow(title: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() }),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

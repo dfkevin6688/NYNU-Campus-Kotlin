@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val MAX_LEN = 500
+private const val HISTORY_PREVIEW = 3
 private const val feedbackPlus = "M12 5V19M5 12H19"
 private const val feedbackSpark = "M12 3L14.2 8.9L20 11L14.2 13.1L12 19L9.8 13.1L4 11L9.8 8.9Z"
 private const val feedbackAlert = "M12 3L22 20H2ZM12 9V14M12 17V17.3"
@@ -59,13 +60,14 @@ private fun decodeFeedbackPreview(dataUrl: String?): ImageBitmap? {
     }.getOrNull()
 }
 
-/** 「进度反馈」页：反馈类型、正文、可选图片、隐私提示与发送结果，统一的圆角卡片版式。 */
+/** 「意见反馈」页：反馈类型、本人提交记录、正文、可选图片、隐私提示与发送结果，统一的圆角卡片版式。 */
 @Composable
 internal fun NativeFeedback(vm: FeedbackViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val busy = state.busy
     val text = vm.text
-    val canSubmit = vm.configured && !busy && !vm.imageBusy && text.isNotBlank()
+    val duplicate = vm.duplicateOf(text)
+    val canSubmit = vm.configured && !busy && !vm.imageBusy && text.isNotBlank() && duplicate == null
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { vm.attachImage(it) }
     if (state.sent) {
         FeedbackSentCard(state.message, busy) { vm.cancel() }
@@ -77,6 +79,9 @@ internal fun NativeFeedback(vm: FeedbackViewModel) {
         contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (vm.history.isNotEmpty() || vm.historyNotice.isNotBlank()) {
+            item { FeedbackHistoryCard(vm) }
+        }
         item {
             FeedbackCard {
                 FeedbackSectionTitle("反馈类型")
@@ -135,6 +140,14 @@ internal fun NativeFeedback(vm: FeedbackViewModel) {
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     ),
                 )
+                if (duplicate != null) {
+                    Text(
+                        "你已在 ${formatFeedbackTime(duplicate.received)} 提交过相同内容（${feedbackStatusLabel(duplicate.status)}），无需重复提交。",
+                        Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
         item { FeedbackImageCard(vm, busy) { picker.launch("image/*") } }
@@ -288,11 +301,62 @@ private fun FeedbackPrivacyHint() {
             verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Mark(feedbackShield, 18.dp, MaterialTheme.colorScheme.primary)
             Text(
-                "本页输入内容不会被持久化保存。请勿填写手机号、证件号、地址等个人隐私信息。",
+                "你提交的内容会保存在反馈服务中，仅用于处理反馈；本页可查看自己提交过的记录。请勿填写手机号、证件号、地址等个人隐私信息。",
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun FeedbackHistoryCard(vm: FeedbackViewModel) {
+    val color = MaterialTheme.colorScheme
+    FeedbackCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FeedbackSectionTitle("我提交过的反馈")
+            Spacer(Modifier.weight(1f))
+            if (vm.historyBusy) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else if (vm.history.isNotEmpty()) {
+                Text("${vm.history.size} 条", style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
+            }
+        }
+        if (vm.history.isEmpty()) {
+            Text(vm.historyNotice, style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
+        } else {
+            vm.history.take(HISTORY_PREVIEW).forEachIndexed { index, record ->
+                if (index > 0) HorizontalDivider(color = color.onSurface.copy(alpha = .06f))
+                FeedbackHistoryRow(record)
+            }
+            if (vm.history.size > HISTORY_PREVIEW) {
+                Text("仅显示最近 $HISTORY_PREVIEW 条，共 ${vm.history.size} 条", style = MaterialTheme.typography.bodySmall,
+                    color = color.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedbackHistoryRow(record: FeedbackRecord) {
+    val color = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(feedbackCategoryLabel(record.category), style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = color.primary)
+            Spacer(Modifier.width(6.dp))
+            Text(feedbackStatusLabel(record.status), style = MaterialTheme.typography.labelSmall,
+                color = if (record.status == "pending") color.primary else color.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text(formatFeedbackTime(record.received), style = MaterialTheme.typography.labelSmall,
+                color = color.onSurfaceVariant)
+        }
+        Text(if (record.status == "cancelled") "已撤销该反馈" else record.message,
+            style = MaterialTheme.typography.bodySmall, color = color.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (record.images > 0 && record.status != "cancelled") {
+            Text("附图 ${record.images} 张", style = MaterialTheme.typography.labelSmall, color = color.onSurfaceVariant)
         }
     }
 }

@@ -283,7 +283,7 @@ func (h *Handler) renderDashboard(ctx context.Context, w http.ResponseWriter, r 
 		rep                                      *statistics.Report
 		queueCourses, queueReviews, queueAppeals int
 		suggTotal                                int
-		suggRows                                 [][4]string
+		suggRows                                 [][5]string
 		pending, rules                           []courseRow
 		compareHTML, trend                       string
 	)
@@ -312,17 +312,17 @@ func (h *Handler) renderDashboard(ctx context.Context, w http.ResponseWriter, r 
 			return e
 		}
 		rows, e := tx.QueryContext(ctx,
-			"SELECT received,category,message,image FROM suggestions WHERE status!='cancelled' ORDER BY received DESC, rowid DESC LIMIT 6")
+			"SELECT received,category,message,image,status FROM suggestions WHERE status!='cancelled' ORDER BY received DESC, rowid DESC LIMIT 6")
 		if e != nil {
 			return e
 		}
 		for rows.Next() {
-			var rec, cat, msg, img string
-			if e := rows.Scan(&rec, &cat, &msg, &img); e != nil {
+			var rec, cat, msg, img, st string
+			if e := rows.Scan(&rec, &cat, &msg, &img, &st); e != nil {
 				rows.Close()
 				return e
 			}
-			suggRows = append(suggRows, [4]string{rec, cat, msg, img})
+			suggRows = append(suggRows, [5]string{rec, cat, msg, img, st})
 		}
 		rows.Close()
 		if e := rows.Err(); e != nil {
@@ -385,7 +385,7 @@ func (h *Handler) renderDashboard(ctx context.Context, w http.ResponseWriter, r 
 		list := feedback.SuggestionImages(it[3])
 		label := feedback.SuggestionCategories[it[1]]
 		b.WriteString(`<li class="feedback-entry"><time>` + esc(shortTime(it[0])) + `</time><span class="feedback-kind">` + esc(label) +
-			`</span><p class="feedback-message">` + esc(it[2]) + `</p>`)
+			`</span>` + feedbackStatusBadge(it[4]) + `<p class="feedback-message">` + esc(it[2]) + `</p>`)
 		for _, img := range list {
 			b.WriteString(`<img class="feedback-image" src="` + esc(img) + `" alt="反馈图片" loading="lazy">`)
 		}

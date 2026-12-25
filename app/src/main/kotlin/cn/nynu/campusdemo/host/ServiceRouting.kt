@@ -15,7 +15,7 @@ internal enum class UtilityPresentation { Checking, Failed, Ready }
 
 internal val serviceNames = mapOf("power" to "宿舍电量", "ujing" to "U净洗衣机", "water" to "喝水",
     "catalogue" to "图书馆", "guestCatalogue" to "图书馆", "library" to "图书馆", "ac" to "空调遥控", "cats" to "咪咪", "tasks" to "学习通",
-    "feedback" to "进度反馈", "settings" to "服务设置")
+    "feedback" to "意见反馈", "settings" to "服务设置")
 
 internal enum class CampusServiceSurface { FEATURE, LEARNING, TOOL }
 

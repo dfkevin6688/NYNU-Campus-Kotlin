@@ -107,7 +107,7 @@ fun Density.planPointMarkers(
         var pillTextTopLeft: Offset? = null
         val showNames = selected || highlighted || full < 760f
         if (showNames && p.name.isNotBlank()) {
-            val ink = if (selected) Color.White else palette.label
+            val ink = if (selected) palette.roomSelectInk else palette.label
             val layout = painter.layout(p.name, ink, if (selected) 10.5f else 9.5f, bold = selected || highlighted)
             val padH = 4.dp.toPx()
             val padV = 2.dp.toPx()
@@ -151,7 +151,7 @@ fun DrawScope.drawPointMarkers(plan: List<PlacedPointMarker>, palette: MapPalett
         if (layout != null && pill != null && textTopLeft != null) {
             drawRoundRect(
                 color = when {
-                    m.selected -> palette.selectEdge
+                    m.selected -> palette.selectEdge.copy(alpha = SELECTED_PILL_ALPHA)
                     else -> palette.land.copy(alpha = .9f)
                 },
                 topLeft = pill.topLeft, size = Size(pill.width, pill.height), cornerRadius = corner,
@@ -289,9 +289,9 @@ fun DrawScope.drawRoofMarkers(plan: List<PlacedRoofMarker>, palette: MapPalette)
         val r = (if (m.selected) 6.5f else 5f) * dp
         drawCircle(Color.White, radius = r + 2.2f * dp, center = tip)
         drawCircle(if (m.selected) palette.selectEdge else lineColor, radius = r, center = tip)
-        // 胶囊
+        // 胶囊：选中项半透明，避免整块实色压住底图
         drawRoundRect(
-            color = if (m.selected) palette.selectEdge else palette.land.copy(alpha = .94f),
+            color = if (m.selected) palette.selectEdge.copy(alpha = SELECTED_PILL_ALPHA) else palette.land.copy(alpha = .94f),
             topLeft = pill.topLeft, size = Size(pill.width, pill.height), cornerRadius = corner,
         )
         if (!m.selected) {

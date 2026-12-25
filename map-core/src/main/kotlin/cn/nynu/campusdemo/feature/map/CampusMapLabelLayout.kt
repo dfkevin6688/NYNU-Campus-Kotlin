@@ -466,7 +466,7 @@ fun DrawScope.drawRasterLabels(
     avoidTop: Float,
     avoidBottom: Float,
     reserved: List<Rect>,
-): Pair<TextLayoutResult, Offset>? {
+): TextLayoutResult? {
     val planner = painter.labelPlanner
     val padH = 6.dp.toPx()
     val padV = 3.dp.toPx()
@@ -525,25 +525,10 @@ fun DrawScope.drawRasterLabels(
         }
     }
     planner.finishFrame()
-    // 选中楼名（非屋顶锚点楼栋）：白字深底胶囊，由调用方在公共点/锚点之上绘制。
+    // 选中楼名（非屋顶锚点楼栋）只返回文字排版；胶囊位置由调用方按圆点位置避让后绘制，避免盖住圆点。
     if (selectedBuildingId != 0 && selectedBuildingId !in anchorIds) {
         val label = labels.firstOrNull { it.buildingId != 0 && it.buildingId == selectedBuildingId }
-        if (label != null) {
-            val p = georef.toRasterMeters(label.x, label.y)
-            val sx = MapCameraMath.screenX(p[0], cam, w)
-            val sy = MapCameraMath.screenY(p[1], cam, h)
-            if (sx > -w * 0.5f && sx < w * 1.5f && sy > -h * 0.5f && sy < h * 1.5f) {
-                val layout = painter.layout(label.name, Color.White, 13f, bold = true)
-                val rect = Rect(
-                    sx - layout.size.width / 2f, sy - layout.size.height / 2f,
-                    sx + layout.size.width / 2f, sy + layout.size.height / 2f,
-                )
-                val pill = Rect(rect.left - padH, rect.top - padV, rect.right + padH, rect.bottom + padV)
-                if (labelRectVisible(pill, Rect(0f, avoidTop, w, h - avoidBottom))) {
-                    return layout to Offset(pill.left + padH, pill.top + padV)
-                }
-            }
-        }
+        if (label != null) return painter.layout(label.name, palette.roomSelectInk, 13f, bold = true)
     }
     return null
 }

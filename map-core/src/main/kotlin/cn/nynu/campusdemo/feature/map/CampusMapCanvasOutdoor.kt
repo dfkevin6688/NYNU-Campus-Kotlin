@@ -279,32 +279,40 @@ fun DrawScope.drawRasterScene(
         reserved.add(m.pillRect)
         reserved.add(Rect(Offset(m.tipX, m.tipY), 8.dp.toPx()))
     }
-    val padH = 6.dp.toPx()
-    val padV = 3.dp.toPx()
-    val corner = CornerRadius(7.dp.toPx(), 7.dp.toPx())
     val selectedLabel = drawRasterLabels(
         labels, georef, anchorIds, selectedBuildingId, cam, palette, painter, w, h,
         avoidTop, avoidBottom, reserved,
     )
-    // 无屋顶锚点的普通选中楼栋沿用地面中心圆点 + 选中胶囊
+    // 无屋顶锚点的普通选中楼栋：地面中心圆点 + 选中胶囊。胶囊先按圆点避让选址（上/下+引线），
+    // 圆点最后画，保证任何缩放下都不会被胶囊挡住。
     if (selectedBuildingId != 0 && selectedBuildingId !in anchorIds) {
         val ob = outdoor.buildingById[selectedBuildingId]
         if (ob != null) {
             val c = georef.toRasterMeters(ob.shape.bounds.centerX, ob.shape.bounds.centerY)
-            val cx = MapCameraMath.screenX(c[0], cam, w)
-            val cy = MapCameraMath.screenY(c[1], cam, h)
-            val r = 7.dp.toPx()
-            drawCircle(color = Color.White, radius = r + 2.dp.toPx(), center = Offset(cx, cy))
-            drawCircle(color = palette.selectEdge, radius = r, center = Offset(cx, cy))
-            drawCircle(color = Color.White, radius = r * 0.4f, center = Offset(cx, cy))
-        }
-        selectedLabel?.let { (layout, topLeft) ->
-            val pill = Rect(
-                topLeft.x - padH, topLeft.y - padV,
-                topLeft.x + layout.size.width + padH, topLeft.y + layout.size.height + padV,
-            )
-            drawRoundRect(color = palette.selectEdge, topLeft = pill.topLeft, size = Size(pill.width, pill.height), cornerRadius = corner)
-            drawText(layout, topLeft = topLeft)
+            val dot = Offset(MapCameraMath.screenX(c[0], cam, w), MapCameraMath.screenY(c[1], cam, h))
+            val dp = 1.dp.toPx()
+            val placement = selectedLabel?.let { layout ->
+                placeSelectedLabel(dot, layout.size.width.toFloat(), layout.size.height.toFloat(), w, h, dp, avoidTop, avoidBottom, reserved)
+            }
+            if (placement != null) {
+                val pill = placement.pill
+                val end = Offset(
+                    dot.x.coerceIn(pill.left + 10f * dp, pill.right - 10f * dp),
+                    if (placement.below) pill.top else pill.bottom,
+                )
+                drawLine(Color.White.copy(alpha = .9f), dot, end, strokeWidth = 4f * dp, cap = StrokeCap.Round)
+                drawLine(palette.selectEdge, dot, end, strokeWidth = 1.6f * dp, cap = StrokeCap.Round)
+                drawRoundRect(
+                    color = palette.selectEdge.copy(alpha = SELECTED_PILL_ALPHA),
+                    topLeft = pill.topLeft, size = Size(pill.width, pill.height),
+                    cornerRadius = CornerRadius(7f * dp, 7f * dp),
+                )
+                drawText(selectedLabel, topLeft = placement.textTopLeft)
+            }
+            val r = 7f * dp
+            drawCircle(color = Color.White, radius = r + 2f * dp, center = dot)
+            drawCircle(color = palette.selectEdge, radius = r, center = dot)
+            drawCircle(color = Color.White, radius = r * 0.4f, center = dot)
         }
     }
     // 公共点按 P1 层级覆盖普通标签（选中点/高亮分类优先），屋顶锚点最后画保证不被遮住

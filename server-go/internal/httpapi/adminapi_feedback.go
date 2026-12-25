@@ -19,20 +19,66 @@ func adminSuggestionImages(raw string) []string {
 	return []string{raw}
 }
 
+// adminSuggestionHandled reports whether a suggestion is resolved. "handled"
+// and "dismissed" are the explicit statuses written by adminResolveFeedback;
+// cancelled + non-empty message is the legacy convention from before 0005.
+func adminSuggestionHandled(status, message string) bool {
+	switch status {
+	case "handled", "dismissed":
+		return true
+	case "cancelled":
+		return message != ""
+	}
+	return false
+}
+
+// adminSuggestionClientLabel builds the readable device label shown in the
+// admin console. Rows submitted before 0005 carry no client metadata.
+func adminSuggestionClientLabel(model, version, osVersion string) string {
+	parts := make([]string, 0, 3)
+	for _, part := range []string{model, version, osVersion} {
+		if p := strings.TrimSpace(part); p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 {
+		return "旧版本未上报"
+	}
+	return strings.Join(parts, " · ")
+}
+
+func adminSuggestionClientFields(row map[string]any) map[string]any {
+	model, _ := row["client_model"].(string)
+	version, _ := row["client_version"].(string)
+	osVersion, _ := row["os_version"].(string)
+	label := adminSuggestionClientLabel(model, version, osVersion)
+	return map[string]any{
+		"client_model":   model,
+		"client_version": version,
+		"os_version":     osVersion,
+		"device_label":   label,
+	}
+}
+
 func (s *Server) adminGetFeedbackList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	page, size := adminPage(r)
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	where := "1=1"
 	args := []any{}
-	if status != "" {
+	switch status {
+	case "":
+	case "handled":
+		where = "status IN ('handled','dismissed')"
+	default:
 		where = "status=?"
 		args = append(args, status)
 	}
 	total, _ := adminScalar(ctx, s, "SELECT COUNT(*) FROM suggestions WHERE "+where, args...)
 	args = append(args, size, (page-1)*size)
 	rows, err := adminRows(ctx, s, `
-		SELECT id, received, category, message, device_hash, status, image
+		SELECT id, received, category, message, device_hash, status, image,
+		       client_model, client_version, os_version
 		FROM suggestions WHERE `+where+` ORDER BY received DESC, rowid DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		adminAPIErr(w, 500, "internal_error", "query failed")
@@ -43,13 +89,19 @@ func (s *Server) adminGetFeedbackList(w http.ResponseWriter, r *http.Request) {
 		raw, _ := row["image"].(string)
 		msg, _ := row["message"].(string)
 		dev, _ := row["device_hash"].(string)
+		st, _ := row["status"].(string)
 		images := adminSuggestionImages(raw)
-		items = append(items, map[string]any{
+		item := map[string]any{
 			"id": row["id"], "created_at": row["received"], "category": row["category"],
 			"message_excerpt": adminExcerpt(msg, 280), "images_count": len(images),
-			"device_label": "device-" + adminHashPrefix(dev), "handled": row["status"] == "cancelled",
-			"status": row["status"],
-		})
+			"handled":     adminSuggestionHandled(st, msg),
+			"status":      st,
+			"device_code": "device-" + adminHashPrefix(dev),
+		}
+		for k, v := range adminSuggestionClientFields(row) {
+			item[k] = v
+		}
+		items = append(items, item)
 	}
 	adminAPIJSON(w, 200, map[string]any{"total": total, "page": page, "page_size": size, "items": items})
 }
@@ -63,7 +115,8 @@ func adminHashPrefix(h string) string {
 
 func (s *Server) adminGetFeedback(w http.ResponseWriter, r *http.Request, id string) {
 	rows, err := adminRows(r.Context(), s, `
-		SELECT id, received, category, message, device_hash, status, image
+		SELECT id, received, category, message, device_hash, status, image,
+		       client_model, client_version, os_version
 		FROM suggestions WHERE id=?`, id)
 	if err != nil {
 		adminAPIErr(w, 500, "internal_error", "query failed")
@@ -76,11 +129,16 @@ func (s *Server) adminGetFeedback(w http.ResponseWriter, r *http.Request, id str
 	row := rows[0]
 	raw, _ := row["image"].(string)
 	dev, _ := row["device_hash"].(string)
+	msg, _ := row["message"].(string)
+	st, _ := row["status"].(string)
 	delete(row, "device_hash")
 	delete(row, "image")
-	row["device_label"] = "device-" + adminHashPrefix(dev)
+	row["device_code"] = "device-" + adminHashPrefix(dev)
+	for k, v := range adminSuggestionClientFields(row) {
+		row[k] = v
+	}
 	row["images"] = adminSuggestionImages(raw)
-	row["handled"] = fmtAny(row["status"]) == "cancelled"
+	row["handled"] = adminSuggestionHandled(st, msg)
 	adminAPIJSON(w, 200, map[string]any{"feedback": row})
 }
 

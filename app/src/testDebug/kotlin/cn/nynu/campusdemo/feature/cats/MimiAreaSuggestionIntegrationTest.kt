@@ -21,6 +21,10 @@ class MimiAreaSuggestionIntegrationTest {
         assertNull(mimiUploadSuggestArea(gps(32.978, 112.4787, 60.0)))
         assertNull(mimiUploadSuggestArea(gps(32.982, 112.468, 5.0)))
         assertNull(mimiUploadSuggestArea(gps(32.978, 112.483, 51.0)))
-        assertNull(mimiUploadSuggestArea(gps(32.978, 112.483, null)))
+        // 相机 EXIF 缺失精度时按 50 米保守估算：区域内部仍可自动判区，近边界/校外仍为 null。
+        assertEquals(MimiUploadArea.Central, mimiUploadSuggestArea(gps(32.978, 112.483, null)))
+        assertNull(mimiUploadSuggestArea(gps(32.978, 112.4790, null)))
+        assertEquals(MimiUploadArea.West, mimiUploadSuggestArea(gps(32.97554, 112.47514, null)))
+        assertNull(mimiUploadSuggestArea(gps(32.978, 112.468, null)))
     }
 }

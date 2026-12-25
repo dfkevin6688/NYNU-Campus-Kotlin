@@ -422,4 +422,19 @@ class FeedbackFlowTest {
         assertTrue(flow.state.value.sent)
         assertFalse(flow.state.value.busy)
     }
+
+    @Test
+    fun clientMetadataIsReadableBoundedAndSanitized() {
+        assertEquals("HUAWEI CLS-AL30", feedbackClientModel(" HUAWEI ", " CLS-AL30 "))
+        assertEquals("HUAWEI P30", feedbackClientModel("HUAWEI", "HUAWEI P30"))
+        assertEquals("CLS-AL30", feedbackClientModel("", "CLS-AL30"))
+        assertEquals("0.2.5 (9)", feedbackClientVersion("0.2.5", 9))
+        assertEquals("9", feedbackClientVersion(null, 9))
+        assertEquals("Android 12 (API 31)", feedbackOsVersion("12", 31))
+        assertEquals("Android (API 31)", feedbackOsVersion(" ", 31))
+        assertEquals("a b c d", feedbackClientText(" a\u0000b\n\tc  d ", 64))
+        assertTrue(feedbackClientModel("m".repeat(200), "x").length == FEEDBACK_CLIENT_MODEL_MAX)
+        assertTrue(feedbackClientVersion("v".repeat(200), 9).length == FEEDBACK_CLIENT_VERSION_MAX)
+        assertTrue(feedbackOsVersion("9".repeat(200), 31).length == FEEDBACK_OS_VERSION_MAX)
+    }
 }

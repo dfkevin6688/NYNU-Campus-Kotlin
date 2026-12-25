@@ -46,6 +46,7 @@ var v1Routes = map[string]v1RouteMeta{
 	"/v1/feedback":               {40, size24k},
 	"/v1/suggestions":            {24, size4m},
 	"/v1/suggestions/cancel":     {24, size24k},
+	"/v1/suggestions/mine":       {60, size24k},
 	"/v1/error-report":           {20, size32k},
 	"/v1/device":                 {40, size24k},
 	"/v1/cats/photos":            {12, size2_5m},
@@ -367,6 +368,14 @@ func (s *Server) v1Post(w http.ResponseWriter, r *http.Request) {
 
 	case "/v1/suggestions/cancel":
 		res, err := s.fb.CancelSuggestion(ctx, data)
+		if err != nil {
+			s.v1Failure(w, r, route, err)
+			return
+		}
+		reply(200, res)
+
+	case "/v1/suggestions/mine":
+		res, err := s.fb.ListSuggestions(ctx, data)
 		if err != nil {
 			s.v1Failure(w, r, route, err)
 			return

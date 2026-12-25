@@ -15,6 +15,19 @@ import (
 	"nynu-campus/server-go/internal/feedback"
 )
 
+func feedbackStatusBadge(status string) string {
+	label, class := "待处理", "pending"
+	switch status {
+	case "handled":
+		label, class = "已处理", "approved"
+	case "dismissed":
+		label, class = "已忽略", "approved"
+	case "cancelled":
+		label, class = "已撤销", "pending"
+	}
+	return `<span class="badge ` + class + `">` + label + `</span>`
+}
+
 // ---------------------------------------------------------------------------
 // /admin/feedback
 // ---------------------------------------------------------------------------
@@ -25,7 +38,7 @@ func (h *Handler) renderFeedback(ctx context.Context, w http.ResponseWriter, r *
 		category = ""
 	}
 	var total int
-	type row struct{ received, category, message, image string }
+	type row struct{ received, category, message, image, status string }
 	var rows []row
 	err := h.db.Read(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		base := "FROM suggestions WHERE status!='cancelled'"
@@ -37,7 +50,7 @@ func (h *Handler) renderFeedback(ctx context.Context, w http.ResponseWriter, r *
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) "+base, args...).Scan(&total); err != nil {
 			return err
 		}
-		q := "SELECT received,category,message,image " + base + " ORDER BY received DESC, rowid DESC LIMIT 500"
+		q := "SELECT received,category,message,image,status " + base + " ORDER BY received DESC, rowid DESC LIMIT 500"
 		res, err := tx.QueryContext(ctx, q, args...)
 		if err != nil {
 			return err
@@ -45,7 +58,7 @@ func (h *Handler) renderFeedback(ctx context.Context, w http.ResponseWriter, r *
 		defer res.Close()
 		for res.Next() {
 			var it row
-			if err := res.Scan(&it.received, &it.category, &it.message, &it.image); err != nil {
+			if err := res.Scan(&it.received, &it.category, &it.message, &it.image, &it.status); err != nil {
 				return err
 			}
 			rows = append(rows, it)
@@ -59,7 +72,7 @@ func (h *Handler) renderFeedback(ctx context.Context, w http.ResponseWriter, r *
 	list.WriteString(`<ul class="feedback-list" aria-label="应用功能反馈">`)
 	for _, it := range rows {
 		label := feedback.SuggestionCategories[it.category]
-		list.WriteString(`<li class="feedback-entry"><time>` + esc(shortTime(it.received)) + `</time><span class="feedback-kind">` + esc(label) + `</span><p class="feedback-message">` + esc(it.message) + `</p>`)
+		list.WriteString(`<li class="feedback-entry"><time>` + esc(shortTime(it.received)) + `</time><span class="feedback-kind">` + esc(label) + `</span>` + feedbackStatusBadge(it.status) + `<p class="feedback-message">` + esc(it.message) + `</p>`)
 		for _, img := range feedback.SuggestionImages(it.image) {
 			list.WriteString(`<img class="feedback-image" src="` + esc(img) + `" alt="反馈图片" loading="lazy">`)
 		}

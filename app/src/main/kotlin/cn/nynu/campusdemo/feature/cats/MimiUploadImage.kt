@@ -154,28 +154,82 @@ internal fun jpegHasNoPrivateMetadata(bytes: ByteArray): Boolean {
     if (n < 4) return false
     fun u(index: Int) = bytes[index].toInt() and 0xFF
     if (u(0) != 0xFF || u(1) != 0xD8) return false
-    if (u(n - 2) != 0xFF || u(n - 1) != 0xD9) return false
+    var end = n
+    // 部分厂商编码器会在 EOI 后补 0 字节填充，允许尾随 0。
+    while (end > 2 && u(end - 1) == 0x00) end--
+    if (end < 4 || u(end - 2) != 0xFF || u(end - 1) != 0xD9) return false
     var i = 2
-    while (i < n) {
+    while (i < end) {
         if (u(i) != 0xFF) return false
-        while (i < n && u(i) == 0xFF) i++
-        if (i >= n) return false
+        while (i < end && u(i) == 0xFF) i++
+        if (i >= end) return false
         val marker = u(i)
         i++
         if (marker == 0xD9) return true
         if (marker == 0x01 || marker in 0xD0..0xD7) continue
         if (marker == 0xDA) return true
-        if (i + 1 >= n) return false
+        if (i + 1 >= end) return false
         val len = (u(i) shl 8) or u(i + 1)
-        if (len < 2 || i + len > n) return false
+        if (len < 2 || i + len > end) return false
         when (marker) {
             0xE0 -> Unit // APP0 JFIF 允许
-            in 0xE1..0xEF, 0xFE -> return false // EXIF/XMP/ICC 等 APPn 与 COM 注释均不沿用
+            0xE2 -> if (!segmentStartsWith(bytes, i + 2, len - 2, "ICC_PROFILE\u0000")) return false
+            0xEE -> if (!segmentStartsWith(bytes, i + 2, len - 2, "Adobe")) return false
+            in 0xE1..0xEF, 0xFE -> return false // EXIF/XMP/其他 APPn 与 COM 注释均判定为含私有元数据
             else -> Unit
         }
         i += len
     }
     return false
+}
+
+private fun segmentStartsWith(bytes: ByteArray, offset: Int, length: Int, tag: String): Boolean {
+    val expected = tag.toByteArray(Charsets.US_ASCII)
+    if (length < expected.size || offset < 0 || offset + expected.size > bytes.size) return false
+    for (k in expected.indices) if (bytes[offset + k] != expected[k]) return false
+    return true
+}
+
+/**
+ * 去掉压缩图片中的非 JFIF 段（APP1–APP15、COM），只保留 SOI/APP0 JFIF 与后续编码段、SOS/EOI。
+ * 用于压缩后做一次脱敏：即使厂商编码器写入 ICC/Adobe/私有 APP 段，最终上传字节也不含任何元数据。
+ * 解析异常时原样返回，再由上传队列的统一校验拦截。
+ */
+internal fun stripJpegMetadataSegments(bytes: ByteArray): ByteArray {
+    val n = bytes.size
+    if (n < 4) return bytes
+    fun u(index: Int) = bytes[index].toInt() and 0xFF
+    if (u(0) != 0xFF || u(1) != 0xD8) return bytes
+    val out = ByteArrayOutputStream(n)
+    out.write(0xFF); out.write(0xD8)
+    var i = 2
+    while (i < n) {
+        if (u(i) != 0xFF) return bytes
+        val start = i
+        while (i < n && u(i) == 0xFF) i++
+        if (i >= n) return bytes
+        val marker = u(i)
+        i++
+        if (marker == 0xD9) {
+            out.write(bytes, start, i - start)
+            return out.toByteArray()
+        }
+        if (marker == 0x01 || marker in 0xD0..0xD7) {
+            out.write(bytes, start, i - start)
+            continue
+        }
+        if (marker == 0xDA) {
+            out.write(bytes, start, n - start)
+            return out.toByteArray()
+        }
+        if (i + 1 >= n) return bytes
+        val len = (u(i) shl 8) or u(i + 1)
+        if (len < 2 || i + len > n) return bytes
+        // 只丢弃元数据段：APP1–APP15 与 COM；APP0(JFIF)、DQT、SOF、DHT、DRI 等编码必需段必须原样保留。
+        if (marker != 0xFE && marker !in 0xE1..0xEF) out.write(bytes, start, i + len - start)
+        i += len
+    }
+    return bytes
 }
 
 private fun orientationOf(source: ExifInterface): Int =
@@ -233,19 +287,53 @@ internal fun readMimiUploadCapture(context: Context, uri: Uri): MimiUploadCaptur
     if (uri.scheme != "content") return MimiUploadCapture()
     return try {
         val resolver = context.contentResolver
-        val exif = resolver.openInputStream(uri)?.use { ExifInterface(it) }
-        if (exif == null) MimiUploadCapture() else {
-            val time = mimiUploadCapturedAt(
+        val exif = resolver.openInputStream(uri)?.use { ExifInterface(it) } ?: return MimiUploadCapture()
+        val blank = { value: String? -> value.isNullOrBlank() }
+        // 多厂商兼容：优先原始时间，其次数字化时间，再次基础 DateTime；偏移按 Original/Digitized/OffsetTime 顺序，
+        // 都没有时先用 GPS UTC 差值推导，仍不行按设备当前时区兜底。
+        val time = runCatching {
+            val original = listOf(
                 exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
+                exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED),
+                exif.getAttribute(ExifInterface.TAG_DATETIME),
+            ).firstOrNull { !blank(it) }
+            val explicitOffset = listOf(
                 exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL),
-            )
+                exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED),
+                exif.getAttribute(ExifInterface.TAG_OFFSET_TIME),
+            ).firstOrNull { !blank(it) }
+            val explicit = explicitOffset?.let { mimiUploadCapturedAt(original, it) }
+            explicit ?: run {
+                val derived = mimiUploadDerivedOffset(
+                    original,
+                    exif.getAttribute(ExifInterface.TAG_GPS_DATESTAMP),
+                    exif.getAttribute(ExifInterface.TAG_GPS_TIMESTAMP),
+                )
+                val offset = derived ?: original
+                    ?.trim { it <= ' ' || it == '\u0000' }
+                    ?.let { mimiParseExifLocalDateTime(it) }
+                    ?.let { mimiUploadDeviceOffset(it) }
+                mimiUploadCapturedAt(original, offset)
+            }
+        }.getOrNull()
+        val gps = runCatching {
             val location = FloatArray(2)
-            val gps = if (exif.getLatLong(location)) {
+            val base = if (exif.getLatLong(location)) {
+                MimiUploadGps.read(location[0].toDouble(), location[1].toDouble(), null)
+            } else {
+                mimiUploadGpsFromExifText(
+                    exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE),
+                    exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE_REF),
+                    exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE),
+                    exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF),
+                )
+            }
+            base?.let { parsed ->
                 val accuracy = readMimiExifAccuracyMeters(context, uri, exif)
-                MimiUploadGps.read(location[0].toDouble(), location[1].toDouble(), accuracy)
-            } else null
-            MimiUploadCapture(time, gps)
-        }
+                if (accuracy != null) parsed.copy(accuracyMeters = accuracy) else parsed
+            }
+        }.getOrNull()
+        MimiUploadCapture(time, gps)
     } catch (_: Exception) {
         MimiUploadCapture()
     }
@@ -253,7 +341,7 @@ internal fun readMimiUploadCapture(context: Context, uri: Uri): MimiUploadCaptur
 
 private fun readMimiExifAccuracyMeters(context: Context, uri: Uri, exif: ExifInterface): Double? {
     runCatching {
-        exif.getAttribute("GPSHPositioningError")?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        mimiUploadParseRational(exif.getAttribute("GPSHPositioningError"))
     }.getOrNull()?.let { return it }
     return runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -323,7 +411,7 @@ private suspend fun readUploadImageFromUri(
         oriented = applyExifOrientation(decoded, exif)
         val encoded = encodeUploadBitmap(oriented, policy, live) ?: return@withContext null
         if (!live()) return@withContext null
-        encodeUploadDataUrl(encoded.bytes)
+        encodeUploadDataUrl(stripJpegMetadataSegments(encoded.bytes))
     } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
         throw cancelled
     } catch (_: Exception) {
@@ -377,7 +465,7 @@ internal suspend fun readMimiDataUrlUploadImage(
         oriented = applyExifOrientation(decoded, exif)
         val encoded = encodeUploadBitmap(oriented, MIMI_UPLOAD_POLICY, live) ?: return@withContext null
         if (!live()) return@withContext null
-        encodeUploadDataUrl(encoded.bytes)
+        encodeUploadDataUrl(stripJpegMetadataSegments(encoded.bytes))
     } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
         throw cancelled
     } catch (_: Exception) {

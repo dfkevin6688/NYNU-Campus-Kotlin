@@ -36,6 +36,12 @@ object PointGroups {
     fun groupOf(typeId: String): PointGroup? = byType[typeId]
     fun groupById(id: String?): PointGroup? = groups.firstOrNull { it.id == id }
 
+    /** 规整持久化/外部传入的分组 id：丢弃未知项并按声明顺序输出；空集表示“全部”。 */
+    fun validFilterIds(raw: Collection<String>?): Set<String> {
+        if (raw.isNullOrEmpty()) return emptySet()
+        return groups.filter { it.id in raw }.mapTo(LinkedHashSet()) { it.id }
+    }
+
     /** 该点是否进入搜索/分类列表：遵循原始 search 标记，并排除未归类类型。 */
     fun indexable(point: PublicPoint): Boolean = point.searchable && groupOf(point.typeId) != null
 

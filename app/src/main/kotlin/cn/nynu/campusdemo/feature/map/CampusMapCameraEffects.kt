@@ -158,17 +158,22 @@ internal fun MapCameraEffects(
         if (rasterMode && cur.scale > maxScale) controller.snap(MapCameraOwner.SELECTION, cur.copy(scale = maxScale), force = true)
     }
 
-    val framingSelection = listOf(state.zone, state.selectedBuildingId, state.selectedPointId, state.selectedPkg, state.floorLevel)
+    val framingSelection = MapFramingSelection(
+        state.zone, state.selectedBuildingId, state.selectedPointId, state.selectedPkg, state.floorLevel, state.selectedPanoramaId,
+    )
     var framedSelection by remember { mutableStateOf(framingSelection) }
     // 分区、选中楼栋、楼层、底图模式、横竖屏变化时飞到对应视野（坐标系/布局切换直接吸附）
     LaunchedEffect(state.zone, state.selectedBuildingId, state.selectedPointId, state.floorLevel, floor != null, sc.fitCamera, rasterMode, sc.wide, obliqueReady) {
         // 路线展示期间保持路线全览优先级（由下方路线适配 effect 控制相机）
         if (state.navRoute?.ok == true && floor == null) { controller.ready = true; return@LaunchedEffect }
         val fit = sc.fitCamera ?: return@LaunchedEffect
-        val selectionChanged = framedSelection != framingSelection
+        val previous = framedSelection
+        val selectionChanged = previous != framingSelection
+        // 点空白 / 卡片 ✕ / 返回键取消选中：保持当前视角，不缩回分区取景。
+        val clearedOnly = previous.clearedSelection(framingSelection)
         framedSelection = framingSelection
         val zoneRestored = savedBrowse == null || state.zone == savedBrowse.zone
-        val canRestore = !view.restoredBrowse && savedBrowse != null && !directedLaunch && zoneRestored &&
+        val canRestore = !view.restoredBrowse && savedBrowse != null && !directedLaunch && zoneRestored && !clearedOnly &&
             floor == null && state.selectedBuildingId == 0 && state.selectedPointId == 0 &&
             savedBrowse.preferVector == preferVector && rasterMode == !savedBrowse.preferVector &&
             (preferVector || (obliqueReady == true && georef != null))
@@ -183,6 +188,9 @@ internal fun MapCameraEffects(
             controller.ready = true
             view.activeRaster = rasterMode
             view.activeWide = sc.wide
+        } else if (clearedOnly) {
+            // 把相机标记为手动：分区筛选栏重新出现会改变取景框，但不应再自动拉走视角。
+            controller.snapManual(camera.value)
         } else if (camera.value != fit && (selectionChanged || controller.activeOwner != MapCameraOwner.MANUAL)) {
             controller.request(MapCameraOwner.SELECTION, fit, 240)
         }

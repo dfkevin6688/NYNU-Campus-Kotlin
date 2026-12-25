@@ -32,6 +32,11 @@ var SuggestionCategories = map[string]string{
 const (
 	suggestionImagePrefix = "data:image/jpeg;base64,"
 	suggestionMaxImages   = 5
+	// Display-only client metadata sent by the app. Values are sanitised and
+	// truncated; they never take part in ownership, auth or rate limiting.
+	suggestionClientModelMax   = 64
+	suggestionClientVersionMax = 32
+	suggestionOSVersionMax     = 40
 )
 
 var (
@@ -116,6 +121,32 @@ func jsonKeySet(m map[string]any) map[string]struct{} {
 	return out
 }
 
+// suggestionClientField reads an optional display-metadata string, strips
+// control characters, trims and truncates it to maxRunes. Missing/null means
+// "not reported"; non-strings are rejected like other malformed fields.
+func suggestionClientField(data map[string]any, key string, maxRunes int) (string, error) {
+	raw, ok := data[key]
+	if !ok || raw == nil {
+		return "", nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return "", invalid("format")
+	}
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	runes := []rune(s)
+	if len(runes) > maxRunes {
+		s = string(runes[:maxRunes])
+	}
+	return strings.TrimSpace(s), nil
+}
+
 // SaveSuggestion mirrors save_suggestion. data is the decoded JSON body.
 func (s *Service) SaveSuggestion(ctx context.Context, data map[string]any) error {
 	if data == nil {
@@ -133,7 +164,10 @@ func (s *Service) SaveSuggestion(ctx context.Context, data map[string]any) error
 		return invalid("format")
 	}
 	for k := range keys {
-		if k != "id" && k != "category" && k != "message" && k != "token" && k != "image" && k != "images" {
+		switch k {
+		case "id", "category", "message", "token", "image", "images",
+			"client_model", "client_version", "os_version":
+		default:
 			return invalid("format")
 		}
 	}
@@ -194,6 +228,18 @@ func (s *Service) SaveSuggestion(ctx context.Context, data map[string]any) error
 	if err != nil {
 		return err
 	}
+	clientModel, err := suggestionClientField(data, "client_model", suggestionClientModelMax)
+	if err != nil {
+		return err
+	}
+	clientVersion, err := suggestionClientField(data, "client_version", suggestionClientVersionMax)
+	if err != nil {
+		return err
+	}
+	osVersion, err := suggestionClientField(data, "os_version", suggestionOSVersionMax)
+	if err != nil {
+		return err
+	}
 	message = strings.ReplaceAll(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\r", "\n")
 	return s.DB.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		retired, err := retiredDigest(ctx, tx, owner)
@@ -204,17 +250,18 @@ func (s *Service) SaveSuggestion(ctx context.Context, data map[string]any) error
 			return apierr.Forbidden("device blocked")
 		}
 		if _, err := tx.ExecContext(ctx,
-			"INSERT OR IGNORE INTO suggestions(id,received,category,message,device_hash,image) VALUES (?,?,?,?,?,?)",
-			key, apputil.IsoNow(), category, message, owner, image); err != nil {
+			"INSERT OR IGNORE INTO suggestions(id,received,category,message,device_hash,image,client_model,client_version,os_version) VALUES (?,?,?,?,?,?,?,?,?)",
+			key, apputil.IsoNow(), category, message, owner, image, clientModel, clientVersion, osVersion); err != nil {
 			return err
 		}
-		var sCategory, sMessage, sOwner, sImage string
+		var sCategory, sMessage, sOwner, sImage, sModel, sVersion, sOS string
 		if err := tx.QueryRowContext(ctx,
-			"SELECT category,message,device_hash,image FROM suggestions WHERE id=?", key).
-			Scan(&sCategory, &sMessage, &sOwner, &sImage); err != nil {
+			"SELECT category,message,device_hash,image,client_model,client_version,os_version FROM suggestions WHERE id=?", key).
+			Scan(&sCategory, &sMessage, &sOwner, &sImage, &sModel, &sVersion, &sOS); err != nil {
 			return err
 		}
-		if sCategory != category || sMessage != message || sOwner != owner || sImage != image {
+		if sCategory != category || sMessage != message || sOwner != owner || sImage != image ||
+			sModel != clientModel || sVersion != clientVersion || sOS != osVersion {
 			return invalid("submission id already used")
 		}
 		return nil
@@ -262,6 +309,70 @@ func (s *Service) CancelSuggestion(ctx context.Context, data map[string]any) (ma
 		return nil, err
 	}
 	return map[string]any{"accepted": true}, nil
+}
+
+// ListSuggestions returns the caller's own submissions, newest first. The
+// token is the same anonymous credential used for submit/cancel; only its hash
+// is compared against device_hash, so the server still stores no raw token.
+// The public status collapses the admin's internal states into pending /
+// handled / cancelled (cancelled with an empty message means the author
+// withdrew it before review).
+func (s *Service) ListSuggestions(ctx context.Context, data map[string]any) (map[string]any, error) {
+	if data == nil || len(data) != 1 {
+		return nil, invalid("format")
+	}
+	token, ok := data["token"]
+	if !ok {
+		return nil, invalid("format")
+	}
+	owner, err := SuggestionOwner(token)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]any, 0)
+	err = s.DB.Read(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		retired, err := retiredDigest(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		if retired {
+			return apierr.Forbidden("device blocked")
+		}
+		rows, err := tx.QueryContext(ctx,
+			"SELECT id,received,category,message,status,image FROM suggestions WHERE device_hash=? ORDER BY received DESC, rowid DESC LIMIT 100", owner)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, received, category, message, status, image string
+			if err := rows.Scan(&id, &received, &category, &message, &status, &image); err != nil {
+				return err
+			}
+			state := "pending"
+			switch status {
+			case "cancelled":
+				if message == "" {
+					state = "cancelled"
+				} else {
+					// Legacy rows stored "handled" as cancelled + non-empty message.
+					state = "handled"
+				}
+			case "handled", "dismissed":
+				state = "handled"
+			}
+			items = append(items, map[string]any{
+				"id": id, "received": received, "category": category,
+				"message": message, "status": state,
+				"images": len(SuggestionImages(image)),
+			})
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": items}, nil
 }
 
 func retiredDigest(ctx context.Context, tx *sql.Tx, digest string) (bool, error) {

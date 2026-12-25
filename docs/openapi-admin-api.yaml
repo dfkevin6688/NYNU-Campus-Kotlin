@@ -30,6 +30,8 @@ paths:
                   csrf_token: { type: string }
                   service_version: { type: string }
                   feedback_total: { type: integer }
+                  pending_feedback: { type: integer }
+                  handled_feedback: { type: integer }
                   pending_reviews: { type: integer }
                   pending_photo_reviews: { type: integer }
                   pending_appeals: { type: integer }
@@ -252,7 +254,7 @@ paths:
     get:
       summary: 反馈列表（正文摘要，不含 device_hash）
       parameters:
-        - { name: status, in: query, schema: { type: string, enum: [pending, cancelled] } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, handled, dismissed, cancelled] } }
         - { name: page, in: query, schema: { type: integer, default: 1 } }
         - { name: page_size, in: query, schema: { type: integer, maximum: 100, default: 20 } }
       responses:

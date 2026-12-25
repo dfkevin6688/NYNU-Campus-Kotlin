@@ -942,7 +942,13 @@ func TestSightingMigrationBackfillAndRollback(t *testing.T) {
 	seed(`INSERT INTO cat_photos(photo_id,cat_id,device_hash,original_path,thumb_path,caption,status,created_at,reviewed_at)
 		VALUES (?,?,?,?,?,?,?,?,?)`, pidNormal, "legacy-cat", "d", "original/b.jpg", "thumb/b.jpg", "普通说明", "approved",
 		"2026-01-01T00:00:00+08:00", "2026-01-01T00:00:00+08:00")
-	applied, err := database.Migrate(ctx, db)
+	var only4 []database.Migration
+	for _, m := range list {
+		if m.Version == 4 {
+			only4 = append(only4, m)
+		}
+	}
+	applied, err := database.MigrateFS(ctx, db, only4)
 	if err != nil || len(applied) != 1 || applied[0] != 4 {
 		t.Fatalf("migrate 4: %v applied=%v", err, applied)
 	}
@@ -1013,7 +1019,7 @@ func TestSightingMigrationBackfillAndRollback(t *testing.T) {
 		t.Fatalf("rollback exec: %v", err)
 	}
 	checkObjects("rolled back", 3, 0, true, 0)
-	applied, err = database.Migrate(ctx, db)
+	applied, err = database.MigrateFS(ctx, db, only4)
 	if err != nil || len(applied) != 1 || applied[0] != 4 {
 		t.Fatalf("re-apply 4: %v applied=%v", err, applied)
 	}

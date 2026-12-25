@@ -65,7 +65,7 @@ var v2Ops = map[string]bool{
 var v1Routes = map[string]bool{
 	"/v1/update": true, "/v1/kotlin/update": true, "/v1/rules": true,
 	"/v1/stats": true, "/v1/feedback": true, "/v1/suggestions": true,
-	"/v1/suggestions/cancel": true, "/v1/error-report": true, "/v1/device": true,
+	"/v1/suggestions/cancel": true, "/v1/suggestions/mine": true, "/v1/error-report": true, "/v1/device": true,
 	"/v1/cats/photos": true, "/v1/cats/submissions": true, "/v1/cats/photo/cancel": true,
 	"/v1/cats/note": true, "/v1/cats/catalog": true, "/v1/cats/updates": true,
 	"/v1/cats/photo": true, "/v1/cats/preview": true, "/v1/cats/photo/delete": true,

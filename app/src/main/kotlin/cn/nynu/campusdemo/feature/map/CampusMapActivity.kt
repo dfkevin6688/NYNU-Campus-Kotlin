@@ -26,6 +26,12 @@ class CampusMapActivity : ComponentActivity() {
         const val EXTRA_TARGET = "campus_map_target"
         internal const val EXTRA_ZONE = "campus_map_zone"
         const val MAX_TARGET_LENGTH = 64
+        /** 选点模式：只显示地图，点击放置标记，确认后以 [RESULT_LAT]/[RESULT_LON] 返回 WGS84 坐标。 */
+        const val EXTRA_PICK_LOCATION = "campus_map_pick_location"
+        const val EXTRA_PICK_LAT = "campus_map_pick_lat"
+        const val EXTRA_PICK_LON = "campus_map_pick_lon"
+        const val RESULT_LAT = "campus_map_pick_result_lat"
+        const val RESULT_LON = "campus_map_pick_result_lon"
     }
 
     private val vm: CampusMapViewModel by viewModels()
@@ -49,13 +55,23 @@ class CampusMapActivity : ComponentActivity() {
         enableEdgeToEdge()
         val target = intent?.getStringExtra(EXTRA_TARGET)?.trim()?.take(MAX_TARGET_LENGTH)?.takeIf { it.isNotEmpty() }
         val region = CampusMapRegion.fromZoneId(intent?.getStringExtra(EXTRA_ZONE))
+        val pickLocation = intent?.getBooleanExtra(EXTRA_PICK_LOCATION, false) == true
+        val pickLat = intent?.getDoubleExtra(EXTRA_PICK_LAT, Double.NaN)?.takeIf { it.isFinite() }
+        val pickLon = intent?.getDoubleExtra(EXTRA_PICK_LON, Double.NaN)?.takeIf { it.isFinite() }
         setContent {
             ServiceTheme {
                 val lightBackground = MaterialTheme.colorScheme.background.luminance() > .45f
                 CampusWindowTheme.SystemBars(dark = !lightBackground)
                 CampusServiceEntrance {
                     Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
-                        CampusMapRoute(vm, target, region) { finish() }
+                        CampusMapRoute(
+                            vm, target, region, onClose = { finish() },
+                            pickLocation = pickLocation, pickLat = pickLat, pickLon = pickLon,
+                            onPickConfirm = if (pickLocation) { { lat, lon ->
+                                setResult(RESULT_OK, android.content.Intent().putExtra(RESULT_LAT, lat).putExtra(RESULT_LON, lon))
+                                finish()
+                            } } else null,
+                        )
                     }
                 }
             }

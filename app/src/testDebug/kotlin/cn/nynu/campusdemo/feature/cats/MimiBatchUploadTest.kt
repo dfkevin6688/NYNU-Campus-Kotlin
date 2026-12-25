@@ -81,6 +81,41 @@ class MimiBatchUploadTest {
         assertNull(mimiUploadCapturedAt("2026-12-23 19:20:00", "+08:00"))
     }
 
+    @Test fun multiVendorExifTimeAndGpsVariantsAreAccepted() {
+        // 单位数月/日/时 + 不同厂商 GPS 文本格式
+        assertNotNull(mimiParseExifLocalDateTime("2026:1:5 9:05:00"))
+        assertEquals("2026-01-05T09:05:00+08:00", mimiUploadCapturedAt("2026:1:5 9:05:00", "+08:00"))
+        assertEquals("+08:00", mimiUploadDerivedOffset("2026:1:5 9:05:00", "2026:1:5", "1:05:00"))
+        // GPS 日期缺失时按当天时间差回绕
+        assertEquals("+08:00", mimiUploadDerivedOffset("2026:12:25 16:00:00", null, "8:0:0"))
+        // 设备时区兜底（DST 无关的固定偏移）
+        assertEquals("+08:00", mimiUploadDeviceOffset(java.time.LocalDateTime.of(2026, 12, 25, 16, 0), java.time.ZoneId.of("Asia/Shanghai")))
+        assertEquals("-04:00", mimiUploadDeviceOffset(java.time.LocalDateTime.of(2026, 7, 1, 12, 0), java.time.ZoneId.of("America/New_York")))
+        // 厂商 GPS 属性文本：有理数度分秒 / 逗号分隔 / 十进制度
+        assertEquals(32.97554016, mimiUploadParseGpsDegrees("32/1,58/1,31.94458/1")!!, 1e-7)
+        assertEquals(112.47514343, mimiUploadParseGpsDegrees("112,28,30.516357")!!, 1e-7)
+        assertEquals(32.97554, mimiUploadParseGpsDegrees("32.97554")!!, 1e-7)
+        val parsed = mimiUploadGpsFromExifText("32/1,58/1,31.94458/1", "N", "112/1,28/1,30.516357/1", "E")
+        assertNotNull(parsed)
+        assertEquals(32.97554, parsed!!.latitude, 1e-5)
+        assertEquals(112.47514, parsed.longitude, 1e-5)
+        assertEquals(-33.86, mimiUploadGpsFromExifText("33/1,51/1,36/1", "S", "151/1,12/1,36/1", "W")!!.latitude, 1e-6)
+        assertEquals(5.5, mimiUploadParseRational("11/2")!!, 1e-9)
+        assertNull(mimiUploadParseRational("0/0"))
+    }
+
+    @Test fun missingExifOffsetIsDerivedFromGpsUtcTimestamp() {
+        assertEquals("+08:00", mimiUploadDerivedOffset("2026:12:25 16:00:45", "2026:12:25", "08:00:45"))
+        assertEquals("-05:00", mimiUploadDerivedOffset("2026:12:25 11:00:00", "2026:12:25", "16:00:00"))
+        assertEquals("+00:00", mimiUploadDerivedOffset("2026:12:25 08:00:00", "2026:12:25", "08:00:00"))
+        assertEquals("+08:00", mimiUploadDerivedOffset("2026:12:25 16:00:00", null, "08:00:00"))
+        assertNull(mimiUploadDerivedOffset("2026:12:25 16:00:00", "2026:12:25", null))
+        assertNull(mimiUploadDerivedOffset("bad time", "2026:12:25", "08:00:00"))
+        assertNull(mimiUploadDerivedOffset("2026:12:25 23:00:00", "2026:12:25", "08:00:00"))
+        val offset = mimiUploadDerivedOffset("2026:12:25 16:00:45", "2026:12:25", "08:00:45")
+        assertEquals("2026-12-25T16:00:45+08:00", mimiUploadCapturedAt("2026:12:25 16:00:45", offset))
+    }
+
     @Test fun gpsValidationRejectsNonFiniteAndOutOfRangeValues() {
         assertNotNull(MimiUploadGps.read(-90.0, 180.0, null))
         assertNull(MimiUploadGps.read(90.1, 0.0, 5.0))

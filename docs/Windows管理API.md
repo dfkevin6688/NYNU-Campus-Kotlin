@@ -1,6 +1,6 @@
 # Windows 管理中心原生 API 契约（Go 后端）
 
-> 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261225a`
+> 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261225d`
 > 适用范围：Windows 管理中心 `HttpApiClient.Native*.cs`、`Native*Models.cs` 与 `NativeAdminService*.cs`
 > 公网挂载：`https://<NYNU_ORIGIN host>/nynu/admin/api/...`；服务端内部路径统一为 `/admin/api/...`
 > OpenAPI：`server-go/docs/openapi-admin-api.yaml`（同目录） · 联调清单：`Windows管理API-联调交接.md`
@@ -34,7 +34,7 @@
 
 | 方法与路径 | 说明 | 返回关键字段 |
 |---|---|---|
-| `GET /admin/api/summary` | 总览 + CSRF | `generated_at, csrf_token, service_version(0.1.0-go.20261225a), feedback_total, pending_reviews, pending_photo_reviews, pending_appeals, suggestions_total, devices_total, cats_total, photos:{pending,approved,rejected,cancelled}, public_version:{versionName,versionCode}|null, backup:{...}|null` |
+| `GET /admin/api/summary` | 总览 + CSRF | `generated_at, csrf_token, service_version(0.1.0-go.20261225d), feedback_total, pending_feedback, handled_feedback, pending_reviews, pending_photo_reviews, pending_appeals, suggestions_total, devices_total, cats_total, photos:{pending,approved,rejected,cancelled}, public_version:{versionName,versionCode}|null, backup:{...}|null`；`pending_feedback` 为真正待处理数（管理中心“未处理反馈”取它；`suggestions_total` 仅为历史兼容的累计行数） |
 | `GET /admin/api/session` | 会话探测 | `authenticated:true, username:"admin", csrf, api_version:"1.0", service_version, generated_at` |
 | `GET /admin/api/capabilities` | 能力与限制（UI 据此决定按钮可用性） | `service_version, api_version, generated_at, features:{session,summary,cats_read,cats_write,photos_read,photos_upload,photos_review,photos_tags,feedback_read,feedback_write,devices_read,devices_manage,errors_read,reviews_read,appeals_read,changes_read,export,update_read,update_stage,update_publish,map_read,map_stage,map_publish,map_rollback,backups_read,ops_read,ops_health,ops_service_restart:false,ops_nginx_reload:false,ops_nginx_check:false}, limits:{page_size_default:20,page_size_max:100,upload_max_bytes:4194304}` |
 
@@ -48,8 +48,8 @@
 | `GET /admin/api/cats/{cat_id}` | — | `{cat:NativeCat(+cover_revision), photos:[NativePhoto], changes:[NativeChange]}`；`photos[]` 含 `cat_name,thumb_url,thumb_revision,group_photo,unknown_cats,tag_cat_ids[],tag_cat_names[]` |
 | `GET /admin/api/photos` | `status,cat_id,page,page_size` | `{total,page,page_size,items:[NativePhoto]}`；`original_sha256` 为 16 位摘要前缀；`thumb_url` 为 `admin/media/thumb/{id}?v={rev}` |
 | `GET /admin/api/photos/{photo_id}` | — | `{photo:NativePhoto(+original_sha256 完整值), tags:[{cat_id,status,x,y}]}`；`photo_id` 必须 32 位 |
-| `GET /admin/api/feedback` | `status,page,page_size` | `{total,page,page_size,items:[{id,created_at,category,message_excerpt,images_count,device_label,handled,status}]}` |
-| `GET /admin/api/feedback/{id}` | — | `{feedback:{id,received,category,message,device_label,status,handled,images:[...]}}`（不含 device_hash） |
+| `GET /admin/api/feedback` | `status,page,page_size`（`status` 可为 `pending/handled/dismissed/cancelled`；`handled` 同时包含 `dismissed`） | `{total,page,page_size,items:[{id,created_at,category,message_excerpt,images_count,device_label,device_code,client_model,client_version,os_version,handled,status}]}`；`device_label` 是可读的“机型 · 版本 · 系统”（如 `HUAWEI CLS-AL30 · 0.2.5 (9) · Android 12 (API 31)`），旧记录显示 `旧版本未上报` |
+| `GET /admin/api/feedback/{id}` | — | `{feedback:{id,received,category,message,device_label,device_code,client_model,client_version,os_version,status,handled,images:[...]}}`（不含 device_hash） |
 | `GET /admin/api/devices` | `q,status,page,page_size` | `{total,page,page_size,items:[{device_id,device_code,role,status,client_family:"android",client_version,client_package,first_seen,last_seen}]}` |
 | `GET /admin/api/errors` | `client_version,page,page_size` | `{total,page,page_size,items:[{id,created_at,client_version,kind,route,status:"new",detail_excerpt,device_code}]}`；`route` 为 `phase/code` 组合，`detail_excerpt` ≤280 字符 |
 | `GET /admin/api/reviews` | `status,page,page_size`（`status=history` 返回历史；`all` 或空为全部） | `{total,page,page_size,items:[{task_id,photo_id,target_type,target_id,cat_id,cat_name,caption,status,votes_for,votes_against,votes_skip,quorum,created_at,decided_at,thumb_revision,thumb_url,group_photo,unknown_cats,tag_cat_ids[],tag_cat_names[]}]}` |
@@ -82,7 +82,7 @@
 
 ## 5. A4 反馈与设备管理
 
-- `POST /admin/api/feedback/{id}/resolve`：JSON `{action:"handled"|"dismiss"|"cancel"|"restore"}`。`handled/dismiss/cancel` 将状态置为 `cancelled`（旧模型中的“已处理”），`restore` 置回 `pending`。返回 `200 {ok:true,id,status}`；不存在 `404`。
+- `POST /admin/api/feedback/{id}/resolve`：JSON `{action:"handled"|"dismiss"|"cancel"|"restore"}`。`handled`→`handled`（已处理），`dismiss`→`dismissed`（已忽略），`cancel`→`cancelled` 并清空 `message`/`image`（等同用户撤销），`restore`→`pending`；`handled`/`dismissed` 对外都表示为“已处理”。返回 `200 {ok:true,id,status}`；不存在 `404`；其他 action `400`。
 - `POST /admin/api/devices/{device_code}/action`：JSON `{action:"ban"|"unban"|"admin"|"reviewer"|"user"}`。复用后台 `ChangeDevice`（含最后一名管理员保护，返回 `last_admin`）。返回 `200 {ok:true,device_code,action}`。
 - 课程反馈/规则纠错、错误报告：现有只读接口覆盖（错误报告 `GET /admin/api/errors`）；课程反馈与规则管理目前仍走现有内嵌后台 `/admin/courses` 接口，未新增 JSON 写入端点（未伪造成功）。`GET /admin/api/errors` 的 `status` 查询参数可接受但数据表无状态列，统一为 `"new"`。
 

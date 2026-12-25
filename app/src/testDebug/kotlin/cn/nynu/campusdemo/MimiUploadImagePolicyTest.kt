@@ -156,6 +156,50 @@ class MimiUploadImagePolicyTest {
         assertFalse(jpegHasNoPrivateMetadata(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0xFF.toByte(), 0xD9.toByte())))
         val truncated = jpeg().dropLast(1).toByteArray()
         assertFalse(jpegHasNoPrivateMetadata(truncated))
+        // 厂商编码器常见的 ICC/Adobe 段允许通过（不含隐私）；其他 APPn 仍拒绝。
+        assertTrue(jpegHasNoPrivateMetadata(jpeg(segment(0xE2, "ICC_PROFILE\u0000\u0001\u0001".toByteArray()))))
+        assertTrue(jpegHasNoPrivateMetadata(jpeg(segment(0xEE, "Adobe\u0000".toByteArray()))))
+        assertFalse(jpegHasNoPrivateMetadata(jpeg(segment(0xE2, "private-vendor-data".toByteArray()))))
+        assertFalse(jpegHasNoPrivateMetadata(jpeg(segment(0xE7, "HUAWEI".toByteArray()))))
+        // EOI 后补 0 填充（部分厂商编码器行为）不误判。
+        assertTrue(jpegHasNoPrivateMetadata(jpeg() + byteArrayOf(0, 0, 0)))
+    }
+
+    @Test fun stripJpegMetadataSegmentsRemovesVendorAppSegmentsAndComments() {
+        fun segment(marker: Int, payload: ByteArray): ByteArray {
+            val len = payload.size + 2
+            return byteArrayOf(0xFF.toByte(), marker.toByte(), (len shr 8).toByte(), (len and 0xFF).toByte()) + payload
+        }
+        fun jpeg(vararg extra: ByteArray): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            out.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+            out.write(segment(0xE0, "JFIF\u0000\u0001\u0001".toByteArray()))
+            for (s in extra) out.write(s)
+            // 编码必需段：量化表 / 帧头 / 哈夫曼表 / 扫描头。脱敏时必须原样保留。
+            out.write(segment(0xDB, "DQT".toByteArray()))
+            out.write(segment(0xC0, "SOF0".toByteArray()))
+            out.write(segment(0xC4, "DHT".toByteArray()))
+            out.write(byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x02))
+            out.write(0x12)
+            out.write(byteArrayOf(0xFF.toByte(), 0xD9.toByte()))
+            return out.toByteArray()
+        }
+        val dirty = jpeg(
+            segment(0xE1, "Exif\u0000\u0000GPS".toByteArray()),
+            segment(0xE2, "ICC_PROFILE\u0000\u0001\u0001".toByteArray()),
+            segment(0xEE, "Adobe\u0000".toByteArray()),
+            byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x00, 0x04, 0x41, 0x42),
+        )
+        assertFalse(jpegHasNoPrivateMetadata(dirty))
+        val clean = stripJpegMetadataSegments(dirty)
+        assertTrue(jpegHasNoPrivateMetadata(clean))
+        assertTrue(clean.size < dirty.size)
+        assertTrue(clean.contentEquals(jpeg()))
+        // 去掉全部 APP1–APP15 与 COM，但 DQT/SOF0/DHT 与扫描数据必须逐字节保留。
+        val cleanText = String(clean, Charsets.ISO_8859_1)
+        assertTrue(cleanText.contains("DQT") && cleanText.contains("SOF0") && cleanText.contains("DHT"))
+        assertFalse(cleanText.contains("Exif") || cleanText.contains("ICC_PROFILE") || cleanText.contains("Adobe"))
+        assertTrue(cleanText.endsWith("\u0012\u00FF\u00D9"))
     }
 
     @Test fun oneMiBImageWithMaximumMarksFitsLargeUploadRequestBody() {

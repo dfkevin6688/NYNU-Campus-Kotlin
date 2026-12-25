@@ -554,6 +554,71 @@ func TestAdminPagesAndForms(t *testing.T) {
 	}
 }
 
+func TestV1SuggestionMineListsOnlyOwnSubmissions(t *testing.T) {
+	e := newEnv(t)
+	first := "aaaaaaaa-1111-4111-8111-111111111111"
+	second := "bbbbbbbb-2222-4222-8222-222222222222"
+	foreign := "cccccccc-3333-4333-8333-333333333333"
+	for _, s := range []struct{ id, msg, token string }{
+		{first, "我的第一条反馈", userToken},
+		{second, "我的第二条反馈", userToken},
+		{foreign, "别人的反馈", otherToken},
+	} {
+		r := e.v1Post("/v1/suggestions", map[string]any{"id": s.id, "category": "issue", "message": s.msg, "token": s.token})
+		if r.status != 202 {
+			t.Fatalf("submit failed: %d %s", r.status, r.body)
+		}
+	}
+	if r := e.v1Post("/v1/suggestions/cancel", map[string]any{"id": second, "token": userToken}); r.status != 200 {
+		t.Fatalf("cancel failed: %d %s", r.status, r.body)
+	}
+	r := e.v1Post("/v1/suggestions/mine", map[string]any{"token": userToken})
+	if r.status != 200 {
+		t.Fatalf("mine failed: %d %s", r.status, r.body)
+	}
+	items, _ := r.json(t)["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("want 2 own items, got %d: %s", len(items), r.body)
+	}
+	if items[0].(map[string]any)["id"] != second {
+		t.Fatalf("newest item should come first: %v", items)
+	}
+	got := map[string]map[string]any{}
+	for _, it := range items {
+		m := it.(map[string]any)
+		got[m["id"].(string)] = m
+	}
+	if _, ok := got[foreign]; ok {
+		t.Fatalf("foreign suggestion leaked: %s", r.body)
+	}
+	if got[first]["status"] != "pending" || got[first]["message"] != "我的第一条反馈" || got[first]["received"] == "" {
+		t.Fatalf("pending item wrong: %v", got[first])
+	}
+	if got[second]["status"] != "cancelled" || got[second]["message"] != "" {
+		t.Fatalf("withdrawn item wrong: %v", got[second])
+	}
+	// handled keeps the admin's cancelled status with its message; it is
+	// presented as handled so the client can show 已处理 rather than 已撤销.
+	e.exec("UPDATE suggestions SET status='cancelled' WHERE id=?", first)
+	r = e.v1Post("/v1/suggestions/mine", map[string]any{"token": userToken})
+	items, _ = r.json(t)["items"].([]any)
+	for _, it := range items {
+		if m := it.(map[string]any); m["id"] == first && m["status"] != "handled" {
+			t.Fatalf("handled item should report handled: %v", m)
+		}
+	}
+	// invalid payloads are rejected
+	for _, payload := range []map[string]any{
+		{"token": "short"},
+		{"token": userToken, "extra": true},
+		{},
+	} {
+		if r = e.v1Post("/v1/suggestions/mine", payload); r.status != 400 {
+			t.Fatalf("invalid mine payload should be 400: %d %s", r.status, r.body)
+		}
+	}
+}
+
 func between(s, start, end string) string {
 	i := strings.Index(s, start)
 	if i < 0 {

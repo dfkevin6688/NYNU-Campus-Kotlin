@@ -283,6 +283,7 @@ private fun AuthorizingPage(notice: String?, machine: LaundrySliceMachine) {
 
 @Composable
 private fun UnavailablePage(gate: LaundryGate.Unavailable, notice: String?, machine: LaundrySliceMachine) {
+    var orderOpen by remember(gate) { mutableStateOf(false) }
     Page {
         item { LaundryHero("", "U净暂不可用") }
         item {
@@ -291,18 +292,35 @@ private fun UnavailablePage(gate: LaundryGate.Unavailable, notice: String?, mach
                 Text(gate.reason, style = MaterialTheme.typography.bodyMedium)
                 if (gate.legacy == LaundryLegacyTarget.PendingOrder) {
                     Text(
-                        "有进行中的订单：重新进入后到“扫码 / 设备”扫描机器二维码，可查询订单并继续支付；本页不会推断订单或付款结果。",
+                        "有进行中的订单（含未支付订单）：点下方按钮查看订单状态，未支付订单可继续到支付宝付款；页面数据以 U净服务端为准。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 notice?.let { NoticeText(it) }
+                if (gate.legacy == LaundryLegacyTarget.PendingOrder) {
+                    Button(
+                        onClick = { orderOpen = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("查看订单 / 继续处理") }
+                } else if (gate.legacy != null) {
+                    Button(
+                        onClick = { machine.openLegacy() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("打开原 U净页面") }
+                }
                 OutlinedButton(
                     onClick = { machine.refreshSession() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text("重新检查") }
             }
         }
+    }
+    if (orderOpen) {
+        LaundryScanPanel(onClose = {
+            orderOpen = false
+            machine.refreshSession()
+        })
     }
 }
 

@@ -13,6 +13,12 @@ internal fun handleCampusMapTap(sc: MapScaffold, offset: Offset, wx: Float, wy: 
     val state = sc.state
     val vm = sc.vm
     val cam = sc.controller.current()
+    // 投稿定位选点：任意点击都落到地图局部米制坐标，不吸附道路也不选楼栋。
+    if (state.locationPickMode) {
+        val ground = groundLocal(sc, wx, wy)
+        vm.pickMapLocation(ground[0], ground[1])
+        return
+    }
     // P4 路线地图选点：点击处换算为地面局部米制并吸附最近可通行道路（不穿透屋顶）
     if (state.navPick != null) {
         val ground = groundLocal(sc, wx, wy)

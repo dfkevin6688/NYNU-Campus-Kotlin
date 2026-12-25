@@ -69,7 +69,11 @@ private enum class MapDialog { LAYERS, PANORAMAS, INDOOR_ROUTE, LOCATION_DIAGNOS
 
 /** 地图全屏页：加载/错误兜底 + 加载完成后的主界面。 */
 @Composable
-internal fun CampusMapRoute(vm: CampusMapViewModel, target: String?, region: CampusMapRegion?, onClose: () -> Unit) {
+internal fun CampusMapRoute(
+    vm: CampusMapViewModel, target: String?, region: CampusMapRegion?, onClose: () -> Unit,
+    pickLocation: Boolean = false, pickLat: Double? = null, pickLon: Double? = null,
+    onPickConfirm: ((Double, Double) -> Unit)? = null,
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -91,9 +95,26 @@ internal fun CampusMapRoute(vm: CampusMapViewModel, target: String?, region: Cam
     LaunchedEffect(baseUi.changeGeneration) {
         if (baseUi.changeGeneration > 0) vm.onBaseMapChanged()
     }
-    LaunchedEffect(Unit) { vm.start(target, region) }
+    LaunchedEffect(Unit) {
+        vm.start(target, region)
+        if (pickLocation) vm.beginLocationPick(pickLat, pickLon)
+    }
+    // 地图数据异步加载完成后再把初始经纬度换算为局部坐标（加载期间进入的情况）。
+    LaunchedEffect(state.locationPickMode, state.manifest, pickLat, pickLon) {
+        val manifest = state.manifest ?: return@LaunchedEffect
+        if (!state.locationPickMode || pickLat == null || pickLon == null) return@LaunchedEffect
+        if (state.pickedX != null && state.pickedY != null) return@LaunchedEffect
+        val local = CampusLocationProjector(manifest.originLon, manifest.originLat).wgsToLocal(pickLon, pickLat)
+        if (local != null && local[0].isFinite() && local[1].isFinite()) {
+            vm.pickMapLocation(local[0].toFloat(), local[1].toFloat())
+        }
+    }
     BackHandler(enabled = true) {
-        if (state.needsBaseDownload) onClose() else handleCampusMapBack(state, vm, onClose)
+        when {
+            state.locationPickMode -> onClose()
+            state.needsBaseDownload -> onClose()
+            else -> handleCampusMapBack(state, vm, onClose)
+        }
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.45f
     val palette = remember(dark) { mapPalette(dark) }
@@ -108,7 +129,8 @@ internal fun CampusMapRoute(vm: CampusMapViewModel, target: String?, region: Cam
             error != null -> MapError(error, onRetry = vm::retry, onClose = onClose)
             state.manifest == null || state.outdoor == null ->
                 MapError("地图数据不可用", onRetry = vm::retry, onClose = onClose)
-            else -> MapContent(state, vm, palette, onClose, target != null || region != null, baseController, baseUi)
+            else -> MapContent(state, vm, palette, onClose, target != null || region != null, baseController, baseUi,
+                onPickConfirm = onPickConfirm)
         }
         AnimatedVisibility(
             visible = state.searchOpen && state.manifest != null,
@@ -236,6 +258,7 @@ private fun MapError(message: String, onRetry: () -> Unit, onClose: () -> Unit) 
 private fun MapContent(
     state: CampusMapUiState, vm: CampusMapViewModel, palette: MapPalette, onClose: () -> Unit, directedLaunch: Boolean,
     baseController: BaseMapController, baseUi: BaseMapUiState,
+    onPickConfirm: ((Double, Double) -> Unit)? = null,
 ) {
     val outdoor = state.outdoor!!
     val manifest = state.manifest!!
@@ -369,12 +392,12 @@ private fun MapContent(
             vm.dismissLocationNotice()
         }
     }
-    val visiblePoints = remember(state.points, state.showPublicPoints, state.publicPointFilter, state.selectedPointId, state.pointGroup) {
+    val visiblePoints = remember(state.points, state.showPublicPoints, state.publicPointFilters, state.selectedPointId, state.pointGroup) {
         state.points.filter { point ->
             point.id == state.selectedPointId ||
                 (state.pointGroup != null && point.id in highlightedPointIds) ||
-                (state.showPublicPoints && (state.publicPointFilter == null ||
-                    PointGroups.groupOf(point.typeId)?.id == state.publicPointFilter))
+                (state.showPublicPoints && (state.publicPointFilters.isEmpty() ||
+                    PointGroups.groupOf(point.typeId)?.id in state.publicPointFilters))
         }
     }
     // P4 导航原型：仅在室外把当前有效定位上报给路线/动态导航（不保存历史轨迹）
@@ -440,7 +463,20 @@ private fun MapContent(
             onOpenLayers = { hdMessage = null; hdError = false; dialog = MapDialog.LAYERS },
             onRequestLocationPermission = requestLocationPermission,
         )
-        if (showUpdateBanner) {
+        var pickCentered by remember { mutableStateOf(false) }
+        LaunchedEffect(state.locationPickMode, state.pickedX, state.pickedY, controller.ready) {
+            if (!state.locationPickMode) { pickCentered = false; return@LaunchedEffect }
+            val px = state.pickedX
+            val py = state.pickedY
+            if (pickCentered || !controller.ready || px == null || py == null) return@LaunchedEffect
+            val cam = controller.current()
+            controller.snap(MapCameraOwner.SELECTION, cam.copy(cx = px, cy = py))
+            pickCentered = true
+        }
+        if (state.locationPickMode && onPickConfirm != null) {
+            MapLocationPickOverlay(sc, onCancel = onClose, onConfirm = onPickConfirm)
+        }
+        if (!state.locationPickMode && showUpdateBanner) {
             MapUpdateBanner(
                 state = baseUi,
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
@@ -450,7 +486,7 @@ private fun MapContent(
                 onCancel = { baseController.cancel() },
             )
         }
-        MapChromeLayout(
+        if (!state.locationPickMode) MapChromeLayout(
             sc = sc, onClose = onClose,
             onBackOverride = {
                 (dialog == MapDialog.LOCATION_DIAGNOSTICS).also { if (it) dialog = null }
@@ -460,7 +496,7 @@ private fun MapContent(
             onOpenIndoorRoute = { dialog = MapDialog.INDOOR_ROUTE },
         )
 
-        MapDialogHost(
+        if (!state.locationPickMode) MapDialogHost(
             sc = sc, obliqueReady = obliqueReady, hdState = hdState, baseUi = baseUi, hdBusy = hdBusy, hdMessage = hdMessage, hdError = hdError,
             thumbnails = layerThumbnails,
             layersVisible = dialog == MapDialog.LAYERS,

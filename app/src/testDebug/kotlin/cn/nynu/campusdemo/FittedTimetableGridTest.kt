@@ -98,4 +98,38 @@ class FittedTimetableGridTest {
         assertEquals("东区田径场", label("东区田径场", 3))
         assertEquals("博睿楼201（二西南）", label("博睿楼201（二西南）", 20))
     }
+
+    @Test fun headerDateFitUsesWorstCaseDateAndNeverHidesDates() {
+        // Wide column: both "5" and "12" fit inline at the base size.
+        assertEquals(
+            TimetableDateFit.Inline(15f),
+            timetableDateFit(columnWidthPx = 200, dayWidthPx = 60, extraWidthPx = 10, baseSizeSp = 15f) { 40 },
+        )
+        // Date shrinks step by step (15→11) while still fitting inline; mode only
+        // depends on the widest "88" width, never on the current week's digits.
+        assertEquals(
+            TimetableDateFit.Inline(11f),
+            timetableDateFit(columnWidthPx = 103, dayWidthPx = 60, extraWidthPx = 10, baseSizeSp = 15f) { size ->
+                (size * 3).toInt()
+            },
+        )
+        // Even the minimum inline size overflows: the whole header stacks on two
+        // rows instead of hiding dates.
+        assertEquals(
+            TimetableDateFit.Stacked,
+            timetableDateFit(columnWidthPx = 90, dayWidthPx = 60, extraWidthPx = 10, baseSizeSp = 15f) { size ->
+                (size * 3).toInt()
+            },
+        )
+        // Degenerate width still renders the date (stacked) rather than dropping it.
+        assertEquals(
+            TimetableDateFit.Stacked,
+            timetableDateFit(columnWidthPx = 0, dayWidthPx = 60, extraWidthPx = 10, baseSizeSp = 15f) { 20 },
+        )
+        // Wider base (125% font) that still fits keeps the base size.
+        assertEquals(
+            TimetableDateFit.Inline(18.75f),
+            timetableDateFit(columnWidthPx = 220, dayWidthPx = 75, extraWidthPx = 10, baseSizeSp = 18.75f) { 55 },
+        )
+    }
 }
