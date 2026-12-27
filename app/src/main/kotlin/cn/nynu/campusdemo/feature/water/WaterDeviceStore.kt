@@ -27,22 +27,31 @@ internal object WaterDeviceStore {
             .joinToString("") { "%02x".format(it) }
     }
 
-    private fun canShowPrivate(row: JSONObject, owner: String?): Boolean {
+    /**
+     * 设备名（未自定义的 label）是扫码从服务端读到的公开信息，不属于私人备注，任何会话都可显示；
+     * 只有用户自定义的备注（labelCustom=true）才需要当前账号归属匹配。
+     */
+    private fun canShowLabel(row: JSONObject, owner: String?): Boolean {
+        if (!row.optBoolean("labelCustom", false)) return true
         if (owner == null) return true // legacy pure-call behavior for old callers/tests
         return owner.isNotBlank() && row.optString("labelOwner") == owner
     }
 
     /**
-     * Favorite rows. When [owner] is supplied, labels/remarks without matching confirmed ownership
-     * are hidden (device id still readable as a public bookmark); original data stays untouched in [map].
+     * Favorite rows. When [owner] is supplied, custom labels/remarks without matching confirmed
+     * ownership are hidden (device id still readable as a public bookmark); original data stays
+     * untouched in [map]. 旧版本保存的自动设备名没有 labelCustom/labelOwner，仍按公开设备名显示，
+     * 不会因升级退化成“设备 <id>”。
      */
     fun favorites(map: JSONObject, owner: String? = null): List<WaterFav> {
         val rows = ArrayList<WaterFav>()
         for (key in map.keys()) {
             val row = map.optJSONObject(key) ?: continue
             if (!row.optBoolean("favorite", false)) continue
-            if (canShowPrivate(row, owner)) {
-                val label = row.optString("label").ifBlank { "设备 $key" }
+            if (canShowLabel(row, owner)) {
+                val label = row.optString("label").ifBlank {
+                    row.optString("deviceName").ifBlank { "设备 $key" }
+                }
                 val original = row.optString("deviceName", label.takeUnless { it == "设备 $key" }.orEmpty())
                 rows += WaterFav(key, label, original)
             } else {
@@ -55,12 +64,15 @@ internal object WaterDeviceStore {
     fun remember(map: JSONObject, did: String, name: String, address: String, owner: String = "") {
         val existing = map.optJSONObject(did)
         val row = existing ?: JSONObject()
+        val custom = row.optBoolean("labelCustom", false)
         if (name.isNotBlank()) {
             row.put("deviceName", name)
-            if (row.optString("label").isBlank()) row.put("label", name)
+            // 自动名称跟随服务端设备名刷新；用户自定义备注保持不动。
+            if (!custom) row.put("label", name)
         }
         if (address.isNotBlank()) row.put("address", address)
-        if (existing == null && owner.isNotBlank()) row.put("labelOwner", owner)
+        // 扫码证明当前账号正在使用该设备：只把公开设备名归属到当前账号，自定义备注不随扫码转移。
+        if (!custom && owner.isNotBlank() && row.optString("labelOwner") != owner) row.put("labelOwner", owner)
         map.put(did, row)
     }
 

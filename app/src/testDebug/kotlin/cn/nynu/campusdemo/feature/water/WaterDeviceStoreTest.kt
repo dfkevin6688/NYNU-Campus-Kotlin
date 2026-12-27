@@ -41,16 +41,21 @@ class WaterDeviceStoreTest {
         assertFalse(map.getJSONObject("d1").getBoolean("favorite"))
         assertTrue(WaterDeviceStore.toggle(map, "d1", fallback))
 
+        // 未自定义的 label 视为自动设备名，扫码后随服务端设备名刷新。
         WaterDeviceStore.remember(map, "d1", "5栋1楼", "5栋")
         assertEquals("5栋1楼", map.getJSONObject("d1").getString("deviceName"))
         assertEquals("5栋", map.getJSONObject("d1").getString("address"))
-        assertEquals(fallback, map.getJSONObject("d1").getString("label"))
+        assertEquals("5栋1楼", map.getJSONObject("d1").getString("label"))
         WaterDeviceStore.remember(map, "d1", "", "")
         assertEquals("5栋1楼", map.getJSONObject("d1").getString("deviceName"))
 
         WaterDeviceStore.rename(map, "d1", "  热水  ")
         assertEquals("热水", map.getJSONObject("d1").getString("label"))
         assertEquals("5栋1楼", map.getJSONObject("d1").getString("deviceName"))
+        // 自定义备注不被后续扫码覆盖。
+        WaterDeviceStore.remember(map, "d1", "5栋1楼（新）", "5栋2号门")
+        assertEquals("热水", map.getJSONObject("d1").getString("label"))
+        assertEquals("5栋1楼（新）", map.getJSONObject("d1").getString("deviceName"))
         WaterDeviceStore.rename(map, "d1", " ")
         assertEquals("设备 d1", map.getJSONObject("d1").getString("label"))
         WaterDeviceStore.rename(map, "new", "abcd")
@@ -89,8 +94,8 @@ class WaterDeviceStoreTest {
         assertTrue(ownerA.length == 64 && ownerA != ownerB)
         assertEquals("", WaterDeviceStore.ownerKey("  "))
 
-        // Legacy unowned note: hidden for every session (including legacy probe style), raw data retained.
-        val legacy = JSONObject().put("legend", JSONObject().put("favorite", true)
+        // Legacy unowned custom note: hidden for every session, raw data retained.
+        val legacy = JSONObject().put("legend", JSONObject().put("favorite", true).put("labelCustom", true)
             .put("label", "note_A").put("deviceName", "fixture"))
         assertEquals("note_A", WaterDeviceStore.favorites(legacy, null).single().label)
         for (owner in listOf(ownerA, ownerB, "")) {
@@ -117,8 +122,8 @@ class WaterDeviceStoreTest {
         assertEquals("设备 d1", WaterDeviceStore.favorites(map, ownerA).single().label)
         assertEquals("我的备注", map.getJSONObject("d1").getString("legacyLabel"))
 
-        // Toggling an old unowned favorite off/on does not transfer its old note to B.
-        val old = JSONObject().put("old", JSONObject().put("favorite", false).put("label", "旧备注"))
+        // Toggling an old unowned custom favorite off/on does not transfer its old note to B.
+        val old = JSONObject().put("old", JSONObject().put("favorite", false).put("labelCustom", true).put("label", "旧备注"))
         assertTrue(WaterDeviceStore.toggle(old, "old", "新默认", ownerB))
         assertEquals("设备 old", WaterDeviceStore.favorites(old, ownerB).single().label)
         assertEquals("旧备注", old.getJSONObject("old").getString("label"))
@@ -126,5 +131,42 @@ class WaterDeviceStoreTest {
         WaterDeviceStore.remove(old, "old")
         assertTrue(WaterDeviceStore.favorites(old, ownerB).isEmpty())
         assertEquals("旧备注", old.getJSONObject("old").getString("label"))
+    }
+
+    @Test fun upgradedAutoDeviceNameStaysVisibleAfterFavoriteAndScanStampsOwner() {
+        val ownerA = WaterDeviceStore.ownerKey("13800000001")
+        val ownerB = WaterDeviceStore.ownerKey("13800000002")
+
+        // 旧版保存的收藏：只有自动设备名，没有 labelOwner / labelCustom。
+        val map = JSONObject().put("861089059577073", JSONObject()
+            .put("favorite", true)
+            .put("label", "西区11号6楼西2")
+            .put("deviceName", "西区11号6楼西2"))
+        val shown = WaterDeviceStore.favorites(map, ownerA).single()
+        assertEquals("西区11号6楼西2", shown.label)
+        assertEquals("西区11号6楼西2", shown.deviceName)
+
+        // 重新扫码：归属当前账号，自动名称跟随服务端刷新；之后该账号的自定义备注只对该账号可见。
+        WaterDeviceStore.remember(map, "861089059577073", "西区11号6楼西2", "西区11号楼", ownerA)
+        val row = map.getJSONObject("861089059577073")
+        assertEquals(ownerA, row.getString("labelOwner"))
+        assertEquals("西区11号6楼西2", row.getString("label"))
+        WaterDeviceStore.rename(map, "861089059577073", "A的常喝水机", ownerA)
+        assertEquals("A的常喝水机", WaterDeviceStore.favorites(map, ownerA).single().label)
+        assertEquals("设备 861089059577073", WaterDeviceStore.favorites(map, ownerB).single().label)
+
+        // B 扫码只确认公开设备名，不接管 A 的自定义备注，也不会显示成设备号。
+        WaterDeviceStore.remember(map, "861089059577073", "西区11号6楼西2", "", ownerB)
+        assertEquals("设备 861089059577073", WaterDeviceStore.favorites(map, ownerB).single().label)
+        assertEquals("A的常喝水机", map.getJSONObject("861089059577073").getString("label"))
+        assertEquals("A的常喝水机", WaterDeviceStore.favorites(map, ownerA).single().label)
+        assertEquals("西区11号6楼西2", map.getJSONObject("861089059577073").getString("deviceName"))
+
+        // 新设备从未自定义过：扫码后收藏，显示中文设备名而不是设备号。
+        val fresh = JSONObject()
+        WaterDeviceStore.remember(fresh, "861089059577074", "东区3号1楼", "东区3号楼", ownerB)
+        assertTrue(WaterDeviceStore.toggle(fresh, "861089059577074", "东区3号1楼", ownerB))
+        assertEquals("东区3号1楼", WaterDeviceStore.favorites(fresh, ownerB).single().label)
+        assertEquals(ownerB, fresh.getJSONObject("861089059577074").getString("labelOwner"))
     }
 }

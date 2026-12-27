@@ -95,6 +95,17 @@ internal object UjingFavoritesStore {
     fun washerQr(context: Context, deviceId: String, owner: String? = null): String? =
         read(context)?.washers?.let { savedLaundryWasherQr(it, deviceId, owner) }
 
+    /**
+     * 直接扫码成功后调用：把同一台洗衣机的旧版无归属收藏绑定到当前账号，并刷新为本次扫到的二维码；
+     * 已归属其他账号的收藏不接管，仍需用户显式取消后重新收藏。
+     */
+    fun adoptLegacyWasher(context: Context, washer: JSONObject, owner: String): Boolean {
+        val raw = read(context)?.washers ?: return false
+        val updated = adoptLegacyWasherFavorites(raw, washer, owner) ?: return false
+        prefs(context).edit().putString(KEY_WASHERS, updated).apply()
+        return true
+    }
+
     /** Adds or removes a favourite washer (old shape: id/name/store/storeId/qrCode). */
     fun toggleWasher(context: Context, washer: JSONObject, owner: String = ""): Boolean {
         val id = washer.optString("id")
@@ -175,4 +186,40 @@ internal fun savedLaundryWasherQr(raw: String, deviceId: String, owner: String? 
     return (row.opt("qrCode") as? String)?.takeIf {
         it.isNotBlank() && it.length <= 2048 && it.none(Char::isISOControl)
     }
+}
+
+/**
+ * 直接扫到某台洗衣机的二维码后，修复本机已有的同设备收藏：
+ * - 旧版无归属行（缺少 favoriteOwner）→ 绑定到当前账号并写入本次扫描的二维码；
+ * - 当前账号自己的行 → 仅刷新为新二维码/名称；
+ * - 已归属其他账号的行 → 不改动，避免借扫码接管他人收藏。
+ * 返回更新后的 washers JSON；没有任何行变化时返回 null。
+ */
+internal fun adoptLegacyWasherFavorites(raw: String, washer: JSONObject, owner: String): String? {
+    if (raw.length > 1_000_000 || owner.isBlank()) return null
+    val id = washer.optString("id")
+    if (!id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return null
+    val qr = washer.optString("qrCode")
+    if (qr.isBlank() || qr.length > 2048 || qr.any(Char::isISOControl)) return null
+    val rows = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+    if (rows.length() > 500) return null
+    var changed = false
+    for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: continue
+        if (row.optString("id") != id) continue
+        val existingOwner = row.optString("favoriteOwner")
+        if (existingOwner.isNotBlank() && existingOwner != owner) continue
+        if (existingOwner == owner && row.optString("qrCode") == qr &&
+            listOf("name", "store", "storeId").all { washer.optString(it).isBlank() || row.optString(it) == washer.optString(it) }
+        ) continue
+        row.put("favoriteOwner", owner)
+        row.put("qrCode", qr)
+        for (field in listOf("name", "store", "storeId")) {
+            val value = washer.optString(field)
+            if (value.isNotBlank()) row.put(field, value)
+        }
+        changed = true
+        break
+    }
+    return if (changed) rows.toString() else null
 }

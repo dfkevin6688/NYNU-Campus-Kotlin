@@ -159,7 +159,7 @@ internal class LaundryScanController internal constructor(
         val ctx = app ?: return
         val code = UjingFavoritesStore.washerQr(ctx, deviceId, ujingFavoriteOwner(session.session().phone.orEmpty()))
         if (code == null) {
-            fail("收藏缺少可用的设备二维码，请取消收藏后重新扫码。")
+            fail("这条收藏来自旧版本或缺少归属信息，无法直接读取设备二维码。请关闭后点「扫码使用」重新扫描这台洗衣机，旧版收藏会自动恢复；若仍不行，请在「管理」中取消后重新扫码收藏。")
             return
         }
         scan(code, expectedDeviceId = deviceId)
@@ -213,6 +213,15 @@ internal class LaundryScanController internal constructor(
             }
             if (!saved) { fail("订单状态已变化或未能保存，请重试"); return@submit }
             val orderId = if (existing) found else ""
+            // Direct physical scan: repair an existing legacy (ownerless) bookmark for this washer.
+            val scanCtx = app
+            if (expectedDeviceId == null && scanCtx != null && deviceId.isNotEmpty()) {
+                val owner = ujingFavoriteOwner(session.session().phone.orEmpty())
+                if (owner.isNotBlank()) UjingFavoritesStore.adoptLegacyWasher(scanCtx, JSONObject()
+                    .put("id", deviceId).put("name", deviceLabel(payload))
+                    .put("store", payload.optString("storeName")).put("storeId", payload.optString("storeId"))
+                    .put("qrCode", qr), owner)
+            }
             update {
                 it.copy(
                     busy = false,
