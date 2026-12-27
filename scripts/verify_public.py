@@ -429,11 +429,15 @@ def main():
     check("Room schema history 1..5 exported as DDL-only JSON (no user data)",
           schema_ok and not dirty_schema, str((schema_files, dirty_schema)))
     ci = read(".github/workflows/public-ci.yml")
-    check("public CI keeps Android Debug/Perf/Release tasks and repository checks",
-          "scripts/verify_public.py" in ci
-          and ":app:testDebugUnitTest" in ci
-          and ":app:assembleDebug" in ci and ":app:assemblePerf" in ci
-          and ":app:assembleRelease" in ci and "map-collector" not in ci)
+    check("public CI checks Debug on pushes and PRs, with full Android builds on manual runs",
+          "scripts/verify_public.py --apk" in ci
+          and "scripts/verify_ci_apks.py" in ci and exists("scripts/verify_ci_apks.py")
+          and "tasks=(:app:testDebugUnitTest :app:assembleDebug)" in ci
+          and "workflow_dispatch:" in ci
+          and "github.event_name == 'workflow_dispatch'" in ci
+          and re.search(r'if \[\[ "\$FULL_ANDROID_CHECKS" == true \]\]; then\s+'
+                        r'tasks\+=\(:app:assemblePerf :app:assembleRelease\)', ci) is not None
+          and ":app:printApkVersions" in ci and "map-collector" not in ci)
 
     # Public source isolation.
     check("Android production source and sample assets exist",
