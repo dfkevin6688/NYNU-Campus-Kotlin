@@ -59,30 +59,30 @@ type Board struct {
 }
 
 type Item struct {
-	Rank             int       `json:"rank"`
-	RankShow         string    `json:"rankShow"`
-	ThreadID         string    `json:"threadId"`
-	Title            string    `json:"title"`
-	Excerpt          string    `json:"excerpt"`
-	Cate             string    `json:"cate"`
-	HotText          string    `json:"hotText"`
-	HotVal           int       `json:"hotVal"`
-	Likes            int       `json:"likes"`
-	CommentsCount    int       `json:"commentsCount"`
-	Views            int       `json:"views"`
-	PostTime         string    `json:"postTime"`
-	Thumb            string    `json:"thumb"`
-	Nickname         string    `json:"nickname"`
-	IsAnon           bool      `json:"isAnon"`
-	AuthorAvatar     string    `json:"authorAvatar"`
-	AuthorLevel      string    `json:"authorLevel"`
-	DetailIncomplete bool      `json:"detailIncomplete"`
-	DetailStatus     string    `json:"detailStatus"`
-	CommentsStatus   string    `json:"commentsStatus"`
-	CommentsCollected int      `json:"commentsCollected"`
-	Detail           Detail    `json:"detail"`
-	CommentTotal     int       `json:"commentTotal"`
-	Comments         []Comment `json:"comments"`
+	Rank              int       `json:"rank"`
+	RankShow          string    `json:"rankShow"`
+	ThreadID          string    `json:"threadId"`
+	Title             string    `json:"title"`
+	Excerpt           string    `json:"excerpt"`
+	Cate              string    `json:"cate"`
+	HotText           string    `json:"hotText"`
+	HotVal            int       `json:"hotVal"`
+	Likes             int       `json:"likes"`
+	CommentsCount     int       `json:"commentsCount"`
+	Views             int       `json:"views"`
+	PostTime          string    `json:"postTime"`
+	Thumb             string    `json:"thumb"`
+	Nickname          string    `json:"nickname"`
+	IsAnon            bool      `json:"isAnon"`
+	AuthorAvatar      string    `json:"authorAvatar"`
+	AuthorLevel       string    `json:"authorLevel"`
+	DetailIncomplete  bool      `json:"detailIncomplete"`
+	DetailStatus      string    `json:"detailStatus"`
+	CommentsStatus    string    `json:"commentsStatus"`
+	CommentsCollected int       `json:"commentsCollected"`
+	Detail            Detail    `json:"detail"`
+	CommentTotal      int       `json:"commentTotal"`
+	Comments          []Comment `json:"comments"`
 }
 
 type Detail struct {
@@ -140,13 +140,13 @@ type Config struct {
 
 // Snapshot is a stored board with metadata.
 type Snapshot struct {
-	ID           int64
-	Date         string
-	Slot         string
-	CapturedAt   string
-	ItemCount    int
-	Top          []TopItem
-	Board        Board
+	ID         int64
+	Date       string
+	Slot       string
+	CapturedAt string
+	ItemCount  int
+	Top        []TopItem
+	Board      Board
 }
 
 // HistoryEntry is one row of the history catalog (top summary only).
@@ -161,32 +161,32 @@ type HistoryEntry struct {
 
 // RunStatus is persisted in hot_runs.
 type RunStatus struct {
-	ID             int64
-	StartedAt      string
-	FinishedAt     string
-	Trigger        string
-	Date           string
-	Slot           string
-	Status         string
-	ErrorCode      string
-	ErrorMessage   string
-	DurationMs     int64
-	SnapshotID     int64
-	DetailOK       int
-	DetailTotal    int
-	CommentsOK     int
-	CommentsTotal  int
+	ID            int64
+	StartedAt     string
+	FinishedAt    string
+	Trigger       string
+	Date          string
+	Slot          string
+	Status        string
+	ErrorCode     string
+	ErrorMessage  string
+	DurationMs    int64
+	SnapshotID    int64
+	DetailOK      int
+	DetailTotal   int
+	CommentsOK    int
+	CommentsTotal int
 }
 
 // SlotInfo is one scheduled slot row.
 type SlotInfo struct {
-	Date         string `json:"date"`
-	Slot         string `json:"slot"`
-	PlannedAt    string `json:"plannedAt"`
-	Status       string `json:"status"`
-	Attempts     int    `json:"attempts"`
-	NextRetryAt  string `json:"nextRetryAt,omitempty"`
-	SnapshotID   int64  `json:"snapshotId,omitempty"`
+	Date        string `json:"date"`
+	Slot        string `json:"slot"`
+	PlannedAt   string `json:"plannedAt"`
+	Status      string `json:"status"`
+	Attempts    int    `json:"attempts"`
+	NextRetryAt string `json:"nextRetryAt,omitempty"`
+	SnapshotID  int64  `json:"snapshotId,omitempty"`
 }
 
 // Status is returned by the admin status endpoint.

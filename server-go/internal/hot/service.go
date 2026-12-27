@@ -72,8 +72,8 @@ func NewService(db *database.DB, cfgPath string, logger *slog.Logger) *Service {
 	}
 	s := &Service{
 		db: db, cfgPath: cfgPath, logger: logger, loc: loc, cfg: cfg,
-		nowFn:  time.Now,
-		randFn: randomInt63n,
+		nowFn:   time.Now,
+		randFn:  randomInt63n,
 		fetcher: func(token, alias string) Fetcher { return zanao.NewClient(token, alias) },
 	}
 	s.pace = func(ctx context.Context) {

@@ -152,24 +152,24 @@ func IsAuthError(err error) bool {
 
 // HotThread is one row of the 24h hot list.
 type HotThread struct {
-	ThreadID      string
-	Title         string
-	Excerpt       string
-	Cate          string
-	HotText       string
-	HotRank       int
-	HotVal        int
-	Likes         int
-	CommentCount  int
-	Views         int
-	PostTime      string
-	Thumb         string
-	Nickname      string
-	Avatar        string
-	AuthorLevel   string
-	IsAnon        bool
-	HotRankShow   string
-	ImagePaths    []string
+	ThreadID     string
+	Title        string
+	Excerpt      string
+	Cate         string
+	HotText      string
+	HotRank      int
+	HotVal       int
+	Likes        int
+	CommentCount int
+	Views        int
+	PostTime     string
+	Thumb        string
+	Nickname     string
+	Avatar       string
+	AuthorLevel  string
+	IsAnon       bool
+	HotRankShow  string
+	ImagePaths   []string
 }
 
 // Hot fetches the 24h hot list.
@@ -276,15 +276,15 @@ func (c *Client) ThreadInfo(ctx context.Context, threadID, shortURL string) (Thr
 
 // Reply is a nested reply inside a comment.
 type Reply struct {
-	ID        string
-	Nickname  string
-	Avatar    string
-	Content   string
-	Time      string
-	Likes     int
-	IsAnon    bool
-	IsAuthor  bool
-	ReplyTo   string
+	ID       string
+	Nickname string
+	Avatar   string
+	Content  string
+	Time     string
+	Likes    int
+	IsAnon   bool
+	IsAuthor bool
+	ReplyTo  string
 }
 
 // Comment is a top-level comment.
