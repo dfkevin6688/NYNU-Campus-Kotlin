@@ -153,6 +153,7 @@ internal class LibraryPersonalMachine(
                         confirmation = null,
                         outcomes = emptyMap(),
                         renewNotice = null,
+                        renewBlocked = false,
                     )
                     LibraryReadParse.Malformed -> current.copy(
                         loading = false,
@@ -308,7 +309,17 @@ internal class LibraryPersonalMachine(
         val valid = snapshot != null && current.canRenewControls && draft.generation == snapshot.generation &&
             ids.isNotEmpty() && ids.size <= LIBRARY_MAX_RENEW_BATCH && ids == current.selectedIds &&
             ids.all { it in selectable }
-        if (!valid) {
+        val byId = snapshot?.current?.associateBy { it.id }.orEmpty()
+        val dueDates = LinkedHashMap<String, String>(ids.size)
+        val datesValid = valid && ids.all { id ->
+            val expected = draft.items.first { it.id == id }.dueDate
+            val loan = byId[id]
+            val normalized = expected.trim()
+            normalized.isNotEmpty() && normalized.length <= LIBRARY_DATE_MAX &&
+                loan != null && loan.dueDate == normalized &&
+                dueDates.put(id, normalized) == null
+        }
+        if (!valid || !datesValid) {
             val cleared = current.copy(confirmation = null)
             _state.value = cleared
             return reject(cleared, LibraryPersonalRejection.Stale, LibraryPersonalText.LIST_CHANGED)
@@ -317,7 +328,7 @@ internal class LibraryPersonalMachine(
         renewTicket = ticket
         val job = LibraryRenewJob(ticket = ticket, ids = ids, generation = checkNotNull(snapshot).generation)
         _state.value = current.copy(confirmation = null, renewing = job, renewNotice = null)
-        val request = LibraryRenewRequest(ticket.toString(), ids)
+        val request = LibraryRenewRequest(ticket.toString(), ids, dueDates)
         val accepted = try {
             gateway.renew(request) { reply -> acceptRenew(ticket, ids, reply) }
         } catch (_: Exception) {
@@ -341,6 +352,21 @@ internal class LibraryPersonalMachine(
         renewTicket = null
         val current = _state.value
         if (current.renewing?.ticket != ticket) return
+        if (reply is LibraryRenewReply.PreSubmitBlocked) {
+            _state.value = current.copy(
+                renewing = null,
+                selection = emptySet(),
+                confirmation = null,
+                renewBlocked = true,
+                renewNotice = LibraryNotice(LibraryPersonalText.preSubmitBlocked(reply.issue), LibraryNoticeTone.Warning),
+                access = when (reply.issue) {
+                    LibraryIssue.LoginRequired -> LibraryAccess.LoginRequired
+                    LibraryIssue.VerificationRequired -> LibraryAccess.VerificationRequired
+                    else -> LibraryAccess.Ok
+                },
+            )
+            return
+        }
         val judgement = try {
             LibraryPersonalContract.judgeRenew(ids, reply)
         } catch (_: Exception) {
@@ -365,6 +391,7 @@ internal class LibraryPersonalMachine(
             outcomes = outcomes,
             renewNotice = judgement.notice,
             access = judgement.access,
+            renewBlocked = false,
         )
     }
 

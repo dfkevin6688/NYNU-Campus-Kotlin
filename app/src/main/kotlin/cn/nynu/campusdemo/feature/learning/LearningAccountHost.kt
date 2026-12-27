@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.SystemClock
 import android.widget.FrameLayout
 import cn.nynu.campusdemo.AccountSync
+import cn.nynu.campusdemo.LearningLoginCredentialGate
 import cn.nynu.campusdemo.LearningVault
 import cn.nynu.campusdemo.CampusWidget
 import cn.nynu.campusdemo.appLearningReads
@@ -27,6 +28,15 @@ internal class LearningVaultCredentialStore(
     override fun setAutoRenew(enabled: Boolean): Boolean = vault.setAuto(enabled)
     override fun forgetPassword(): Boolean = vault.forgetPassword()
     override fun clear(): Boolean = vault.forget()
+}
+
+/** Login coordinator bridge to the same learning vault; never exposes the password. */
+internal class LearningVaultLoginCredentialGate(
+    private val vault: LearningVault,
+) : LearningLoginCredentialGate {
+    override fun savedOwner(): String? = vault.readOwner()
+    override fun forgetSaved(): Boolean = vault.forget()
+    override fun disableAutoRenew(): Boolean = vault.setAuto(false)
 }
 
 /**
@@ -67,10 +77,15 @@ internal class LearningAccountHost(
                     checkNotNull(lease)
                     check(CampusWidget.revokeSensitiveViews(activity, homeworkOnly = true))
                     if (closed || !current()) return@manual
-                    val outcome = authenticate(request, sink)
+                    val vault = LearningVault(activity.applicationContext)
+                    val outcome = authenticate(request, sink, vault)
                     val settled = if (outcome is LearningAuthOutcome.Success) {
                         onProgress("正在保存登录状态…")
-                        if (withContext(Dispatchers.IO) { activity.finishLearningLogin(lease, request.phone) }) outcome
+                        if (withContext(Dispatchers.IO) {
+                                activity.finishLearningLogin(lease, request.phone, request.remember,
+                                    LearningVaultLoginCredentialGate(vault))
+                            }
+                        ) outcome
                         else LearningAuthOutcome.Failed("登录状态未能安全保存，请重新登录", reauthRequired = true)
                     } else outcome
                     complete(sink, settled)
@@ -91,8 +106,11 @@ internal class LearningAccountHost(
         onChanged()
     }
 
-    private suspend fun authenticate(request: LearningLoginRequest, sink: LearningAuthSink): LearningAuthOutcome {
-        val vault = LearningVault(activity.applicationContext)
+    private suspend fun authenticate(
+        request: LearningLoginRequest,
+        sink: LearningAuthSink,
+        vault: LearningVault,
+    ): LearningAuthOutcome {
         val result = CompletableDeferred<LearningAuthOutcome>()
         val host = object : AccountSync.Host {
             override fun learningVault(): LearningVault = vault

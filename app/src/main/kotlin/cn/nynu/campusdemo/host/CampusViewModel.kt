@@ -83,7 +83,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (withContext(Dispatchers.IO) { NativeExit.blocked(getApplication<Application>()) }) {
                 if (id == generation) mutable.value = CampusState(LoginState.ReadFailure,
-                    message = "退出未完成，请重试清理本机登录信息。")
+                    message = "退出未完成，请重试清理本机登录信息。", recovery = CampusRecovery.RetryLogout)
                 return@launch
             }
             val restored = repository.restoreFast()
@@ -298,6 +298,11 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 两个 UI 共用的显式恢复入口：只按状态里的类型化原因分派，不解析提示文案。 */
+    fun retryRecovery(gateway: SchoolGateway) {
+        dispatchCampusRecovery(mutable.value, { logout(gateway) }, { restore() })
+    }
+
     fun logout(gateway: SchoolGateway, nextLogin: String = "") {
         val ticket = NativeExit.gate.begin() ?: return
         pageLoad?.cancel()
@@ -320,7 +325,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
                 if (id == generation) mutable.value = signedOut
             } catch (e: Exception) {
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                mutable.value = CampusState(LoginState.ReadFailure, message = "退出未完成，请重试清理本机登录信息。")
+                mutable.value = CampusState(LoginState.ReadFailure, message = "退出未完成，请重试清理本机登录信息。", recovery = CampusRecovery.RetryLogout)
             } finally {
                 NativeExit.gate.finish(ticket, cleared)
             }

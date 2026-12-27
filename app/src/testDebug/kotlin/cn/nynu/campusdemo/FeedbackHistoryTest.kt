@@ -1,7 +1,12 @@
 package cn.nynu.campusdemo
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeedbackHistoryTest {
@@ -39,6 +44,62 @@ class FeedbackHistoryTest {
         assertEquals("已撤销", feedbackStatusLabel("cancelled"))
         assertEquals("2026-12-25 17:45", formatFeedbackTime("2026-12-25T17:45:00+08:00"))
         assertEquals("未知", formatFeedbackTime("未知"))
+    }
+
+    @Test
+    fun refreshesCoalesceAndInvalidateStaleHistoryQuery() = runBlocking {
+        val first = CompletableDeferred<List<FeedbackRecord>?>()
+        val second = CompletableDeferred<List<FeedbackRecord>?>()
+        val pending = listOf(FeedbackRecord("a", "issue", "待处理内容", "2026-12-25T17:45:00+08:00", "pending", 0))
+        val cancelled = listOf(FeedbackRecord("a", "issue", "已撤销该反馈", "2026-12-25T17:45:00+08:00", "cancelled", 0))
+        val queue = ArrayDeque(listOf(first, second))
+        var calls = 0
+        val store = FeedbackHistoryStore(this) {
+            calls++
+            queue.removeFirst().await()
+        }
+
+        store.refresh()
+        assertTrue(store.state.value.busy)
+        while (calls < 1) yield()
+        // 旧查询仍在进行时提交/撤销成功再次刷新：旧结果必须失效，多次刷新只排一次新查询。
+        store.refresh()
+        store.refresh()
+        assertEquals(1, calls)
+
+        first.complete(pending)
+        while (calls < 2) yield()
+        assertTrue(store.state.value.busy)
+        assertTrue(store.state.value.records.isEmpty())
+
+        second.complete(cancelled)
+        while (store.state.value.busy) yield()
+        assertFalse(store.state.value.busy)
+        assertEquals(cancelled, store.state.value.records)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun failedRefreshKeepsExistingRecordsAndReportsNoticeOnlyWhenEmpty() = runBlocking {
+        val record = FeedbackRecord("a", "issue", "已有反馈", "2026-12-25T17:45:00+08:00", "pending", 0)
+        var reply: List<FeedbackRecord>? = listOf(record)
+        val store = FeedbackHistoryStore(this) { reply }
+
+        store.refresh()
+        while (store.state.value.busy) yield()
+        assertEquals(listOf(record), store.state.value.records)
+
+        reply = null
+        store.refresh()
+        while (store.state.value.busy) yield()
+        assertEquals(listOf(record), store.state.value.records)
+        assertEquals("", store.state.value.notice)
+
+        val empty = FeedbackHistoryStore(this) { null }
+        empty.refresh()
+        while (empty.state.value.busy) yield()
+        assertTrue(empty.state.value.notice.isNotEmpty())
+        assertFalse(empty.state.value.busy)
     }
 
     @Test

@@ -245,89 +245,134 @@ type PublicSightingSnapshot struct {
 	Items           []publicSighting
 }
 
+type sightingCacheEntry struct {
+	revision int64
+	day      string
+	snapshot *PublicSightingSnapshot
+}
+
 // PublicSightingSnapshot computes the current approved, delayed, coarse view.
 // The date check uses the service clock in Beijing so midnight is deterministic.
+// Results are memoized per cat for the current catalog revision and Beijing day,
+// so detail + first sightings page (and repeated pages) share one projection.
 func (s *Service) PublicSightingSnapshot(ctx context.Context, catID string) (*PublicSightingSnapshot, error) {
-	var records []publicSightingPhoto
+	today := s.now().In(apputil.Beijing).Format("2006-01-02")
+	var result *PublicSightingSnapshot
 	err := s.DB.Read(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var revision int64
+		if err := tx.QueryRowContext(ctx, "SELECT revision FROM catalog_state WHERE id=1").Scan(&revision); err != nil {
+			return err
+		}
+		s.sightMu.Lock()
+		if cached, ok := s.sightCache[catID]; ok && cached.revision == revision && cached.day == today {
+			s.sightMu.Unlock()
+			result = cached.snapshot
+			return nil
+		}
+		s.sightMu.Unlock()
+
 		var exists int
 		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM cats WHERE cat_id=?", catID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
 			return apierr.ResourceNotFound("cat")
 		} else if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT p.photo_id,
-				COALESCE(s.area,''),COALESCE(s.area_source,''),COALESCE(s.captured_at,'')
-			FROM cat_photos p
-			LEFT JOIN cat_photo_sightings s ON s.photo_id=p.photo_id
-			WHERE p.status='approved' AND (
-				(p.group_photo=0 AND p.cat_id=?)
-				OR EXISTS(SELECT 1 FROM cat_photo_tags t WHERE t.photo_id=p.photo_id AND t.cat_id=? AND t.status='approved')
-			)
-			ORDER BY COALESCE(p.reviewed_at,'') DESC,p.photo_id DESC`, catID, catID)
+		// Push cat_id into both UNION branches so each side can use its partial index
+		// instead of scanning all approved photos and tag rows.
+		rows, err := tx.QueryContext(ctx, `
+			SELECT photo_id, area, area_source, captured_at FROM (
+				SELECT p.photo_id AS photo_id,
+				       COALESCE(s.area,'') AS area,
+				       COALESCE(s.area_source,'') AS area_source,
+				       COALESCE(s.captured_at,'') AS captured_at,
+				       COALESCE(p.reviewed_at,'') AS reviewed
+				FROM cat_photos p
+				LEFT JOIN cat_photo_sightings s ON s.photo_id=p.photo_id
+				WHERE p.status='approved' AND p.group_photo=0 AND p.cat_id=?
+				UNION
+				SELECT p.photo_id,
+				       COALESCE(s.area,''),
+				       COALESCE(s.area_source,''),
+				       COALESCE(s.captured_at,''),
+				       COALESCE(p.reviewed_at,'')
+				FROM cat_photo_tags t
+				JOIN cat_photos p ON p.photo_id=t.photo_id
+				LEFT JOIN cat_photo_sightings s ON s.photo_id=p.photo_id
+				WHERE t.cat_id=? AND t.status='approved' AND p.status='approved'
+			) ORDER BY reviewed DESC, photo_id DESC`, catID, catID)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+		var records []publicSightingPhoto
 		for rows.Next() {
 			var row publicSightingPhoto
 			if err := rows.Scan(&row.PhotoID, &row.Area, &row.AreaSource, &row.Captured); err != nil {
+				rows.Close()
 				return err
 			}
 			records = append(records, row)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+
+		var latestPhotoArea *string
+		itemsByKey := map[string]publicSighting{}
+		for index, row := range records {
+			date, validTime := beijingCaptureDate(row.Captured)
+			explicitArea := row.Area != "" && row.AreaSource != "legacy_caption" && areaOrder(row.Area) < 3
+			eligible := explicitArea && validTime && date < today
+			if index == 0 && eligible {
+				area := row.Area
+				latestPhotoArea = &area
+			}
+			if !eligible {
+				continue
+			}
+			itemsByKey[date+"/"+row.Area] = publicSighting{Date: date, Area: row.Area}
+		}
+		items := make([]publicSighting, 0, len(itemsByKey))
+		for _, item := range itemsByKey {
+			items = append(items, item)
+		}
+		sort.Slice(items, func(i, j int) bool {
+			if items[i].Date != items[j].Date {
+				return items[i].Date > items[j].Date
+			}
+			return areaOrder(items[i].Area) < areaOrder(items[j].Area)
+		})
+		var latestSighting *publicSighting
+		if len(items) > 0 {
+			item := items[0]
+			latestSighting = &item
+		}
+		hash := sha256.New()
+		for _, item := range items {
+			_, _ = fmt.Fprintf(hash, "%s\x00%s\n", item.Date, item.Area)
+		}
+		latest := ""
+		if latestPhotoArea != nil {
+			latest = *latestPhotoArea
+		}
+		_, _ = fmt.Fprintf(hash, "latest_photo_area=%s\n", latest)
+		snapshot := &PublicSightingSnapshot{
+			Version:         hex.EncodeToString(hash.Sum(nil)),
+			LatestPhotoArea: latestPhotoArea,
+			LatestSighting:  latestSighting,
+			Items:           items,
+		}
+		s.sightMu.Lock()
+		s.sightCache[catID] = sightingCacheEntry{revision: revision, day: today, snapshot: snapshot}
+		s.sightMu.Unlock()
+		result = snapshot
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	today := s.now().In(apputil.Beijing).Format("2006-01-02")
-	var latestPhotoArea *string
-	itemsByKey := map[string]publicSighting{}
-	for index, row := range records {
-		date, validTime := beijingCaptureDate(row.Captured)
-		explicitArea := row.Area != "" && row.AreaSource != "legacy_caption" && areaOrder(row.Area) < 3
-		eligible := explicitArea && validTime && date < today
-		if index == 0 && eligible {
-			area := row.Area
-			latestPhotoArea = &area
-		}
-		if !eligible {
-			continue
-		}
-		itemsByKey[date+"/"+row.Area] = publicSighting{Date: date, Area: row.Area}
-	}
-	items := make([]publicSighting, 0, len(itemsByKey))
-	for _, item := range itemsByKey {
-		items = append(items, item)
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Date != items[j].Date {
-			return items[i].Date > items[j].Date
-		}
-		return areaOrder(items[i].Area) < areaOrder(items[j].Area)
-	})
-	var latestSighting *publicSighting
-	if len(items) > 0 {
-		item := items[0]
-		latestSighting = &item
-	}
-	hash := sha256.New()
-	for _, item := range items {
-		_, _ = fmt.Fprintf(hash, "%s\x00%s\n", item.Date, item.Area)
-	}
-	latest := ""
-	if latestPhotoArea != nil {
-		latest = *latestPhotoArea
-	}
-	_, _ = fmt.Fprintf(hash, "latest_photo_area=%s\n", latest)
-	return &PublicSightingSnapshot{
-		Version:         hex.EncodeToString(hash.Sum(nil)),
-		LatestPhotoArea: latestPhotoArea,
-		LatestSighting:  latestSighting,
-		Items:           items,
-	}, nil
+	return result, nil
 }
 
 // PublicCandidateCount is used by tests through snapshots only; keep helpers

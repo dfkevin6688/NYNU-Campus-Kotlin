@@ -371,6 +371,50 @@ class LearningAccountTest {
         assertEquals("登录成功", m3.state.notice)
     }
 
+    /** 3b. 记住新密码但保存失败时，同样清掉本机旧账号密码，避免旧凭据在换号后残留。 */
+    @Test
+    fun rememberedSaveFailureClearsOldAccountCredential() {
+        val store = FakeStore().apply {
+            saved = true
+            autoRenew = true
+            remember = true
+        }
+        val gateway = FakeGateway()
+        val m = machine(store, gateway)
+        fill(m, phone = "13900000001", remember = true)
+        applied(m.submit())
+        assertTrue(gateway.last().request.remember)
+        gateway.complete(LearningAuthOutcome.Success(remembered = false, syncedAt = syncedAt))
+        assertEquals(1, store.clearCalls)
+        assertFalse(store.saved)
+        assertFalse(store.autoRenew)
+        assertEquals("登录成功，但本次没有保存密码", m.state.notice)
+        assertEquals(LearningAccountStatus.Connected, m.state.status)
+    }
+
+    /** 3c. 不记住且清除旧密码失败：失败可重试，重试成功后恢复无凭据状态。 */
+    @Test
+    fun failedOldCredentialClearRemainsRecoverable() {
+        val store = FakeStore().apply {
+            saved = true
+            autoRenew = true
+            failClear = true
+        }
+        val gateway = FakeGateway()
+        val m = machine(store, gateway)
+        fill(m, remember = false)
+        applied(m.submit())
+        gateway.complete(LearningAuthOutcome.Success(remembered = null, syncedAt = syncedAt))
+        assertEquals(1, store.clearCalls)
+        assertTrue(store.saved)
+        assertEquals("登录成功，但未能清除本机旧密码", m.state.notice)
+        store.failClear = false
+        applied(m.clearCredentials())
+        assertFalse(store.saved)
+        assertFalse(m.state.credentials.saved)
+        assertEquals(2, store.clearCalls)
+    }
+
     /** 4. 取消验证（本地收尾/宿主回填/不可取消）与超时：都是错误，不强制重新登录。 */
     @Test
     fun cancelAndTimeoutAreErrorsWithoutForcingReauth() {

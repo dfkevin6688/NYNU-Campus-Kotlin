@@ -468,6 +468,105 @@ class MimiBatchUploadTest {
         assertEquals(MimiUploadStatus.Cancelled, failed.cancel().status)
     }
 
+    @Test fun manualAreaModeNeverAttachesExactCoordinatesOrConsent() {
+        assertTrue(mimiUploadIncludeExactLocation("auto", true))
+        assertFalse(mimiUploadIncludeExactLocation("auto", false))
+        assertFalse(mimiUploadIncludeExactLocation("manual", true))
+        assertFalse(mimiUploadIncludeExactLocation("manual", false))
+
+        val capture = MimiUploadCapture("2026-12-23T19:20:00+08:00", gps)
+        val drafts = listOf(MimiUploadPhotoDraft("data:image/jpeg;base64,YWJj", capture))
+        var counter = 0
+        fun queued(areaMode: String, area: MimiUploadArea?) = mimiUploadQueuedUploads(
+            drafts, setOf("mimi"), mapOf("mimi" to "咪咪"), unknownCats = false,
+            batchArea = area,
+            positionConsent = mimiUploadIncludeExactLocation(areaMode, true),
+            origin = "https://example.test/nynu",
+            newKey = { "photo-key-${(++counter).toString().padStart(12, '0')}" },
+        ).single().sighting!!
+
+        for (area in listOf(MimiUploadArea.West, null)) {
+            val manual = queued("manual", area)
+            if (area == null) assertTrue(manual.isNull("batch_area")) else assertEquals(area.code, manual.getString("batch_area"))
+            assertEquals("2026-12-23T19:20:00+08:00", manual.getString("captured_at"))
+            for (key in listOf("latitude", "longitude", "accuracy_m", "location_source", "location_consent")) {
+                assertFalse("manual-area sighting leaked $key", manual.has(key))
+            }
+        }
+        val auto = queued("auto", MimiUploadArea.East)
+        assertEquals("east", auto.getString("batch_area"))
+        assertEquals(32.12345, auto.getDouble("latitude"), 1e-9)
+        assertEquals("exif", auto.getString("location_source"))
+        assertTrue(auto.getBoolean("location_consent"))
+    }
+
+    private fun queueRow(
+        id: String,
+        status: MimiUploadStatus = MimiUploadStatus.Queued,
+        issue: MimiUploadIssue? = null,
+        createdAt: Long = 1_000L,
+    ) = MimiQueuedUpload(
+        id = id.padStart(20, 'q'),
+        catId = "mimi", catName = "咪咪", marks = emptyList(), unknownCats = false,
+        sighting = if (status == MimiUploadStatus.Accepted) null else JSONObject(),
+        status = status, issue = issue, createdAt = createdAt,
+        origin = "https://example.test/nynu",
+    )
+
+    private fun queueStage(count: Int): List<MimiQueuedUpload> =
+        (1..count).map { queueRow("s$it") }
+
+    @Test fun queueCapacityRejectsWholeBatchInsteadOfDroppingPendingItems() {
+        val pending199 = (1..199).map { queueRow("p$it") }
+        val rejected = mimiUploadPlanQueueInsert(pending199, queueStage(9))
+        assertEquals(MimiUploadQueuePlan.Rejected(1), rejected)
+
+        val pending200 = (1..200).map { queueRow("p$it") }
+        assertEquals(MimiUploadQueuePlan.Rejected(0), mimiUploadPlanQueueInsert(pending200, queueStage(1)))
+
+        // 有可淘汰的历史记录时先清理最旧历史腾出名额，所有待发送记录保留。
+        val history5 = (1..5).map {
+            queueRow("h$it", if (it % 2 == 0) MimiUploadStatus.Cancelled else MimiUploadStatus.Accepted, createdAt = it.toLong())
+        }
+        val pending195 = (1..195).map { queueRow("p$it") }
+        val plan = mimiUploadPlanQueueInsert(history5 + pending195, queueStage(3))
+        assertTrue(plan is MimiUploadQueuePlan.Accepted)
+        plan as MimiUploadQueuePlan.Accepted
+        assertEquals(200, plan.next.size)
+        assertEquals((1..3).map { "h$it".padStart(20, 'q') }, plan.evictedIds)
+        val historyIds = history5.mapTo(HashSet()) { it.id }
+        val keptHistory = plan.next.map { it.id }.filter { it in historyIds }
+        assertEquals(listOf("h4", "h5"), keptHistory.map { it.takeLast(2) })
+        assertTrue(pending195.all { row -> plan.next.any { it.id == row.id } })
+
+        // 仍不足时继续保留最新历史，淘汰较早的已完成记录。
+        val manyHistory = (1..10).map { queueRow("h$it", MimiUploadStatus.Accepted, createdAt = it.toLong()) } +
+            (1..190).map { queueRow("p$it") }
+        val partial = mimiUploadPlanQueueInsert(manyHistory, queueStage(5)) as MimiUploadQueuePlan.Accepted
+        assertEquals(200, partial.next.size)
+        assertEquals(5, partial.evictedIds.size)
+        assertTrue(partial.next.any { it.id == "h10".padStart(20, 'q') })
+        assertFalse(partial.next.any { it.id == "h1".padStart(20, 'q') })
+    }
+
+    @Test fun queueDisplayPaginationKeepsBatchesWhole() {
+        val items = ArrayList<MimiQueuedUpload>()
+        var created = 100L
+        for ((batch, size) in listOf(9, 9, 9, 9, 9).withIndex()) {
+            repeat(size) { index ->
+                items.add(queueRow("b${batch}i$index").copy(
+                    batchId = "batch-$batch", batchIndex = index + 1, batchSize = size, createdAt = created,
+                ))
+            }
+            created += 10
+        }
+        val shown = mimiUploadBatchesForDisplay(items)
+        assertEquals(listOf(9, 9, 9, 9), shown.map { it.size })
+        assertEquals(36, shown.flatten().size)
+        assertEquals((4 downTo 1).map { "batch-$it" }, shown.map { it.first().batchId })
+        assertTrue(shown.all { batch -> batch.indices.all { batch[it].batchIndex == it + 1 } })
+    }
+
     private class FakeConnection(
         private val status: Int, private val response: String, private val retryAfter: String? = null,
     ) : HttpURLConnection(URL("https://example.test/nynu/v2/mimi/photos")) {
@@ -547,4 +646,51 @@ class MimiBatchUploadTest {
         ) { _, _ -> error("must not send") }
         assertEquals(MimiUploadOutcome.Rejected(MimiUploadIssue.InvalidPhoto), invalidPhoto)
     }
+    @Test fun capacityKeepsUnconfirmedRecordsAndRejectsWhenProtectedSpaceIsFull() {
+        // 200 条全待核对：没有可淘汰空间，整批拒绝，不静默删除待核对项。
+        val allReview = (1..200).map { queueRow("r$it", MimiUploadStatus.Unconfirmed) }
+        val rejected = mimiUploadPlanQueueInsert(allReview, listOf(queueRow("new1")))
+        assertEquals(MimiUploadQueuePlan.Rejected(0), rejected)
+
+        // 199 条待核对 + 新 1 条：恰好占满 200 条，原待核对键与顺序保留。
+        val review199 = (1..199).map { queueRow("r$it", MimiUploadStatus.Unconfirmed) }
+        val accepted = mimiUploadPlanQueueInsert(review199, listOf(queueRow("new1"))) as MimiUploadQueuePlan.Accepted
+        assertEquals(200, accepted.next.size)
+        assertEquals(emptyList<String>(), accepted.evictedIds)
+        assertTrue(review199.all { row -> accepted.next.any { it.id == row.id && it.status == MimiUploadStatus.Unconfirmed } })
+        assertEquals("new1".padStart(20, 'q'), accepted.next.last().id)
+
+        // 200 条全待发同样拒绝，不能为入队腾空间丢弃排队任务。
+        val pending = (1..200).map { queueRow("p$it") }
+        assertEquals(MimiUploadQueuePlan.Rejected(0), mimiUploadPlanQueueInsert(pending, listOf(queueRow("new1"))))
+    }
+
+    @Test fun capacityEvictsTerminalCancelledBeforeProtectedUnconfirmed() {
+        val review = (1..198).map { queueRow("r$it", MimiUploadStatus.Unconfirmed, createdAt = it.toLong()) }
+        val cancelledOld = queueRow("c1", MimiUploadStatus.Cancelled, createdAt = 1_000L)
+        val cancelledNew = queueRow("c2", MimiUploadStatus.Cancelled, createdAt = 2_000L)
+        val current = listOf(cancelledOld) + review + listOf(cancelledNew)
+        val accepted = mimiUploadPlanQueueInsert(current, listOf(queueRow("new1"))) as MimiUploadQueuePlan.Accepted
+        assertEquals(200, accepted.next.size)
+        assertEquals(listOf("c1".padStart(20, 'q')), accepted.evictedIds)
+        assertTrue(review.all { row -> accepted.next.any { it.id == row.id && it.status == MimiUploadStatus.Unconfirmed } })
+        assertTrue(accepted.next.any { it.id == cancelledNew.id })
+        assertEquals("new1".padStart(20, 'q'), accepted.next.last().id)
+    }
+
+    @Test fun capacityBatchInsertRejectsWholeBatchWhenProtectedRowsLeaveTooFewSlots() {
+        val protectedRows = (1..195).map { queueRow("r$it", MimiUploadStatus.Unconfirmed) }
+        val cancelled = (1..5).map { queueRow("c$it", MimiUploadStatus.Cancelled, createdAt = it.toLong()) }
+        val incoming = (1..9).map { queueRow("x$it") }
+        // 受保护 195 条只剩 5 个名额；即使可淘汰 5 条已取消历史，也一次加入 9 条超出上限，整批拒绝。
+        assertEquals(MimiUploadQueuePlan.Rejected(5), mimiUploadPlanQueueInsert(protectedRows + cancelled, incoming))
+
+        val fits = (1..5).map { queueRow("x$it") }
+        val accepted = mimiUploadPlanQueueInsert(protectedRows + cancelled, fits) as MimiUploadQueuePlan.Accepted
+        assertEquals(200, accepted.next.size)
+        assertEquals(cancelled.map { it.id }, accepted.evictedIds)
+        assertTrue(protectedRows.all { row -> accepted.next.any { it.id == row.id } })
+        assertTrue(fits.all { row -> accepted.next.any { it.id == row.id } })
+    }
+
 }

@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo.feature.water
 
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /** Pure transformations of the `water-native` device/favourites preference map. */
 internal object WaterDeviceStore {
@@ -17,36 +18,62 @@ internal object WaterDeviceStore {
         return ids
     }
 
-    fun favorites(map: JSONObject): List<WaterFav> {
+    /** Stable, non-reversible service-account key for private note ownership. */
+    fun ownerKey(account: String): String {
+        val normalized = account.trim()
+        if (normalized.isEmpty()) return ""
+        return MessageDigest.getInstance("SHA-256")
+            .digest(("water-device-owner/v1:" + normalized).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun canShowPrivate(row: JSONObject, owner: String?): Boolean {
+        if (owner == null) return true // legacy pure-call behavior for old callers/tests
+        return owner.isNotBlank() && row.optString("labelOwner") == owner
+    }
+
+    /**
+     * Favorite rows. When [owner] is supplied, labels/remarks without matching confirmed ownership
+     * are hidden (device id still readable as a public bookmark); original data stays untouched in [map].
+     */
+    fun favorites(map: JSONObject, owner: String? = null): List<WaterFav> {
         val rows = ArrayList<WaterFav>()
         for (key in map.keys()) {
             val row = map.optJSONObject(key) ?: continue
             if (!row.optBoolean("favorite", false)) continue
-            val label = row.optString("label").ifBlank { "设备 $key" }
-            val original = row.optString("deviceName", label.takeUnless { it == "设备 $key" }.orEmpty())
-            rows += WaterFav(key, label, original)
+            if (canShowPrivate(row, owner)) {
+                val label = row.optString("label").ifBlank { "设备 $key" }
+                val original = row.optString("deviceName", label.takeUnless { it == "设备 $key" }.orEmpty())
+                rows += WaterFav(key, label, original)
+            } else {
+                rows += WaterFav(key, "设备 $key", "")
+            }
         }
         return rows.sortedBy { it.label }
     }
 
-    fun remember(map: JSONObject, did: String, name: String, address: String) {
-        val row = map.optJSONObject(did) ?: JSONObject()
+    fun remember(map: JSONObject, did: String, name: String, address: String, owner: String = "") {
+        val existing = map.optJSONObject(did)
+        val row = existing ?: JSONObject()
         if (name.isNotBlank()) {
             row.put("deviceName", name)
             if (row.optString("label").isBlank()) row.put("label", name)
         }
         if (address.isNotBlank()) row.put("address", address)
+        if (existing == null && owner.isNotBlank()) row.put("labelOwner", owner)
         map.put(did, row)
     }
 
     /** Toggles favourite on [did]; returns true when the device ends up favourited. */
-    fun toggle(map: JSONObject, did: String, fallbackLabel: String): Boolean {
+    fun toggle(map: JSONObject, did: String, fallbackLabel: String, owner: String = ""): Boolean {
         val existing = map.optJSONObject(did)
         if (existing != null && existing.optBoolean("favorite", false)) {
             existing.put("favorite", false)
         } else {
+            val fresh = existing == null
             val row = existing ?: JSONObject()
             if (row.optString("label").isBlank()) row.put("label", fallbackLabel)
+            if (fresh && owner.isNotBlank()) row.put("labelOwner", owner)
             row.put("favorite", true)
             map.put(did, row)
         }
@@ -57,10 +84,17 @@ internal object WaterDeviceStore {
         map.optJSONObject(did)?.put("favorite", false)
     }
 
-    fun rename(map: JSONObject, did: String, label: String) {
+    fun rename(map: JSONObject, did: String, label: String, owner: String = "") {
         val row = map.optJSONObject(did) ?: JSONObject()
         if (!row.has("deviceName")) row.put("deviceName", row.optString("label").removePrefix("设备 $did"))
-        row.put("label", label.trim().take(40).ifBlank { "设备 $did" })
+        val nextLabel = label.trim().take(40).ifBlank { "设备 $did" }
+        if (row.optString("label").isNotBlank() && row.optString("label") != nextLabel &&
+            (!row.optBoolean("labelCustom", false) || row.optString("labelOwner") != owner)) {
+            row.put("legacyLabel", row.optString("label"))
+        }
+        row.put("label", nextLabel)
+        row.put("labelCustom", true)
+        if (owner.isNotBlank()) row.put("labelOwner", owner)
         map.put(did, row)
     }
 

@@ -19,7 +19,13 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.UUID
 
-internal data class FeedbackState(val busy: Boolean = false, val sent: Boolean = false, val message: String = "")
+internal data class FeedbackState(
+    val busy: Boolean = false,
+    val sent: Boolean = false,
+    val message: String = "",
+    /** 仅在服务端 2xx 且 accepted=true 确认撤销后记录本次反馈 id，供历史存储按 id 定点更新。 */
+    val cancelledId: String = "",
+)
 
 /** 反馈请求的失败分类；只用于提示与诊断，不包含响应正文或异常原文。 */
 internal enum class FeedbackFailure {
@@ -138,6 +144,99 @@ internal fun parseFeedbackHistory(body: String?): List<FeedbackRecord>? {
     return out
 }
 
+internal data class FeedbackHistoryState(
+    val records: List<FeedbackRecord> = emptyList(),
+    val busy: Boolean = false,
+    val notice: String = "",
+)
+
+/**
+ * 反馈历史加载器：忙时把刷新请求合并为一次待执行刷新；提交或撤销成功后调用 [refresh]
+ * 会让仍在进行中的旧查询失效，保证最终列表、计数与重复判断以最后一次操作为准。
+ */
+internal class FeedbackHistoryStore(
+    private val scope: CoroutineScope,
+    private val fetch: suspend () -> List<FeedbackRecord>?,
+) {
+    private val mutable = MutableStateFlow(FeedbackHistoryState())
+    val state = mutable.asStateFlow()
+    private var generation = 0L
+    private var running = false
+    private var pending = false
+    /** 已收到服务端确认撤销的反馈 id：后续查询即使返回旧状态也不得复活该记录。 */
+    private val cancelledIds = HashSet<String>()
+
+    fun refresh() {
+        generation++
+        pending = true
+        pump()
+    }
+
+    /** 使当前进行中的查询失效，但不主动发起新请求。 */
+    fun invalidate() {
+        generation++
+    }
+
+    /**
+     * 撤销已获服务端确认（2xx 且 accepted=true）后，按本次反馈 id 定点更新本机历史：
+     * 旧查询立即失效；只把该 id 标为 cancelled 并清空不应再展示的正文/图片摘要；
+     * 同文但 id 不同的其他有效记录保持不变。随后由调用方 [refresh] 与远端核对。
+     */
+    fun applyCancelled(id: String) {
+        if (id.isEmpty()) return
+        generation++
+        cancelledIds += id
+        val current = mutable.value
+        val updated = current.records.map { record ->
+            if (record.id == id) record.copy(status = "cancelled", message = "", images = 0) else record
+        }
+        mutable.value = current.copy(records = updated)
+    }
+
+    private fun pump() {
+        if (running || !pending) return
+        pending = false
+        running = true
+        val requestGeneration = generation
+        mutable.value = mutable.value.copy(busy = true)
+        scope.launch {
+            val fetched = try {
+                fetch()
+            } catch (cancelled: CancellationException) {
+                running = false
+                pending = false
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            running = false
+            if (requestGeneration == generation) {
+                val current = mutable.value
+                // 服务端回执可能短暂滞后；本会话已确认撤销的 id 一律按已撤销展示，不复活旧正文。
+                val reconciled = fetched?.map { record ->
+                    if (record.id in cancelledIds) record.copy(status = "cancelled", message = "", images = 0) else record
+                }
+                mutable.value = if (reconciled != null) {
+                    current.copy(records = reconciled, notice = "", busy = pending)
+                } else {
+                    current.copy(
+                        notice = if (current.records.isEmpty()) "暂时无法读取提交记录，请稍后重试。" else current.notice,
+                        busy = pending,
+                    )
+                }
+            }
+            pump()
+        }
+    }
+}
+
+/**
+ * 本次撤销是否收到服务端肯定回执：只有状态里出现新的 cancelledId 才返回该 id。
+ * 拒绝、超时、畸形响应或重复调用都不会让本机历史按“已撤销”更新。
+ */
+internal fun feedbackCancelConfirmedId(before: String, after: FeedbackState): String? =
+    after.cancelledId.takeIf { it.isNotEmpty() && it != before }
+
 internal class FeedbackFlow(private val post: suspend (String, String?, String?, List<String>?) -> FeedbackReply) {
     private data class Draft(val category: String, val message: String, val images: List<String>)
 
@@ -172,7 +271,7 @@ internal class FeedbackFlow(private val post: suspend (String, String?, String?,
                 catch (_: Exception) { FeedbackReply.Rejected(FeedbackFailure.NETWORK) }
             if (reply is FeedbackReply.Accepted) draft = null
             mutable.value = when {
-                reply is FeedbackReply.Accepted && cancel -> FeedbackState(message = "本次反馈已撤销。")
+                reply is FeedbackReply.Accepted && cancel -> FeedbackState(message = "本次反馈已撤销。", cancelledId = id)
                 reply is FeedbackReply.Accepted -> FeedbackState(sent = true, message = "反馈已发送。")
                 cancel -> FeedbackState(sent = true, message = feedbackCancelFailureMessage((reply as FeedbackReply.Rejected).failure))
                 else -> FeedbackState(message = feedbackFailureMessage((reply as FeedbackReply.Rejected).failure))
@@ -295,48 +394,35 @@ internal class FeedbackViewModel(app: Application) : AndroidViewModel(app) {
     var imageNotice by androidx.compose.runtime.mutableStateOf("")
     private var imageJob: Job? = null
 
-    /** 本机匿名标识对应的历史提交，供页面展示与重复提交判断。 */
-    var history by androidx.compose.runtime.mutableStateOf<List<FeedbackRecord>>(emptyList())
-        private set
-    var historyBusy by androidx.compose.runtime.mutableStateOf(false)
-        private set
-    var historyNotice by androidx.compose.runtime.mutableStateOf("")
-        private set
+    private val historyStore = FeedbackHistoryStore(viewModelScope) { fetchFeedbackHistory() }
+    val historyState = historyStore.state
 
     init { refreshHistory() }
 
-    fun duplicateOf(text: String): FeedbackRecord? = findDuplicateFeedback(history, text)
+    fun duplicateOf(text: String): FeedbackRecord? = findDuplicateFeedback(historyState.value.records, text)
 
-    /** 拉取自己提交过的反馈；失败时保留已有列表，仅在列表为空时给出提示。 */
+    /** 拉取自己提交过的反馈；进行中的旧查询会被新请求取代，批量刷新合并为一次。 */
     fun refreshHistory() {
-        val url = feedbackMineEndpoint(base)
-        if (url == null) { historyNotice = "此开发包未配置反馈服务。"; return }
-        if (historyBusy) return
-        viewModelScope.launch {
-            historyBusy = true
-            val fetched = withContext(Dispatchers.IO) {
-                runCatching {
-                    val bytes = JSONObject().put("token", owner).toString().toByteArray(Charsets.UTF_8)
-                    val headers = ClientHeaders.headers(clientApp, mapOf("Content-Type" to "application/json"))
-                    val connection = Http.openPlain("POST", url, 8000, 15000, headers)
-                    try {
-                        connection.doOutput = true
-                        connection.setFixedLengthStreamingMode(bytes.size)
-                        connection.outputStream.use { it.write(bytes) }
-                        val status = connection.responseCode
-                        if (status in 200..299) parseFeedbackHistory(Http.text(connection)) else null
-                    } finally {
-                        connection.disconnect()
-                    }
-                }.getOrNull()
-            }
-            if (fetched != null) {
-                history = fetched
-                historyNotice = ""
-            } else if (history.isEmpty()) {
-                historyNotice = "暂时无法读取提交记录，请稍后重试。"
-            }
-            historyBusy = false
+        historyStore.refresh()
+    }
+
+    private suspend fun fetchFeedbackHistory(): List<FeedbackRecord>? {
+        val url = feedbackMineEndpoint(base) ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = JSONObject().put("token", owner).toString().toByteArray(Charsets.UTF_8)
+                val headers = ClientHeaders.headers(clientApp, mapOf("Content-Type" to "application/json"))
+                val connection = Http.openPlain("POST", url, 8000, 15000, headers)
+                try {
+                    connection.doOutput = true
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                    val status = connection.responseCode
+                    if (status in 200..299) parseFeedbackHistory(Http.text(connection)) else null
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()
         }
     }
 
@@ -380,7 +466,10 @@ internal class FeedbackViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancel() {
         viewModelScope.launch {
+            val before = state.value.cancelledId
             flow.cancel()
+            // 仅当本次调用收到撤销确认时按 id 更新历史；拒绝/超时/结果未知不改变本机记录。
+            feedbackCancelConfirmedId(before, state.value)?.let(historyStore::applyCancelled)
             refreshHistory()
         }
     }

@@ -322,6 +322,44 @@ func (s *Service) AdminRejectAppeal(ctx context.Context, appealID string) error 
 	})
 }
 
+// CloseMissingPhotoAppeals reconciles pending appeals left by earlier photo deletions.
+func (s *Service) CloseMissingPhotoAppeals(ctx context.Context) error {
+	return s.DB.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return closeMissingPhotoAppeals(ctx, tx, "")
+	})
+}
+
+func closeMissingPhotoAppeals(ctx context.Context, tx *sql.Tx, photoID string) error {
+	// A photo hidden during moderation may return to its album. For photos
+	// that are still public, use the album recorded by the appeal's task.
+	targets := `
+		SELECT a.appeal_id FROM appeals a
+		LEFT JOIN cat_photos p ON p.photo_id=a.target_id
+		WHERE a.status='pending' AND a.target_type='photo'
+		AND (p.photo_id IS NULL OR (p.status='approved' AND EXISTS (
+			SELECT 1 FROM review_tasks t
+			WHERE t.target_type='appeal' AND t.target_id=a.appeal_id AND NOT EXISTS (
+				SELECT 1 FROM cat_gallery_members g
+				WHERE g.photo_id=a.target_id AND g.cat_id=t.claimed_cat_id
+			)
+		)))`
+	args := []any{apputil.IsoNow()}
+	if photoID != "" {
+		targets += " AND a.target_id=?"
+		args = append(args, photoID)
+	}
+	// Keep the tasks and votes for the audit trail. Changing the task state
+	// also closes it to clients that fetched it before the removal.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE review_tasks SET status='superseded',decided_at=?
+		WHERE target_type='appeal' AND status='pending' AND target_id IN (`+targets+`)`, args...); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE appeals SET status='cancelled',resolved_at=? WHERE appeal_id IN (`+targets+`)`, args...)
+	return err
+}
+
 // applyAppealChanges mirrors apply_appeal_changes inside an existing write tx.
 func applyAppealChanges(ctx context.Context, tx *sql.Tx, ticket string) error {
 	var targetType, targetID, suggestName, suggestStatus string

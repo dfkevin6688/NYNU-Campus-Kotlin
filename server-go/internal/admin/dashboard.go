@@ -312,17 +312,18 @@ func (h *Handler) renderDashboard(ctx context.Context, w http.ResponseWriter, r 
 			return e
 		}
 		rows, e := tx.QueryContext(ctx,
-			"SELECT received,category,message,image,status FROM suggestions WHERE status!='cancelled' ORDER BY received DESC, rowid DESC LIMIT 6")
+			"SELECT received,category,message,"+feedbackImageCountSQL+",status FROM suggestions WHERE status!='cancelled' ORDER BY received DESC, rowid DESC LIMIT 6")
 		if e != nil {
 			return e
 		}
 		for rows.Next() {
-			var rec, cat, msg, img, st string
-			if e := rows.Scan(&rec, &cat, &msg, &img, &st); e != nil {
+			var rec, cat, msg, st string
+			var images int
+			if e := rows.Scan(&rec, &cat, &msg, &images, &st); e != nil {
 				rows.Close()
 				return e
 			}
-			suggRows = append(suggRows, [5]string{rec, cat, msg, img, st})
+			suggRows = append(suggRows, [5]string{rec, cat, msg, fmt.Sprint(images), st})
 		}
 		rows.Close()
 		if e := rows.Err(); e != nil {
@@ -382,12 +383,11 @@ func (h *Handler) renderDashboard(ctx context.Context, w http.ResponseWriter, r 
 	b.WriteString(`<section class="card wide suggestions"><div class="section-head"><div><h2>进度反馈</h2><p class="sub">共 ` +
 		fmt.Sprint(suggTotal) + ` 条 · 最近 6 条预览</p></div><a class="button" href="admin/feedback">查看全部</a></div><ul class="feedback-list is-preview" aria-label="应用功能反馈">`)
 	for _, it := range suggRows {
-		list := feedback.SuggestionImages(it[3])
 		label := feedback.SuggestionCategories[it[1]]
 		b.WriteString(`<li class="feedback-entry"><time>` + esc(shortTime(it[0])) + `</time><span class="feedback-kind">` + esc(label) +
 			`</span>` + feedbackStatusBadge(it[4]) + `<p class="feedback-message">` + esc(it[2]) + `</p>`)
-		for _, img := range list {
-			b.WriteString(`<img class="feedback-image" src="` + esc(img) + `" alt="反馈图片" loading="lazy">`)
+		if it[3] != "0" {
+			b.WriteString(`<span class="sub">附图 ` + esc(it[3]) + ` 张（请在反馈列表查看详情）</span>`)
 		}
 		b.WriteString(`</li>`)
 	}

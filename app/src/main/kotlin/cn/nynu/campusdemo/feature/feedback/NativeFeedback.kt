@@ -16,7 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,9 +35,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val MAX_LEN = 500
 private const val HISTORY_PREVIEW = 3
+private const val FEEDBACK_PREVIEW_MAX_PX = 192
+
+internal const val FEEDBACK_PRIVACY_HINT =
+    "本次反馈会附带手机型号、应用版本和系统版本，服务端通过本次安装的匿名标识关联历史反馈（卸载或清除应用数据后会重新生成，与校园账号无关）。" +
+        "你提交的内容会保存在反馈服务中，仅用于处理反馈；本页可查看自己安装标识下提交过的记录。请勿填写手机号、证件号、地址等个人隐私信息。"
 private const val feedbackPlus = "M12 5V19M5 12H19"
 private const val feedbackSpark = "M12 3L14.2 8.9L20 11L14.2 13.1L12 19L9.8 13.1L4 11L9.8 8.9Z"
 private const val feedbackAlert = "M12 3L22 20H2ZM12 9V14M12 17V17.3"
@@ -52,11 +59,24 @@ private val feedbackCategories = listOf(
     Triple("issue", "问题反馈", feedbackAlert),
 )
 
+/** 预览只按目标显示尺寸解码：先读边界，再按 2 的幂降采样，避免为 70dp 缩略图解码整张 1280px 图片。 */
+internal fun feedbackPreviewSampleSize(width: Int, height: Int, maxPx: Int = FEEDBACK_PREVIEW_MAX_PX): Int {
+    if (width <= 0 || height <= 0 || maxPx <= 0) return 1
+    var sample = 1
+    while (width / sample > maxPx || height / sample > maxPx) sample *= 2
+    return sample
+}
+
 private fun decodeFeedbackPreview(dataUrl: String?): ImageBitmap? {
     val raw = dataUrl?.substringAfter("base64,", "")?.takeIf { it.isNotEmpty() && it.length <= 750_000 } ?: return null
     return runCatching {
         val bytes = android.util.Base64.decode(raw, android.util.Base64.DEFAULT)
-        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = feedbackPreviewSampleSize(bounds.outWidth, bounds.outHeight, FEEDBACK_PREVIEW_MAX_PX)
+        }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
     }.getOrNull()
 }
 
@@ -64,6 +84,7 @@ private fun decodeFeedbackPreview(dataUrl: String?): ImageBitmap? {
 @Composable
 internal fun NativeFeedback(vm: FeedbackViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val history by vm.historyState.collectAsStateWithLifecycle()
     val busy = state.busy
     val text = vm.text
     val duplicate = vm.duplicateOf(text)
@@ -79,8 +100,8 @@ internal fun NativeFeedback(vm: FeedbackViewModel) {
         contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (vm.history.isNotEmpty() || vm.historyNotice.isNotBlank()) {
-            item { FeedbackHistoryCard(vm) }
+        if (history.records.isNotEmpty() || history.notice.isNotBlank()) {
+            item { FeedbackHistoryCard(history) }
         }
         item {
             FeedbackCard {
@@ -266,10 +287,13 @@ private fun FeedbackImageCard(vm: FeedbackViewModel, busy: Boolean, pickImage: (
 @Composable
 private fun FeedbackImageThumb(dataUrl: String, index: Int, enabled: Boolean, onRemove: () -> Unit) {
     val color = MaterialTheme.colorScheme
-    val preview = remember(dataUrl) { decodeFeedbackPreview(dataUrl) }
+    val preview by produceState<ImageBitmap?>(initialValue = null, key1 = dataUrl) {
+        value = withContext(Dispatchers.Default) { decodeFeedbackPreview(dataUrl) }
+    }
+    val picture = preview
     Box(Modifier.size(70.dp)) {
-        if (preview != null) {
-            Image(preview, contentDescription = "反馈图片 ${index + 1}",
+        if (picture != null) {
+            Image(picture, contentDescription = "反馈图片 ${index + 1}",
                 modifier = Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)),
                 contentScale = ContentScale.Crop)
         } else {
@@ -301,7 +325,7 @@ private fun FeedbackPrivacyHint() {
             verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Mark(feedbackShield, 18.dp, MaterialTheme.colorScheme.primary)
             Text(
-                "你提交的内容会保存在反馈服务中，仅用于处理反馈；本页可查看自己提交过的记录。请勿填写手机号、证件号、地址等个人隐私信息。",
+                FEEDBACK_PRIVACY_HINT,
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -311,27 +335,27 @@ private fun FeedbackPrivacyHint() {
 }
 
 @Composable
-private fun FeedbackHistoryCard(vm: FeedbackViewModel) {
+private fun FeedbackHistoryCard(history: FeedbackHistoryState) {
     val color = MaterialTheme.colorScheme
     FeedbackCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             FeedbackSectionTitle("我提交过的反馈")
             Spacer(Modifier.weight(1f))
-            if (vm.historyBusy) {
+            if (history.busy) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            } else if (vm.history.isNotEmpty()) {
-                Text("${vm.history.size} 条", style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
+            } else if (history.records.isNotEmpty()) {
+                Text("${history.records.size} 条", style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
             }
         }
-        if (vm.history.isEmpty()) {
-            Text(vm.historyNotice, style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
+        if (history.records.isEmpty()) {
+            Text(history.notice, style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
         } else {
-            vm.history.take(HISTORY_PREVIEW).forEachIndexed { index, record ->
+            history.records.take(HISTORY_PREVIEW).forEachIndexed { index, record ->
                 if (index > 0) HorizontalDivider(color = color.onSurface.copy(alpha = .06f))
                 FeedbackHistoryRow(record)
             }
-            if (vm.history.size > HISTORY_PREVIEW) {
-                Text("仅显示最近 $HISTORY_PREVIEW 条，共 ${vm.history.size} 条", style = MaterialTheme.typography.bodySmall,
+            if (history.records.size > HISTORY_PREVIEW) {
+                Text("仅显示最近 $HISTORY_PREVIEW 条，共 ${history.records.size} 条", style = MaterialTheme.typography.bodySmall,
                     color = color.onSurfaceVariant)
             }
         }

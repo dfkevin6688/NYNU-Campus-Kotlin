@@ -21,6 +21,14 @@ internal object LibraryPersonalText {
     const val LIST_CHANGED = "借阅列表已更新，请重新选择。"
     const val BUSY = "正在处理，请稍候。"
 
+    fun preSubmitBlocked(issue: LibraryIssue?): String = if (issue == LibraryIssue.LoginRequired) {
+        "图书馆登录状态已失效，本次续借未提交。请重新登录并刷新后重新选择并确认。"
+    } else if (issue == LibraryIssue.VerificationRequired) {
+        "需要完成学校验证，本次续借未提交。请完成验证并刷新后重新选择并确认。"
+    } else {
+        "借阅列表已变化或数据不完整，本次续借未提交。请刷新后重新选择并确认。"
+    }
+
     fun readFailure(issue: LibraryIssue): String = when (issue) {
         LibraryIssue.LoginRequired -> "图书馆登录已失效或未登录，请完成学校统一认证后刷新。"
         LibraryIssue.VerificationRequired -> "学校登录需要验证码或安全验证，请在官方页面手动完成后刷新。"
@@ -166,6 +174,11 @@ internal object LibraryPersonalContract {
                 )
             }
             is LibraryRenewReply.Observed -> judgeObserved(requested, reply)
+            is LibraryRenewReply.PreSubmitBlocked -> LibraryRenewJudgement(
+                outcomes = emptyMap(),
+                notice = LibraryNotice(LibraryPersonalText.preSubmitBlocked(reply.issue), LibraryNoticeTone.Warning),
+                access = accessFor(reply.issue),
+            )
         }
     }
 

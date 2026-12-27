@@ -400,6 +400,7 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
     private val baseStore = BaseMapStore(app.filesDir)
     // 已安装基础地图的 campus-map/oblique 目录；null 表示未安装（开发构建回退 assets）。
     @Volatile private var baseObliqueDir: File? = null
+    private var baseReaderPin: BaseMapReadPin? = null
     // 高内存设备优先使用 64–96MiB 动态解码字节预算；低内存/可用内存不足自动缩减。缓存按真实位图字节数计量。
     private val cacheBudgetBytes: Long = obliqueCacheBudgetBytes(app)
     val maxCacheBytes: Long get() = cacheBudgetBytes
@@ -470,9 +471,15 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
         initialized = true
         // 正式版不内置地图资源：45° 基础底图来自已安装的在线分发基础包（与 CampusMapRepository 同源）；
         // 仅开发构建未安装基础包时才回退 APK assets 里的真实/合成样例。
+        val pin = runCatching { baseStore.pinInstalled() }.getOrNull()
         val installedOblique = runCatching {
-            baseStore.installed()?.mapDir?.let { File(it, "oblique") }
+            pin?.installed?.mapDir?.let { File(it, "oblique") }
         }.getOrNull()?.takeIf { File(it, "manifest.json").isFile }
+        if (installedOblique != null) {
+            baseReaderPin = pin
+        } else {
+            runCatching { pin?.close() }
+        }
         baseObliqueDir = installedOblique
         val text = runCatching {
             val installedManifest = installedOblique?.let { File(it, "manifest.json") }
@@ -615,17 +622,24 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
      * 与 [importHdPack] 共用：旧包先备份，替换或启用失败时恢复旧包并保留基础底图；
      * 成功后清除瓦片缓存并递增 [packGeneration] 让渲染侧刷新缩放上限。
      */
-    fun installValidatedHdTemp(tmp: File): HdImportResult {
+    fun installValidatedHdTemp(tmp: File, lease: MapResourceLease? = null): HdImportResult {
         val target = hdFile()
         val backup = File(File(app.filesDir, "campus-map"), "oblique-hd.bak")
         try {
             synchronized(this) {
                 closeHdZipLocked()
                 backup.delete()
-                if (target.exists() && !target.renameTo(backup)) throw IOException("无法备份旧高清包")
-                if (!tmp.renameTo(target)) {
-                    if (backup.exists()) backup.renameTo(target)
-                    throw IOException("保存高清包失败")
+                val publish: () -> Unit = {
+                    if (target.exists() && !target.renameTo(backup)) throw IOException("无法备份旧高清包")
+                    if (!tmp.renameTo(target)) {
+                        if (backup.exists()) backup.renameTo(target)
+                        throw IOException("保存高清包失败")
+                    }
+                }
+                if (lease == null) publish()
+                else if (!lease.publishIfActive(publish)) {
+                    openHdZipLocked()
+                    return HdImportResult(false, "高清包安装任务已失效")
                 }
                 openHdZipLocked()
                 if (hdInfo == null) {
@@ -1092,6 +1106,9 @@ class ObliqueTileLoader(context: Context, private val baseVersion: String? = nul
             closeHdZipLocked()
             cache.clear()
         }
+        runCatching { baseReaderPin?.close() }
+        baseReaderPin = null
+        baseObliqueDir = null
         dropSnapshot()
         version++
     }

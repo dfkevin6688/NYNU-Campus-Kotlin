@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"nynu-campus/server-go/internal/coursereview"
 )
 
 type adminCourseItem struct {
@@ -88,35 +90,16 @@ func (s *Server) adminReviewCourse(w http.ResponseWriter, r *http.Request, idStr
 		adminAPIErr(w, 400, "invalid_action", "decision must be approve or reject")
 		return
 	}
-	moved := false
-	err = s.db.Write(r.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		var term, course, method, name string
-		err := tx.QueryRowContext(ctx, "SELECT term,course,method,name FROM feedback WHERE id=?", id).
-			Scan(&term, &course, &method, &name)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errAdminCourseNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if decision == "approve" {
-			if _, err := tx.ExecContext(ctx,
-				"INSERT OR REPLACE INTO rules(term,course,method,name) VALUES (?,?,?,?)", term, course, method, name); err != nil {
-				return err
-			}
-			moved = true
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM feedback WHERE id=?", id)
-		return err
-	})
-	if errors.Is(err, errAdminCourseNotFound) {
-		adminAPIErr(w, 404, "not_found", "course feedback not found")
-		return
-	}
+	result, err := coursereview.Review(r.Context(), s.db, id, decision)
 	if err != nil {
 		adminAPIErr(w, 500, "internal_error", "update failed")
 		return
 	}
+	if result.Status == coursereview.StatusNotFound {
+		adminAPIErr(w, 404, "not_found", "course feedback not found")
+		return
+	}
+	moved := result.MovedToRules
 	s.adminAudit(r, "courses."+decision, map[string]any{"id": idStr})
 	status := "rejected"
 	if decision == "approve" {

@@ -51,7 +51,7 @@ internal fun CampusScreen(state: CampusState, vm: CampusViewModel, gateway: Scho
         FirstLoginPage(state, dark, vm.loginHint, vm.schoolStatus?.let { it and 4 != 0 } ?: true,
             accounts = if (vm.accounts.isEmpty()) null else ({ picker = true }),
             cats = { context.openService("cats") },
-            retry = { if (state.message.startsWith("退出")) vm.logout(gateway) else vm.restore() }
+            retry = { vm.retryRecovery(gateway) }
         ) { id, password, remember -> vm.sync(gateway, id, password, remember) }
     } else if (profile) {
         val tasks = rememberLocalLearningDashboard(state, date)
@@ -261,9 +261,8 @@ private fun SchoolNotice(state: CampusState, vm: CampusViewModel, gateway: Schoo
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(state.progress.ifBlank { state.message }, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (state.busy || state.message == "学校会话已更新。") palette.primary else palette.error)
-        if (state.login == LoginState.ReadFailure && !state.busy) {
-            if (state.message.startsWith("退出")) TextButton({ vm.logout(gateway) }) { Text("重试退出") }
-            else TextButton(vm::restore) { Text("重新读取") }
+        if (state.recoveryAction != CampusRecovery.None) {
+            TextButton({ vm.retryRecovery(gateway) }) { Text(state.recoveryButtonLabel) }
         }
     }
 }

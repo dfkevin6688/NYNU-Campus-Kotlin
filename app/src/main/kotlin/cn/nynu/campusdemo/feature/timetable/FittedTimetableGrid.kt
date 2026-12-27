@@ -42,6 +42,11 @@ internal const val TIMETABLE_MAX_PERIODS = 10
 internal fun timetableDays(rows: List<Occurrence>) =
     (1..7).filter { day -> day <= 5 || rows.any { it.day == day } }
 
+internal fun timetableMaxDayColumns(rows: List<Occurrence>): Int =
+    rows.filter { it.day in 6..7 && it.start in 1..TIMETABLE_MAX_PERIODS }
+        .groupBy(Occurrence::week)
+        .values.maxOfOrNull { timetableDays(it).size } ?: 5
+
 internal fun timetablePeriods(rows: List<Occurrence>, slotCount: Int) =
     maxOf(8, slotCount, rows.maxOfOrNull { it.start + it.length - 1 } ?: 0).coerceAtMost(TIMETABLE_MAX_PERIODS)
 
@@ -50,43 +55,38 @@ internal fun timetablePeriods(rows: List<Occurrence>, slotCount: Int) =
 internal fun timetableEdges(size: Int, count: Int): List<Int> =
     (0..count).map { i -> (size.toLong() * i / count).toInt() }
 
-/** Minimum date font size tried before switching the whole header to the two-line layout. */
-internal const val TIMETABLE_DATE_MIN_SP = 11f
+internal data class TimetableHeaderFonts(val weekdaySp: Float, val dateSp: Float)
 
-/** How the header renders each weekday's day-of-month. Never hides the date. */
-internal sealed interface TimetableDateFit {
-    /** Weekday and date share one row; date is shrunk (if needed) to this size. */
-    data class Inline(val dateSizeSp: Float) : TimetableDateFit
-    /** Weekday above date, used when even the minimum inline size cannot fit. */
-    data object Stacked : TimetableDateFit
-}
-
-/**
- * Picks the header date layout from the worst-case two-digit date ("88") and the
- * widest weekday label, never from the current week's actual digits. The mode
- * therefore depends only on screen width and style, so consecutive weeks look
- * the same, and the date is always shown (inline at the largest fitting size,
- * or stacked when even [minSizeSp] would overflow).
- */
-internal fun timetableDateFit(
+internal fun timetableHeaderFonts(
     columnWidthPx: Int,
-    dayWidthPx: Int,
-    extraWidthPx: Int,
-    baseSizeSp: Float,
-    minSizeSp: Float = TIMETABLE_DATE_MIN_SP,
-    stepSp: Float = 0.5f,
+    gapPx: Int,
+    weekdaySp: Float,
+    dateSp: Float,
+    weekdayWidthAt: (Float) -> Int,
     dateWidthAt: (Float) -> Int,
-): TimetableDateFit {
-    if (columnWidthPx <= 0) return TimetableDateFit.Stacked
-    val fixed = dayWidthPx + extraWidthPx
-    val floor = minOf(baseSizeSp, minSizeSp)
-    var size = baseSizeSp
-    while (size >= floor - 1e-4f) {
-        if (fixed + dateWidthAt(size) <= columnWidthPx) return TimetableDateFit.Inline(size)
-        size -= stepSp
+): TimetableHeaderFonts {
+    fun fit(requested: Float, minimum: Float, width: Int, measure: (Float) -> Int): Float {
+        if (measure(requested) <= width) return requested
+        if (measure(minimum) > width) return minimum
+        var lower = minimum
+        var upper = requested
+        repeat(8) {
+            val middle = (lower + upper) / 2f
+            if (measure(middle) <= width) lower = middle else upper = middle
+        }
+        return lower
     }
-    return TimetableDateFit.Stacked
+
+    val width = columnWidthPx - gapPx
+    val date = fit(dateSp, minOf(dateSp, 9f), width - weekdayWidthAt(weekdaySp), dateWidthAt)
+    // Very narrow columns and large system text can leave less than 9sp for
+    // the date. Cap the weekday too so both labels can stay readable.
+    val weekday = fit(weekdaySp, 1f, width - dateWidthAt(date), weekdayWidthAt)
+    val fittedDate = fit(date, 1f, width - weekdayWidthAt(weekday), dateWidthAt)
+    return TimetableHeaderFonts(weekday, fittedDate)
 }
+
+private const val TIMETABLE_WEEKDAYS = "一二三四五六日"
 
 // CampusClock can return the same 90-minute range for both halves of a pair.
 // Interpolate across that whole span. Breaks occupy no rows in the fitted grid.
@@ -120,6 +120,7 @@ internal fun FittedTimetableGrid(
     val all = remember(data.rows, week) { agenda(data.rows, week).filter { it.start in 1..TIMETABLE_MAX_PERIODS } }
     val today = now.toLocalDate()
     val days = remember(all) { timetableDays(all) }
+    val maxDayColumns = remember(data.rows) { timetableMaxDayColumns(data.rows) }
     val monday = data.termStart.plusWeeks(week - 1L)
     val focus = selected.takeIf { it in days } ?: days.find { monday.plusDays(it - 1L) == today } ?: 1
     val count = remember(all, data.slots) { timetablePeriods(all, data.slots.size) }
@@ -139,30 +140,32 @@ internal fun FittedTimetableGrid(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val dayStyle = TextStyle(fontSize = style.scaled(12).sp)
-    val dateStyle = TextStyle(fontSize = style.scaled(15).sp, fontWeight = FontWeight.Bold)
+    val dateStyle = TextStyle(fontSize = style.scaled(15).sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val dateGap = 2.dp
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
         val axis = minOf(43.dp, maxWidth * .14f)
         val widthPx = with(density) { maxWidth.roundToPx() }
         val axisPx = with(density) { axis.roundToPx() }
         val dateEdges = remember(widthPx, axisPx, days.size) { timetableEdges(widthPx - axisPx, days.size) }
         val columns = remember(widthPx, axisPx, cols.size) { timetableEdges(widthPx - axisPx, cols.size) }
-        // Decide for the whole header from the widest (two-digit) date, so dates
-        // are always shown and never change visibility from week to week.
-        val headerDateFit = remember(dateEdges, days, dayStyle, dateStyle, density, measurer) {
-            val columnWidth = days.indices.minOf { dateEdges[it + 1] - dateEdges[it] }
-            val extraWidth = with(density) { 7.dp.roundToPx() }
-            val dayWidth = days.maxOf { day ->
-                val label = "周" + "一二三四五六日"[day - 1]
-                measurer.measure(label, dayStyle, maxLines = 1, softWrap = false).size.width
-            }
-            timetableDateFit(
-                columnWidthPx = columnWidth,
-                dayWidthPx = dayWidth,
-                extraWidthPx = extraWidth,
-                baseSizeSp = style.scaled(15).toFloat(),
-            ) { size ->
-                measurer.measure("88", dateStyle.copy(fontSize = size.sp), maxLines = 1, softWrap = false).size.width
-            }
+        // The smallest column in any week sets one cap for the whole term.
+        val headerFonts = remember(widthPx, axisPx, maxDayColumns, dayStyle, dateStyle, density, measurer) {
+            timetableHeaderFonts(
+                columnWidthPx = (widthPx - axisPx) / maxDayColumns,
+                gapPx = with(density) { dateGap.roundToPx() },
+                weekdaySp = dayStyle.fontSize.value,
+                dateSp = dateStyle.fontSize.value,
+                weekdayWidthAt = { size ->
+                    TIMETABLE_WEEKDAYS.maxOf { weekday ->
+                        measurer.measure("周$weekday", dayStyle.copy(fontSize = size.sp),
+                            maxLines = 1, softWrap = false).size.width
+                    }
+                },
+                dateWidthAt = { size ->
+                    measurer.measure("88", dateStyle.copy(fontSize = size.sp),
+                        maxLines = 1, softWrap = false).size.width
+                },
+            )
         }
         fun Int.dpAtDensity() = with(density) { toDp() }
         Column(Modifier.fillMaxSize()) {
@@ -174,7 +177,7 @@ internal fun FittedTimetableGrid(
                     val date = monday.plusDays(day - 1L)
                     val pick = (date == today && weekly) || (!weekly && day == focus)
                     val color = if (pick) palette.primary else palette.onSurface
-                    val weekday = "一二三四五六日"[day - 1]
+                    val weekday = TIMETABLE_WEEKDAYS[day - 1]
                     Row(Modifier.offset { IntOffset(axisPx + dateEdges[index], 0) }
                         .width((dateEdges[index + 1] - dateEdges[index]).dpAtDensity()).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
@@ -184,23 +187,11 @@ internal fun FittedTimetableGrid(
                             this.selected = pick
                             contentDescription = "${date.monthValue}月${date.dayOfMonth}日，周$weekday"
                         }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        val layout = headerDateFit
-                        if (layout is TimetableDateFit.Inline) {
-                            Text("周$weekday", style = dayStyle, color = color.copy(.82f),
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.width(3.dp))
-                            Text(date.dayOfMonth.toString(), style = dateStyle.copy(fontSize = layout.dateSizeSp.sp),
-                                color = color, maxLines = 1, softWrap = false)
-                        } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center) {
-                                Text("周$weekday", style = dayStyle.copy(lineHeight = dayStyle.fontSize * 1.05f),
-                                    color = color.copy(.82f), maxLines = 1, softWrap = false)
-                                Text(date.dayOfMonth.toString(),
-                                    style = dateStyle.copy(lineHeight = dateStyle.fontSize * 1.05f),
-                                    color = color, maxLines = 1, softWrap = false)
-                            }
-                        }
+                        Text("周$weekday", style = dayStyle.copy(fontSize = headerFonts.weekdaySp.sp),
+                            color = color.copy(.82f), maxLines = 1, softWrap = false)
+                        Spacer(Modifier.width(dateGap))
+                        Text(date.dayOfMonth.toString(), style = dateStyle.copy(fontSize = headerFonts.dateSp.sp),
+                            color = color, maxLines = 1, softWrap = false)
                     }
                 }
             }

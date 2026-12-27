@@ -218,21 +218,21 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
     }
     if (askStats) AlertDialog(
         onDismissRequest = {
-            context.services().edit().putString("stats", "false").putString("statsPrompted", "true").apply()
+            NativeStats.setEnabled(context, false)
             askStats = false
         },
         title = { Text("分享使用记录？") },
         text = { Text("同意后会上报设备标识、应用版本、启动和功能使用次数，以及登录和同步是否成功，用于改进体验。不会上传密码、课表、成绩等个人内容；可随时在「我的 → 服务设置」关闭。") },
         confirmButton = {
             TextButton({
-                context.services().edit().putString("stats", "true").putString("statsPrompted", "true").apply()
+                NativeStats.setEnabled(context, true)
                 NativeStats.record(context, "open", "app")
                 askStats = false
             }) { Text("同意并开启") }
         },
         dismissButton = {
             TextButton({
-                context.services().edit().putString("stats", "false").putString("statsPrompted", "true").apply()
+                NativeStats.setEnabled(context, false)
                 askStats = false
             }) { Text("暂不分享") }
         },

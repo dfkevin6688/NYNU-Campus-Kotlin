@@ -54,18 +54,69 @@ jobs:
       - name: Build Debug, Perf (R8) and unsigned Release sample APKs
         run: ./gradlew --no-daemon :app:assembleDebug :app:assemblePerf :app:assembleRelease
 
-      - name: Verify sample APK isolation and R8 outputs
+      - name: Verify sample APK content isolation
+        run: python3 scripts/verify_public.py --apk app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verify R8 mapping outputs
         run: |
-          python3 scripts/verify_public.py --apk app/build/outputs/apk/debug/app-debug.apk
           test -f app/build/outputs/mapping/release/mapping.txt
           test -f app/build/outputs/mapping/perf/mapping.txt
           grep -Fq "cn.nynu.campusdemo.CampusActivity -> cn.nynu.campusdemo.CampusActivity:" app/build/outputs/mapping/release/mapping.txt
           grep -Fq "cn.nynu.campusdemo.CampusActivity -> cn.nynu.campusdemo.CampusActivity:" app/build/outputs/mapping/perf/mapping.txt
           grep -q "net.zetetic" app/proguard-rules.pro
-          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
-          "$AAPT2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "package: name='cn.nynu.campus.dev' versionCode='7' versionName='0.2.3'"
-          "$AAPT2" dump badging app/build/outputs/apk/perf/app-perf.apk | grep -E "package: name='cn.nynu.campus.dev' versionCode='7' versionName='0.2.3-perf'"
-          "$AAPT2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -E "package: name='cn.nynu.campus' versionCode='7' versionName='0.2.3'"
+
+      - name: Verify APK package IDs and versions against Gradle
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          gradle = subprocess.run(
+              ["./gradlew", "--no-daemon", "-q", ":app:printApkVersions"],
+              check=True, text=True, capture_output=True,
+          )
+          line = next((item for item in gradle.stdout.splitlines() if item.startswith("NYNU_APK_VERSIONS=")), None)
+          if line is None:
+              sys.exit("Gradle did not print NYNU_APK_VERSIONS")
+          expected = json.loads(line.split("=", 1)[1])
+          build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools"
+          candidates = sorted(build_tools.glob("*/aapt2"), key=lambda p: p.parent.name)
+          if not candidates:
+              sys.exit("aapt2 not found under ANDROID_HOME/build-tools")
+          aapt2 = candidates[-1]
+          apks = {
+              "debug": "app/build/outputs/apk/debug/app-debug.apk",
+              "perf": "app/build/outputs/apk/perf/app-perf.apk",
+              "release": "app/build/outputs/apk/release/app-release-unsigned.apk",
+          }
+          failed = False
+          for variant, apk in apks.items():
+              badging = subprocess.run(
+                  [str(aapt2), "dump", "badging", apk],
+                  check=True, text=True, capture_output=True,
+              ).stdout
+              match = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
+              if match is None:
+                  print(f"{variant}: cannot parse package line from {apk}")
+                  failed = True
+                  continue
+              actual = {
+                  "applicationId": match.group(1),
+                  "versionCode": int(match.group(2)),
+                  "versionName": match.group(3),
+              }
+              want = expected.get(variant)
+              if actual != want:
+                  print(f"{variant}: expected {want}, got {actual}")
+                  failed = True
+              else:
+                  print(f"{variant}: {actual['applicationId']} {actual['versionCode']} {actual['versionName']} OK")
+          sys.exit(1 if failed else 0)
+          PY
 
   go:
     runs-on: ubuntu-latest

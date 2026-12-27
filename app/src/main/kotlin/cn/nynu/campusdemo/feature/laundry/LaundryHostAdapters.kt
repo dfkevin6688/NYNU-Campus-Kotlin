@@ -362,6 +362,8 @@ internal object UjingSessionRules {
     val ORDER_KEYS: List<String> = listOf(
         "orderId", "orderDeviceId", "orderPending", "orderStoreId", "orderDeviceTypeId",
         "orderMacAddress", "orderModuleType", "orderServiceSubjectId", "orderAlipayUrl", "orderAlipayOrder",
+        // 服务端确认付款标记绑定当前订单；退出/切号/终态清理必须一并清除。
+        "orderPayConfirmed",
     )
 
     fun session(

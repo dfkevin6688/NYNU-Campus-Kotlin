@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+
+	"nynu-campus/server-go/internal/apierr"
 )
 
 func (s *Server) adminPhotoAction(w http.ResponseWriter, r *http.Request, id string) {
@@ -18,12 +20,15 @@ func (s *Server) adminPhotoAction(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	action := adminStr(args, "action")
-	exists, _ := adminScalar(r.Context(), s, "SELECT COUNT(*) FROM cat_photos WHERE photo_id=?", id)
+	exists, err := adminScalar(r.Context(), s, "SELECT COUNT(*) FROM cat_photos WHERE photo_id=?", id)
+	if err != nil {
+		adminAPIErr(w, 500, "internal_error", "query failed")
+		return
+	}
 	if exists == 0 {
 		adminAPIErr(w, 404, "not_found", "photo not found")
 		return
 	}
-	var err error
 	status := ""
 	switch action {
 	case "approve":
@@ -47,9 +52,11 @@ func (s *Server) adminPhotoAction(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	if err != nil {
-		var ae interface{ Error() string }
+		var ae *apierr.Error
 		if errors.As(err, &ae) {
-			adminAPIErr(w, 409, "action_failed", err.Error())
+			// Only recognised domain errors (e.g. state conflicts) map to 409;
+			// database or media failures stay a fixed internal error.
+			adminAPIErr(w, 409, "action_failed", ae.Error())
 		} else {
 			adminAPIErr(w, 500, "internal_error", "action failed")
 		}
@@ -102,7 +109,11 @@ func (s *Server) adminPhotoTags(w http.ResponseWriter, r *http.Request, id strin
 	var existing int
 	if err := s.db.Read(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM cat_photos WHERE photo_id=?", id).Scan(&existing)
-	}); err != nil || existing == 0 {
+	}); err != nil {
+		adminAPIErr(w, 500, "internal_error", "query failed")
+		return
+	}
+	if existing == 0 {
 		adminAPIErr(w, 404, "not_found", "photo not found")
 		return
 	}

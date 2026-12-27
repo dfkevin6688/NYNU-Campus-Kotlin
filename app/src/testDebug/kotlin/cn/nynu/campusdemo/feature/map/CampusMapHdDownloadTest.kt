@@ -7,8 +7,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -93,7 +96,7 @@ class CampusMapHdDownloadTest {
         val sink = DirectoryHdDownloadSink(
             dir = dir,
             availableProvider = { available },
-            install = { tmp, _ ->
+            install = { tmp, _, _ ->
                 installCalls++
                 if (failInstallOnce) {
                     failInstallOnce = false
@@ -109,6 +112,43 @@ class CampusMapHdDownloadTest {
             existingOld?.let { installedFile.writeBytes(it) }
         }
         fun cleanup() = dir.deleteRecursively()
+    }
+
+    private class FaultySink(private val base: DirectoryHdDownloadSink) :
+        HdDownloadSink by base, HdBindingStore by base {
+        var failWriteOnce = false
+        var partialWriteBytes = 0
+        var failShaOnce = false
+        var failInstallOnce = false
+        var throwCancellation = false
+        override fun writeTemp(offset: Long, data: ByteArray, append: Boolean) {
+            if (throwCancellation) {
+                throwCancellation = false
+                throw CancellationException("synthetic cancel during write")
+            }
+            if (failWriteOnce) {
+                failWriteOnce = false
+                if (partialWriteBytes > 0) {
+                    base.writeTemp(offset, data.copyOfRange(0, minOf(partialWriteBytes, data.size)), append)
+                }
+                throw FileNotFoundException("synthetic write failure")
+            }
+            base.writeTemp(offset, data, append)
+        }
+        override fun tempSha256(): String {
+            if (failShaOnce) {
+                failShaOnce = false
+                throw IOException("synthetic verify read failure")
+            }
+            return base.tempSha256()
+        }
+        override fun installTemp(meta: HdPackMetadata, lease: MapResourceLease?): HdImportResult {
+            if (failInstallOnce) {
+                failInstallOnce = false
+                throw IOException("synthetic install io failure")
+            }
+            return base.installTemp(meta, lease)
+        }
     }
 
     private fun HdHttpResponse.asMeta() = copy(body = body)
@@ -374,6 +414,30 @@ class CampusMapHdDownloadTest {
         } finally { h.cleanup() }
     }
 
+    @Test fun repeatedPartial200AtOffsetStopsInsteadOfOverwritingFromZero() {
+        val zip = hdZipBytes()
+        val meta = metaJson(bytes = zip.size.toLong(), sha = sha256(zip))
+        val h = Harness()
+        try {
+            val t = FakeTransport(metaResponse(200, meta), zip, chunkSize = 100)
+            val c = HdDownloadController("base-1", 100, true, h.sink, t)
+            c.checkForUpdate()
+            c.startDownload()
+            assertEquals(HdDownloadPhase.DOWNLOADING, c.state.phase)
+            assertEquals(100L, h.sink.tempLength())
+            val beforeCalls = t.rangeCalls
+            // Server ignores Range and answers 200 with only a first chunk; previously this
+            // rewrote the temp file from zero forever without making progress.
+            t.scripted.add(HdHttpResponse(200, zip.copyOfRange(0, 100), "\"v2\""))
+            c.pump()
+            assertEquals(HdDownloadPhase.FAILED, c.state.phase)
+            assertTrue(c.state.message!!.contains("范围"))
+            assertEquals(0L, h.sink.tempLength())
+            assertEquals(beforeCalls + 1, t.rangeCalls)
+            assertFalse(c.state.canResume)
+        } finally { h.cleanup() }
+    }
+
     @Test fun deleteReinstallVersionChangeAndPermissionRevocation() {
         val zip = hdZipBytes()
         val meta = metaJson(bytes = zip.size.toLong(), sha = sha256(zip))
@@ -480,7 +544,7 @@ class CampusMapHdDownloadTest {
         val installed = File(dir, "installed.zip")
         fun sink() = DirectoryHdDownloadSink(
             dir = dir, availableProvider = { 1024L * 1024 * 1024 },
-            install = { tmp, _ -> tmp.copyTo(installed, overwrite = true); HdImportResult(true, "ok") },
+            install = { tmp, _, _ -> tmp.copyTo(installed, overwrite = true); HdImportResult(true, "ok") },
             remove = { !installed.exists() || installed.delete() },
         )
         try {
@@ -744,5 +808,124 @@ class CampusMapHdDownloadTest {
         assertTrue(got.contentEquals(big.copyOfRange(0, 262_144)))
         assertEquals(1000, readLimited(ByteArray(1000) { 7 }.inputStream(), 262_144).size)
         assertTrue(readLimited(ByteArray(0).inputStream(), 262_144).isEmpty())
+    }
+
+    @Test fun firstWriteIOExceptionBecomesRetryableFailureWithoutUncaughtException() {
+        val zip = hdZipBytes()
+        val meta = metaJson(bytes = zip.size.toLong(), sha = sha256(zip), distribution = "restricted")
+        val h = Harness()
+        try {
+            val sink = FaultySink(h.sink)
+            sink.failWriteOnce = true
+            val t = FakeTransport(metaResponse(200, meta), zip, chunkSize = 200)
+            t.scripted.add(HdHttpResponse(200, zip, "\"v2\""))
+            val c = HdDownloadController("base-1", 4, true, sink, t)
+            c.seedInstalled(null, "base-1"); c.checkForUpdate()
+            val failed = c.startDownload()
+            assertEquals(HdDownloadPhase.FAILED, failed.phase)
+            assertFalse(failed.message.orEmpty().contains("Exception"))
+            assertEquals(0L, failed.downloadedBytes)
+            assertEquals("OLD-PACK", h.installedFile.readText())
+
+            val retried = c.retry()
+            var s = retried
+            var guard = 0
+            while (s.phase == HdDownloadPhase.DOWNLOADING && guard++ < 100) s = c.pump()
+            assertEquals(HdDownloadPhase.IDLE, s.phase)
+            assertTrue(h.installedFile.readBytes().contentEquals(zip))
+            assertTrue(s.message.orEmpty().contains("已安装"))
+        } finally { h.cleanup() }
+    }
+
+    @Test fun append206PartialWriteFailureResumesFromActualTempLength() {
+        val zip = hdZipBytes()
+        val meta = metaJson(bytes = zip.size.toLong(), sha = sha256(zip), distribution = "restricted")
+        val h = Harness()
+        try {
+            val sink = FaultySink(h.sink)
+            sink.failWriteOnce = true
+            sink.partialWriteBytes = 30
+            val t = FakeTransport(metaResponse(200, meta), zip, chunkSize = 100)
+            val c = HdDownloadController("base-1", 4, true, sink, t)
+            c.seedInstalled(null, "base-1"); c.checkForUpdate()
+            val failed = c.startDownload()
+            assertEquals(HdDownloadPhase.FAILED, failed.phase)
+            assertEquals(30L, failed.downloadedBytes)
+            assertTrue("partial temp bytes are actually kept", c.state.canResume)
+            assertEquals(30L, sink.tempLength())
+            assertEquals("OLD-PACK", h.installedFile.readText())
+
+            var s = c.retry()
+            var guard = 0
+            while (s.phase == HdDownloadPhase.DOWNLOADING && guard++ < 100) s = c.pump()
+            assertEquals(HdDownloadPhase.IDLE, s.phase)
+            assertTrue(t.offsets.contains(30L))
+            assertTrue(h.installedFile.readBytes().contentEquals(zip))
+        } finally { h.cleanup() }
+    }
+
+    @Test fun verifyReadAndInstallIoFailuresPreserveOldPackAndRetryCanSucceed() {
+        val zip = hdZipBytes()
+        val meta = metaJson(bytes = zip.size.toLong(), sha = sha256(zip), distribution = "restricted")
+        val h = Harness()
+        try {
+            val sink = FaultySink(h.sink)
+            sink.failShaOnce = true
+            val t = FakeTransport(metaResponse(200, meta), zip, chunkSize = 1_000_000)
+            val c = HdDownloadController("base-1", 4, true, sink, t)
+            c.seedInstalled(null, "base-1"); c.checkForUpdate()
+            var s = c.startDownload()
+            var guard = 0
+            while (s.phase == HdDownloadPhase.DOWNLOADING && guard++ < 20) s = c.pump()
+            assertEquals(HdDownloadPhase.FAILED, s.phase)
+            assertEquals(zip.size.toLong(), s.downloadedBytes)
+            assertTrue("verification read failure may retry same temp", s.canResume)
+            assertEquals("OLD-PACK", h.installedFile.readText())
+
+            s = c.retry()
+            guard = 0
+            while (s.phase == HdDownloadPhase.DOWNLOADING && guard++ < 20) s = c.pump()
+            assertEquals(HdDownloadPhase.IDLE, s.phase)
+            assertTrue(h.installedFile.readBytes().contentEquals(zip))
+
+            // Install throws IOException: old pack preserved, temp reset, retry re-downloads and installs.
+            val h2 = Harness()
+            try {
+                val sink2 = FaultySink(h2.sink)
+                sink2.failInstallOnce = true
+                val t2 = FakeTransport(metaResponse(200, meta), zip, chunkSize = 100)
+                val c2 = HdDownloadController("base-1", 4, true, sink2, t2)
+                c2.seedInstalled(null, "base-1"); c2.checkForUpdate()
+                var u = c2.startDownload()
+                guard = 0
+                while (u.phase == HdDownloadPhase.DOWNLOADING && guard++ < 100) u = c2.pump()
+                assertEquals(HdDownloadPhase.FAILED, u.phase)
+                assertEquals(0L, u.downloadedBytes)
+                assertTrue(u.message.orEmpty().contains("安装失败"))
+                assertEquals("OLD-PACK", h2.installedFile.readText())
+                u = c2.retry()
+                guard = 0
+                while (u.phase == HdDownloadPhase.DOWNLOADING && guard++ < 100) u = c2.pump()
+                assertEquals(HdDownloadPhase.IDLE, u.phase)
+                assertTrue(h2.installedFile.readBytes().contentEquals(zip))
+            } finally { h2.cleanup() }
+        } finally { h.cleanup() }
+    }
+
+    @Test fun cancellationDuringWritePropagatesInsteadOfBecomingDownloadFailure() {
+        val zip = hdZipBytes()
+        val meta = metaJson(bytes = zip.size.toLong(), sha = sha256(zip), distribution = "restricted")
+        val h = Harness()
+        try {
+            val sink = FaultySink(h.sink)
+            sink.throwCancellation = true
+            val t = FakeTransport(metaResponse(200, meta), zip, chunkSize = 100)
+            val c = HdDownloadController("base-1", 4, true, sink, t)
+            c.seedInstalled(null, "base-1"); c.checkForUpdate()
+            var caught = false
+            try { c.startDownload() } catch (_: CancellationException) { caught = true }
+            assertTrue("cancellation must propagate", caught)
+            assertEquals(HdDownloadPhase.DOWNLOADING, c.state.phase)
+        } finally { h.cleanup() }
     }
 }

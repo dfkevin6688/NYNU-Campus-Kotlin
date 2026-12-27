@@ -27,6 +27,11 @@ internal suspend fun checkLearningSession(
     current: () -> Boolean,
 ): LearningSessionCheckResult {
     var reader: AccountSync? = null
+    val prefs = activity.services()
+    val lease = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+    if (scopeKey.isBlank() || prefs.getString("scope", null) != scopeKey || learningLoginPending(lease) ||
+        lease.isNullOrBlank() || prefs.getString(LEARNING_PRINCIPAL, null).isNullOrBlank())
+        return LearningSessionCheckResult(false, "请重新登录以确认当前学习通账号", authRequired = true)
     val vault = LearningVault(activity.applicationContext)
     val links = NativeLearningLinks.handle(activity.applicationContext, scopeKey)
     try {

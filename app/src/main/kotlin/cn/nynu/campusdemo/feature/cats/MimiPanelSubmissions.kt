@@ -187,7 +187,8 @@ internal fun PanelSubmissions(
                     check(reply.optBoolean("cancelled")) { "撤销未确认，请先核对当前状态。" }
                     val message = if (action.appeal) "已撤销纠错。" else "已撤销投稿。"
                     changed(MimiPanelReceipt("", if (action.appeal) "撤销纠错" else "撤销投稿", message,
-                        ticket = action.id.takeIf { action.appeal }.orEmpty(), photoId = action.id.takeUnless { action.appeal }.orEmpty()))
+                        ticket = action.id.takeIf { action.appeal }.orEmpty(), photoId = action.id.takeUnless { action.appeal }.orEmpty(),
+                        effects = if (action.appeal) setOf(MimiReceiptEffect.RevokeTicket) else emptySet()))
                     if (!action.appeal) load()
                     state.message = message
                 }
@@ -273,7 +274,8 @@ internal fun PanelUpload(
                     val primary = known.firstOrNull { it.id == body.mimiStr("cat_id") } ?: cat
                     sent = true
                     photo = ""
-                    changed(MimiPanelReceipt(primary.name, "照片投稿", message, catId = primary.id, photoId = id, publicChanged = status == "approved"))
+                    changed(MimiPanelReceipt(primary.name, "照片投稿", message, catId = primary.id, photoId = id, publicChanged = status == "approved",
+                        effects = setOf(MimiReceiptEffect.ArchiveMutation, MimiReceiptEffect.UpsertRecord)))
                     state.message = message
                 }
             }, !state.busy && !attempted && hint == null)
@@ -296,7 +298,8 @@ internal fun PanelNote(cat: MimiPanelCat, state: PanelWork, request: MimiPanelRe
                     .put("text", note.trim()))
                 check(reply.mimiStr("status") == "pending" && panelPhotoId.matches(reply.mimiStr("revision_id"))) { "服务器尚未确认，不能重复提交。" }
                 state.message = "已提交，等待公审。"
-                changed(MimiPanelReceipt(cat.name, "介绍修改", state.message, catId = cat.id))
+                changed(MimiPanelReceipt(cat.name, "介绍修改", state.message, catId = cat.id,
+                    effects = setOf(MimiReceiptEffect.ArchiveMutation, MimiReceiptEffect.UpsertRecord)))
             }
         }, !state.busy && !attempted && panelCatId.matches(cat.id) && note.isNotBlank() && note.trim() != cat.description.trim())
     }
@@ -334,7 +337,8 @@ internal fun PanelAppeal(target: MimiNativePanelTarget.Appeal, state: PanelWork,
                         .put("detail", detail.trim()).put("contact", "").put("suggest_name", name.trim()).put("suggest_status", status))
                     ticket = reply.mimiStr("ticket").takeIf(panelTicket::matches) ?: error("没有收到纠错编号，请勿重复提交。")
                     state.message = "纠错已提交公审。"
-                    changed(MimiPanelReceipt(cat.name, "信息纠错", state.message, ticket, catId = cat.id, photoId = target.photoId.orEmpty()))
+                    changed(MimiPanelReceipt(cat.name, "信息纠错", state.message, ticket, catId = cat.id, photoId = target.photoId.orEmpty(),
+                        effects = setOf(MimiReceiptEffect.UpsertRecord)))
                 }
             }, !state.busy && !attempted && panelCatId.matches(cat.id) && (target.photoId == null || panelPhotoId.matches(target.photoId)))
         }
@@ -347,7 +351,8 @@ internal fun PanelAppeal(target: MimiNativePanelTarget.Appeal, state: PanelWork,
                 val reply = request.execute("catAppealCancel", JSONObject().put("ticket", ticket))
                 check(reply.optBoolean("cancelled")) { "未确认撤销，请先核对结果。" }
                 state.message = "已撤销纠错。"
-                changed(MimiPanelReceipt(cat.name, "撤销纠错", state.message, ticket, catId = cat.id))
+                changed(MimiPanelReceipt(cat.name, "撤销纠错", state.message, ticket, catId = cat.id,
+                    effects = setOf(MimiReceiptEffect.RevokeTicket)))
                 ticket = ""
             }
         })

@@ -36,6 +36,14 @@ internal class LearningVault @JvmOverloads constructor(context: Context, type: S
     fun forgetPassword() = current(false) { repository.forgetPassword() }
     fun save(account: String, password: String) = current(false) { repository.save(account, password) }
     fun read(): Array<String>? = current(null, repository::read)
+    fun readOwner(): String? {
+        val pair = read() ?: return null
+        return try {
+            pair.getOrNull(0)
+        } finally {
+            java.util.Arrays.fill(pair, null)
+        }
+    }
     internal fun revision() = repository.revision()
     internal fun forgetPasswordAt(revision: Long) = current(false) { repository.forgetPassword(revision) }
 

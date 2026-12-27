@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestConcurrentLikesAreAtomic(t *testing.T) {
@@ -249,5 +250,34 @@ func TestConcurrentUploadsAndIdentityTransfer(t *testing.T) {
 	}
 	if n := e.queryInt("SELECT COUNT(*) FROM devices WHERE device_hash IN (?,?)", hashToken(legacy), hashToken(canonical)); n != 1 {
 		t.Fatalf("expected only canonical device row, got %d", n)
+	}
+}
+
+func TestCleanupRecoversAfterTransactionFailure(t *testing.T) {
+	e := newEnv(t)
+	const add = "insert into media_cleanup(path,photo_id,stamp,next_try) values('thumb/absent.jpg','absent','0',0)"
+	const count = "select count(*) from media_cleanup"
+	e.exec(add)
+	e.exec("create trigger fail_cleanup before delete on media_cleanup begin select raise(abort,'fixture'); end")
+	e.catSvc.ScheduleMediaCleanup(time.Second)
+	e.catSvc.ScheduleMediaCleanup(time.Second)
+	time.Sleep(1500 * time.Millisecond)
+	if e.queryInt(count) != 1 {
+		t.Fatal("failed drain must preserve job")
+	}
+	e.exec("drop trigger fail_cleanup")
+	deadline := time.Now().Add(6 * time.Second)
+	for e.queryInt(count) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("retry did not recover without another deletion")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	e.catSvc.StopCleanup()
+	e.exec(add)
+	e.catSvc.ScheduleMediaCleanup(time.Second)
+	time.Sleep(1100 * time.Millisecond)
+	if e.queryInt(count) != 1 {
+		t.Fatal("cleanup resumed after stop")
 	}
 }

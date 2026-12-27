@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.time.Instant
 
 internal enum class LoginState { Restoring, SignedOut, SignedIn, ReadFailure, Expired }
+internal enum class CampusRecovery { None, RetryLogout, RetryRestore }
 internal data class CampusState(
     val login: LoginState = LoginState.Restoring,
     val session: Session = Session(),
@@ -14,9 +15,28 @@ internal data class CampusState(
     val weekly: Boolean = false,
     val progress: String = "",
     val message: String = "",
-    val page: AcademicPage? = null
+    val page: AcademicPage? = null,
+    /** 显式恢复动作，不依赖文案/语言/异常文本推断。 */
+    val recovery: CampusRecovery = CampusRecovery.None
 ) {
     val busy get() = progress.isNotEmpty() || login == LoginState.Restoring
+    val recoveryAction: CampusRecovery
+        get() = if (login == LoginState.ReadFailure && !busy) recovery else CampusRecovery.None
+    val recoveryButtonLabel: String
+        get() = when (recoveryAction) {
+            CampusRecovery.RetryLogout -> "重试退出"
+            CampusRecovery.RetryRestore -> "重新读取"
+            CampusRecovery.None -> ""
+        }
+}
+
+/** 类型化恢复分派：调用方只执行这里选出的动作，不使用任何文案判断。 */
+internal fun dispatchCampusRecovery(state: CampusState, logout: () -> Unit, restore: () -> Unit) {
+    when (state.recoveryAction) {
+        CampusRecovery.RetryLogout -> logout()
+        CampusRecovery.RetryRestore -> restore()
+        CampusRecovery.None -> Unit
+    }
 }
 
 internal data class SyncReply(
@@ -44,7 +64,7 @@ internal class ScheduleRepository(
     private suspend fun restore(includePlan: Boolean): CampusState = withContext(Dispatchers.IO) {
         val session = try { store.restore() } catch (e: Exception) {
             if (e is CancellationException) throw e
-            return@withContext CampusState(LoginState.ReadFailure, message = "无法读取校园账号，请重试。")
+            return@withContext CampusState(LoginState.ReadFailure, message = "无法读取校园账号，请重试。", recovery = CampusRecovery.RetryRestore)
         }
         val weekly = try { store.isWeekly() } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -56,7 +76,7 @@ internal class ScheduleRepository(
             state.copy(schedule = store.cached(session.owner)?.let { if (includePlan) attachPlan(it) else it })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            state.copy(login = LoginState.ReadFailure, message = "课表缓存读取失败，可重试或重新同步。")
+            state.copy(login = LoginState.ReadFailure, message = "课表缓存读取失败，可重试或重新同步。", recovery = CampusRecovery.RetryRestore)
         }
     }
 

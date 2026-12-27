@@ -117,4 +117,103 @@ class ScheduleLogoutTest {
         cleanup.await { calls++; it() }
         assertEquals(2, calls)
     }
+
+    private class FakeCleanupIo : MimiUploadCleanupIo {
+        var schedulerOk = true
+        var targets: List<String>? = listOf("mimi.upload.v1.q1", "mimi.upload.v1.q2")
+        val prefData = HashMap<String, Boolean>().apply {
+            put("mimi.upload.v1.q1", true)
+            put("mimi.upload.v1.q2", true)
+        }
+        val failClear = mutableSetOf<String>()
+        val ignoreClearCommit = mutableSetOf<String>()
+        var deleteSucceeds = true
+        var imagesExist = true
+        val events = mutableListOf<String>()
+
+        override fun cancelScheduler(): Boolean { events += "cancel"; return schedulerOk }
+        override fun listPrefTargets(): List<String>? { events += "list"; return targets }
+        override fun clearPref(name: String): Boolean {
+            events += "clear:$name"
+            if (name in failClear) return false
+            if (name !in ignoreClearCommit) prefData[name] = false
+            return true
+        }
+        override fun prefResidual(name: String): Boolean = prefData[name] == true
+        override fun deleteImageRoot(): Boolean {
+            events += "deleteImages"
+            if (deleteSucceeds) imagesExist = false
+            return deleteSucceeds
+        }
+        override fun imageResidual(): Boolean = imagesExist
+    }
+
+    @Test fun verifiableQueueCleanupHandlesEnumerationCommitDeleteCancelAndRetry() {
+        // 原本为空：目标不存在视为成功且幂等。
+        val empty = FakeCleanupIo().apply { targets = emptyList(); imagesExist = false }
+        val emptyResult = clearMimiUploadState(empty)
+        assertTrue(emptyResult.ok)
+        assertTrue(emptyResult.failures.isEmpty())
+        assertEquals(listOf("cancel", "list", "deleteImages"), empty.events)
+
+        // 枚举失败仍尝试图片清理并汇总错误。
+        val enumFail = FakeCleanupIo().apply { targets = null }
+        val enumResult = clearMimiUploadState(enumFail)
+        assertFalse(enumResult.ok)
+        assertTrue(enumResult.failures.contains("prefs:enumerate"))
+        assertTrue(enumResult.imagesCleared)
+        assertFalse(enumFail.imagesExist)
+
+        // 一个偏好提交失败且仍有数据：其他偏好与图片仍继续清理，重试后成功。
+        val partial = FakeCleanupIo().apply {
+            failClear += "mimi.upload.v1.q1"
+        }
+        val first = clearMimiUploadState(partial)
+        assertFalse(first.ok)
+        assertFalse(first.prefsCleared)
+        assertTrue(first.imagesCleared)
+        assertTrue(first.failures.contains("prefs:mimi.upload.v1.q1"))
+        assertTrue(partial.prefData["mimi.upload.v1.q1"] == true)
+        assertFalse(partial.prefData["mimi.upload.v1.q2"] == true)
+        partial.failClear.clear()
+        partial.imagesExist = true
+        val retry = clearMimiUploadState(partial)
+        assertTrue(retry.ok)
+        assertFalse(partial.prefData.values.any { it })
+        assertFalse(partial.imagesExist)
+
+        // commit 返回 true 但实际残留、目录删除返回 false、调度取消失败都不算成功。
+        val lying = FakeCleanupIo().apply {
+            ignoreClearCommit += "mimi.upload.v1.q2"
+            deleteSucceeds = false
+            schedulerOk = false
+        }
+        val bad = clearMimiUploadState(lying)
+        assertFalse(bad.ok)
+        assertFalse(bad.schedulerCancelled)
+        assertFalse(bad.prefsCleared)
+        assertFalse(bad.imagesCleared)
+        assertTrue(bad.failures.containsAll(listOf("scheduler", "prefs:mimi.upload.v1.q2", "images")))
+    }
+
+    @Test fun failedLocalCleanupKeepsPendingMarkerAndRetrySucceedsWithoutRestoringOldAccount() = runTest {
+        var pending = false
+        val events = mutableListOf<String>()
+        var allowLocal = false
+        val first = runCatching {
+            clearIdentity(emptyList(), mark = { pending = it; events += "mark=$it"; true },
+                clearRoom = { events += "room" }, clearWidgets = { events += "widgets" },
+                clearLocal = { events += "local"; allowLocal }, clearCookies = { events += "cookies" })
+        }
+        assertTrue(first.isFailure)
+        assertTrue("failure must keep durable pending marker", pending)
+        assertFalse(events.contains("mark=false"))
+
+        allowLocal = true
+        clearIdentity(emptyList(), mark = { pending = it; events += "retryMark=$it"; true },
+            clearRoom = { events += "room" }, clearWidgets = { events += "widgets" },
+            clearLocal = { events += "local"; true }, clearCookies = { events += "cookies" })
+        assertFalse(pending)
+        assertTrue(events.containsAll(listOf("local", "cookies", "retryMark=true", "retryMark=false")))
+    }
 }

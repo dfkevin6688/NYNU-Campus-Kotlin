@@ -215,6 +215,8 @@ internal data class LibraryPersonalState(
     val renewing: LibraryRenewJob? = null,
     val outcomes: Map<String, LibraryRenewOutcome> = emptyMap(),
     val renewNotice: LibraryNotice? = null,
+    /** 最近一次续借在提交前被阻止（未发出写请求）；刷新成功前不开放新的续借。 */
+    val renewBlocked: Boolean = false,
 ) {
     val status: LibraryPersonalStatus
         get() = when {
@@ -239,7 +241,7 @@ internal data class LibraryPersonalState(
      */
     val canRenewControls: Boolean
         get() = !loading && renewing == null && access == LibraryAccess.Ok &&
-            readError == null && snapshot != null && outcomes.isEmpty()
+            readError == null && snapshot != null && outcomes.isEmpty() && !renewBlocked
 
     /** 是否允许勾选/取消勾选；确认框打开时列表不可操作。 */
     val canSelect: Boolean get() = canRenewControls && confirmation == null
@@ -248,9 +250,9 @@ internal data class LibraryPersonalState(
     val showingStale: Boolean
         get() = snapshot != null && (readError != null || access != LibraryAccess.Ok)
 
-    /** 上一批续借已有逐本结果，刷新成功前不开放新的续借。 */
+    /** 上一批续借已有逐本结果或提交前被阻止，刷新成功前不开放新的续借。 */
     val renewNeedsRefresh: Boolean
-        get() = outcomes.isNotEmpty() && access == LibraryAccess.Ok && readError == null
+        get() = (outcomes.isNotEmpty() || renewBlocked) && access == LibraryAccess.Ok && readError == null
 
     val current: List<LibraryLoan> get() = snapshot?.current.orEmpty()
     val history: List<LibraryHistoryEntry> get() = snapshot?.history.orEmpty()

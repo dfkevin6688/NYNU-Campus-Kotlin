@@ -249,10 +249,18 @@ func (s *Service) SaveSuggestion(ctx context.Context, data map[string]any) error
 		if retired {
 			return apierr.Forbidden("device blocked")
 		}
-		if _, err := tx.ExecContext(ctx,
+		res, err := tx.ExecContext(ctx,
 			"INSERT OR IGNORE INTO suggestions(id,received,category,message,device_hash,image,client_model,client_version,os_version) VALUES (?,?,?,?,?,?,?,?,?)",
-			key, apputil.IsoNow(), category, message, owner, image, clientModel, clientVersion, osVersion); err != nil {
+			key, apputil.IsoNow(), category, message, owner, image, clientModel, clientVersion, osVersion)
+		if err != nil {
 			return err
+		}
+		// Only a conflicting same-ID replay needs the row read back for equality;
+		// a fresh insert skips loading the (potentially large) image text.
+		if inserted, err := res.RowsAffected(); err != nil {
+			return err
+		} else if inserted == 1 {
+			return nil
 		}
 		var sCategory, sMessage, sOwner, sImage, sModel, sVersion, sOS string
 		if err := tx.QueryRowContext(ctx,
@@ -339,14 +347,19 @@ func (s *Service) ListSuggestions(ctx context.Context, data map[string]any) (map
 			return apierr.Forbidden("device blocked")
 		}
 		rows, err := tx.QueryContext(ctx,
-			"SELECT id,received,category,message,status,image FROM suggestions WHERE device_hash=? ORDER BY received DESC, rowid DESC LIMIT 100", owner)
+			`SELECT id,received,category,message,status,
+			        CASE WHEN image IS NULL OR image='' THEN 0
+			             WHEN json_valid(image) AND json_type(image)='array' THEN json_array_length(image)
+			             ELSE 1 END
+			 FROM suggestions WHERE device_hash=? ORDER BY received DESC, rowid DESC LIMIT 100`, owner)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id, received, category, message, status, image string
-			if err := rows.Scan(&id, &received, &category, &message, &status, &image); err != nil {
+			var id, received, category, message, status string
+			var imageCount int
+			if err := rows.Scan(&id, &received, &category, &message, &status, &imageCount); err != nil {
 				return err
 			}
 			state := "pending"
@@ -364,7 +377,7 @@ func (s *Service) ListSuggestions(ctx context.Context, data map[string]any) (map
 			items = append(items, map[string]any{
 				"id": id, "received": received, "category": category,
 				"message": message, "status": state,
-				"images": len(SuggestionImages(image)),
+				"images": imageCount,
 			})
 		}
 		return rows.Err()

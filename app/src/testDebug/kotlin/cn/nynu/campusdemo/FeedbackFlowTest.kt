@@ -424,6 +424,26 @@ class FeedbackFlowTest {
     }
 
     @Test
+    fun privacyHintExplainsAttachedDiagnosticsAndInstallScope() {
+        assertTrue(FEEDBACK_PRIVACY_HINT.contains("手机型号"))
+        assertTrue(FEEDBACK_PRIVACY_HINT.contains("应用版本"))
+        assertTrue(FEEDBACK_PRIVACY_HINT.contains("系统版本"))
+        assertTrue(FEEDBACK_PRIVACY_HINT.contains("匿名标识"))
+        assertTrue(FEEDBACK_PRIVACY_HINT.contains("与校园账号无关"))
+    }
+
+    @Test
+    fun previewSampleSizeDownscalesLargePhotosForThumbnails() {
+        assertEquals(8, feedbackPreviewSampleSize(1280, 1280, 192))
+        assertEquals(8, feedbackPreviewSampleSize(1280, 720, 192))
+        assertEquals(4, feedbackPreviewSampleSize(700, 700, 192))
+        assertEquals(1, feedbackPreviewSampleSize(192, 192, 192))
+        assertEquals(1, feedbackPreviewSampleSize(128, 128, 192))
+        assertEquals(1, feedbackPreviewSampleSize(0, 1280, 192))
+        assertEquals(1, feedbackPreviewSampleSize(1280, 0, 192))
+    }
+
+    @Test
     fun clientMetadataIsReadableBoundedAndSanitized() {
         assertEquals("HUAWEI CLS-AL30", feedbackClientModel(" HUAWEI ", " CLS-AL30 "))
         assertEquals("HUAWEI P30", feedbackClientModel("HUAWEI", "HUAWEI P30"))

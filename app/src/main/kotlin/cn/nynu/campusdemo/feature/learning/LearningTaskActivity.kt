@@ -229,7 +229,9 @@ internal class LearningTaskSession(
         val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
         val raw = if (learningLoginPending(identity)) null else prefs.getString(LEARNING_CACHE, null)
         if (!version.observe(raw) && (raw == null || state != null)) return
-        val cached = scopedLearningState(raw, scope)
+        val cached = scopedLearningState(raw, scope)?.takeIf {
+            learningCachePrincipalMatches(it, prefs.getString(LEARNING_PRINCIPAL, null))
+        }
         state = cached
         if (authenticationMessage && learningAuthRestored(cached, scope)) {
             authenticationMessage = false
@@ -312,16 +314,21 @@ internal class LearningTaskSession(
         if (accountChecking || !accountPage || active.state.busy || busy) return
         val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
         if (learningLoginPending(identity)) { accountFeedback = "请重新登录以确认当前学习通账号"; return }
+        val cached = scopedLearningState(prefs.getString(LEARNING_CACHE, null), scope)
+        if (!learningCachePrincipalMatches(cached, prefs.getString(LEARNING_PRINCIPAL, null))) {
+            accountFeedback = "请重新登录以确认当前学习通账号"
+            return
+        }
         accountChecking = true
         accountProgress = "正在核对学习通登录状态…"
         accountFeedback = null
-        val job = jobs.launch {
+        launchLearningRefresh(jobs, { accountRefresh = it }) {
             try {
                 val result = checkLearningSession(activity, root, scope,
                     learningAccountLoginOptions(term?.start ?: campusDay())) {
                     current() && accountPage && currentLearningIdentity(identity)
                 }
-                if (!accountPage || accountMachine !== active || !currentLearningIdentity(identity)) return@launch
+                if (!accountPage || accountMachine !== active || !currentLearningIdentity(identity)) return@launchLearningRefresh
                 if (result.connected) {
                     markAccountConnected(identity)
                     active.updateSession(learningAccountSession(state))
@@ -335,7 +342,7 @@ internal class LearningTaskSession(
                 }
                 accountState = active.state
             } finally {
-                if (accountRefresh === coroutineContext[Job]) {
+                if (accountRefresh === currentCoroutineContext()[Job]) {
                     accountRefresh = null
                     accountChecking = false
                     if (accountPage) {
@@ -345,7 +352,6 @@ internal class LearningTaskSession(
                 }
             }
         }
-        accountRefresh = job
     }
 
     private fun accountAct(run: (LearningAccountMachine) -> LearningAccountResult) {
@@ -390,6 +396,11 @@ internal class LearningTaskSession(
         val ctx = term ?: run { message = "当前不在可同步的学期内"; return }
         val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
         if (learningLoginPending(identity)) { message = "请重新登录以确认当前学习通账号"; return }
+        val cached = scopedLearningState(prefs.getString(LEARNING_CACHE, null), scope)
+        if (!learningCachePrincipalMatches(cached, prefs.getString(LEARNING_PRINCIPAL, null))) {
+            message = "请重新登录以确认当前学习通账号"
+            return
+        }
         busy = true
         message = ""
         authenticationMessage = false

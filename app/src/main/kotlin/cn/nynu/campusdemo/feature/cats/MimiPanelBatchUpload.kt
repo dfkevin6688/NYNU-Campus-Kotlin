@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.nynu.campusdemo.feature.map.CampusMapActivity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -103,6 +108,8 @@ internal fun PanelBatchUpload(
     var locationLoading by remember(queue) { mutableStateOf(false) }
     var locationMessage by remember(queue) { mutableStateOf("") }
     var pickedOnMap by remember(queue) { mutableStateOf(false) }
+    var submitting by remember(queue) { mutableStateOf(false) }
+    val submitScope = rememberCoroutineScope()
     val supported = queue.idempotencySupported
     val photosHaveExifLocation = remember(photos) { photos.any { it.capture.gps != null } }
     // 带 EXIF 位置的照片只允许用照片位置或地图选点；切走/清除设备当前位置，避免覆盖照片 EXIF。
@@ -166,10 +173,32 @@ internal fun PanelBatchUpload(
     }
 
     fun submit(includeLocation: Boolean) {
-        queue.enqueue(configuredPhotos(), selected, known.associate { it.id to it.name }, unknown,
-            effectiveBatchArea, includeLocation) { message ->
-            state.message = message
-            if (message.startsWith("已加入")) {
+        if (submitting) return
+        val drafts = configuredPhotos()
+        val selectedNow = selected
+        val names = known.associate { it.id to it.name }
+        val unknownNow = unknown
+        val areaNow = effectiveBatchArea
+        submitting = true
+        submitScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val deferred = CompletableDeferred<MimiUploadEnqueueResult>()
+                try {
+                    queue.enqueue(drafts, selectedNow, names, unknownNow, areaNow, includeLocation) {
+                        deferred.complete(it)
+                    }
+                } catch (failure: Exception) {
+                    deferred.complete(
+                        MimiUploadEnqueueResult.Rejected(
+                            failure.message?.take(120)?.takeIf(String::isNotBlank) ?: "无法读取照片队列。",
+                        ),
+                    )
+                }
+                deferred.await()
+            }
+            submitting = false
+            state.message = result.message
+            if (result is MimiUploadEnqueueResult.Enqueued) {
                 photos = emptyList()
                 batchCapturedAt = null
                 batchLocation = null
@@ -205,7 +234,6 @@ internal fun PanelBatchUpload(
             } else {
                 batchLocation = gps
                 pickedOnMap = false
-                positionConsent = null
                 locationMessage = ""
             }
         }
@@ -241,8 +269,7 @@ internal fun PanelBatchUpload(
                 if (gps != null) {
                     batchLocation = gps
                     pickedOnMap = true
-                    positionConsent = null
-                    locationMessage = ""
+                        locationMessage = ""
                 }
             }
         }
@@ -274,9 +301,8 @@ internal fun PanelBatchUpload(
 
     val submittedPhotos = configuredPhotos()
     val hasCoordinates = submittedPhotos.any { it.capture.gps != null }
-    val latestQueueRows = queueItems.sortedByDescending { it.createdAt }.take(30)
-    val batches = latestQueueRows.groupBy { it.batchId.ifBlank { it.id } }.values
-        .sortedByDescending { batch -> batch.maxOfOrNull { it.createdAt } ?: 0L }
+    val visibleBatches = mimiUploadBatchesForDisplay(queueItems)
+    val latestQueueRows = visibleBatches.flatten()
 
     PanelForm {
         PanelHeading("照片投稿")
@@ -468,10 +494,11 @@ internal fun PanelBatchUpload(
                     }
                 }
             }
-            val canSubmit = !state.busy && supported && selected.isNotEmpty() && !requiresManualArea
+            val canSubmit = !state.busy && !submitting && supported && selected.isNotEmpty() && !requiresManualArea
             if (!canSubmit) {
                 val blockedReason = when {
                     !supported -> "服务端尚未确认逐张幂等能力，暂不能批量上传。"
+                    submitting -> "正在加入上传队列，请稍候。"
                     state.busy -> "正在处理上一项操作，完成后即可提交。"
                     selected.isEmpty() -> "请先选择本批照片对应的猫咪。"
                     requiresManualArea -> "无法自动判断区域，请先在「图片定位」里选择区位（东区 / 中区 / 西区 / 不填写）。"
@@ -483,8 +510,8 @@ internal fun PanelBatchUpload(
                 when {
                     !supported -> state.warn("服务尚未确认逐张幂等能力，暂不能批量上传。")
                     requiresManualArea -> state.warn("无法自动判断区域，请手动选择东区、中区或西区（或不填写区域）。")
-                    // 不再弹位置确认框：有位置时直接随本批提交。
-                    else -> submit(hasCoordinates)
+                    // 保留原有发图流程；手动选区 / 不填写区域时不附带精确坐标。
+                    else -> submit(mimiUploadIncludeExactLocation(areaMode, hasCoordinates))
                 }
             }, enabled = canSubmit)
             PanelButton("查看我的投稿", { open(MimiNativePanelTarget.Submissions) }, secondary = true)
@@ -495,7 +522,7 @@ internal fun PanelBatchUpload(
             if (!supported && queueItems.any { it.status.pending || it.canRetry }) {
                 PanelHint("服务幂等能力未确认或已失效，待上传内容已暂停。")
             }
-            batches.forEach { batch ->
+            visibleBatches.forEach { batch ->
                 MimiCard(spacing = 8.dp, padding = 12.dp) {
                     val total = batch.maxOfOrNull { it.batchSize } ?: batch.size
                     PanelHeading(if (total > 1) "本批 $total 张" else "单张投稿")

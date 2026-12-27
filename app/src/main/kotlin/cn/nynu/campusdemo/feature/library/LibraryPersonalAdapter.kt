@@ -81,6 +81,15 @@ internal object LibraryPersonalReplyMapper {
     }
 
     private fun mapRenewData(data: JSONObject): LibraryRenewReply {
+        data.opt("blocked")?.let { blocked ->
+            if (blocked !is String || blocked.isEmpty()) return LibraryRenewReply.Failed(LibraryIssue.Response)
+            val issue = when (blocked) {
+                "login" -> LibraryIssue.LoginRequired
+                "captcha", "verify", "verification" -> LibraryIssue.VerificationRequired
+                else -> null
+            }
+            return LibraryRenewReply.PreSubmitBlocked(blocked, issue)
+        }
         if (data.has("error")) {
             val code = data.optString("error")
             return LibraryRenewReply.Failed(LibraryIssue.fromHostCode(if (code == "login") "login" else "response"))
@@ -181,12 +190,20 @@ internal class LibraryPersonalAdapter(
         val ids = request.ids
         if (ids.isEmpty() || ids.size > LIBRARY_MAX_RENEW_BATCH) return false
         if (ids.any { it.isBlank() || it.length > LIBRARY_LOAN_ID_MAX } || ids.distinct().size != ids.size) return false
+        val dueDates = request.dueDates
+        if (dueDates.size != ids.size || dueDates.keys != ids.toSet()) return false
+        val normalized = LinkedHashMap<String, String>(ids.size)
+        for (id in ids) {
+            val date = dueDates[id]?.trim().orEmpty()
+            if (date.isEmpty() || date.length > LIBRARY_DATE_MAX) return false
+            normalized[id] = date
+        }
         val id = sessionId(request.requestId) ?: return false
         val item = Pending.Renew(id, callback)
         pending = item
         val attempt = LibraryRenewAttempt()
         val started = try {
-            session.renew(id, ids, attempt) { raw -> complete(id, raw) }
+            session.renew(id, ids, normalized, attempt) { raw -> complete(id, raw) }
         } catch (_: Exception) {
             false
         }

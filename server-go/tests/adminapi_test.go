@@ -95,7 +95,7 @@ func TestAdminAPIAuthSessionCapabilitiesAndSummary(t *testing.T) {
 			t.Fatalf("summary missing %s: %s", key, sum.body)
 		}
 	}
-	if obj["service_version"] != "0.1.0-go.20261225d" {
+	if obj["service_version"] != "0.1.0-go.20261227b" {
 		t.Fatalf("unexpected service_version %v", obj["service_version"])
 	}
 	public, _ := obj["public_version"].(map[string]any)
@@ -752,20 +752,20 @@ func TestAdminAPIOTAStageWithRealAPKWhenProvided(t *testing.T) {
 	// Bump current test manifest version below the candidate.
 	env.exec("UPDATE devices SET status='active' WHERE 1=1")
 	stage := env.adminMultipart("/admin/api/update/stage", map[string]string{
-		"channel": "kotlin", "versionCode": "6", "versionName": "0.2.2", "minVersionCode": "1",
+		"channel": "kotlin", "versionCode": "9", "versionName": "0.2.5", "minVersionCode": "1",
 		"notes": "stage test", "sha256": sha256HexBytes(raw),
 	}, nil, nil, "apk", "candidate.apk", raw)
 	if stage.status != 201 {
 		t.Fatalf("stage: %d %s", stage.status, stage.body)
 	}
 	obj := stage.json(t)
-	if obj["validated"] != true || obj["versionCode"].(json.Number).String() != "6" ||
+	if obj["validated"] != true || obj["versionCode"].(json.Number).String() != "9" ||
 		obj["signing_cert_sha256"] != kotlinReleaseCertSHA256 || obj["publish_locked"] != true {
 		t.Fatalf("unexpected stage result: %s", stage.body)
 	}
 	// A caller-provided wrong certificate expectation must be rejected.
 	wrongCert := env.adminMultipart("/admin/api/update/stage", map[string]string{
-		"channel": "kotlin", "versionCode": "6", "versionName": "0.2.2", "minVersionCode": "1",
+		"channel": "kotlin", "versionCode": "9", "versionName": "0.2.5", "minVersionCode": "1",
 		"notes": "wrong cert", "sha256": sha256HexBytes(raw),
 		"expected_signing_cert_sha256": strings.Repeat("0", 64),
 	}, nil, nil, "apk", "candidate.apk", raw)
@@ -775,7 +775,7 @@ func TestAdminAPIOTAStageWithRealAPKWhenProvided(t *testing.T) {
 	// A server pin that is not the Kotlin formal certificate must reject staging.
 	env.cfg.SigningCertSHA256 = strings.Repeat("0", 64)
 	pinWrong := env.adminMultipart("/admin/api/update/stage", map[string]string{
-		"channel": "kotlin", "versionCode": "6", "versionName": "0.2.2", "minVersionCode": "1",
+		"channel": "kotlin", "versionCode": "9", "versionName": "0.2.5", "minVersionCode": "1",
 		"notes": "pin wrong", "sha256": sha256HexBytes(raw),
 	}, nil, nil, "apk", "candidate.apk", raw)
 	if pinWrong.status != 400 || pinWrong.json(t)["code"] != "cert_not_trusted" {
@@ -783,9 +783,9 @@ func TestAdminAPIOTAStageWithRealAPKWhenProvided(t *testing.T) {
 	}
 	env.cfg.SigningCertSHA256 = ""
 	// Metadata mismatch must be rejected by server-side manifest parsing.
-	// (versionName in the APK is 0.2.2; requesting 9.9.9 should fail.)
+	// (the candidate APK is 0.2.5 (9); requesting 9.9.9 should fail.)
 	bad := env.adminMultipart("/admin/api/update/stage", map[string]string{
-		"channel": "kotlin", "versionCode": "6", "versionName": "9.9.9", "minVersionCode": "1",
+		"channel": "kotlin", "versionCode": "9", "versionName": "9.9.9", "minVersionCode": "1",
 		"notes": "mismatch", "sha256": sha256HexBytes(raw),
 	}, nil, nil, "apk", "candidate.apk", raw)
 	if bad.status != 400 || bad.json(t)["code"] != "apk_version_mismatch" {
@@ -795,7 +795,7 @@ func TestAdminAPIOTAStageWithRealAPKWhenProvided(t *testing.T) {
 	tampered := append([]byte(nil), raw...)
 	tampered[len(tampered)/2] ^= 0xff
 	tr := env.adminMultipart("/admin/api/update/stage", map[string]string{
-		"channel": "kotlin", "versionCode": "6", "versionName": "0.2.2", "minVersionCode": "1",
+		"channel": "kotlin", "versionCode": "9", "versionName": "0.2.5", "minVersionCode": "1",
 		"notes": "tampered",
 	}, nil, nil, "apk", "candidate.apk", tampered)
 	if tr.status != 400 {
@@ -815,7 +815,7 @@ func TestAdminAPIOTAStageWithRealAPKWhenProvided(t *testing.T) {
 		t.Fatalf("expected confirm_required: %d %s", wrongConfirm.status, wrongConfirm.body)
 	}
 	pub := env.adminAPI("POST", "/admin/api/update/publish", map[string]any{
-		"channel": "kotlin", "staged_id": stagedID, "confirm": "PUBLISH OTA kotlin 6",
+		"channel": "kotlin", "staged_id": stagedID, "confirm": "PUBLISH OTA kotlin 9",
 	}, true)
 	if pub.status != 200 {
 		t.Fatalf("publish: %d %s", pub.status, pub.body)
@@ -826,16 +826,16 @@ func TestAdminAPIOTAStageWithRealAPKWhenProvided(t *testing.T) {
 	}
 	// The public manifest now serves version 6 and the release APK exists.
 	upd := env.do("GET", "/v1/kotlin/update", nil, nil)
-	if upd.status != 200 || upd.json(t)["versionCode"].(json.Number).String() != "6" {
+	if upd.status != 200 || upd.json(t)["versionCode"].(json.Number).String() != "9" {
 		t.Fatalf("public manifest not updated: %d %s", upd.status, upd.body)
 	}
-	if info, err := os.Stat(filepath.Join(releaseDir, "nynu-campus-0.2.2-6.apk")); err != nil || info.Size() != int64(len(raw)) {
+	if info, err := os.Stat(filepath.Join(releaseDir, "nynu-campus-0.2.5-9.apk")); err != nil || info.Size() != int64(len(raw)) {
 		t.Fatalf("release APK missing: %v", err)
 	}
 	hist := env.adminAPI("GET", "/admin/api/update/history?channel=kotlin", nil, false)
 	hobj := hist.json(t)
-	if hobj["current"].(map[string]any)["versionCode"].(json.Number).String() != "6" {
-		t.Fatalf("history current not 6: %s", hist.body)
+	if hobj["current"].(map[string]any)["versionCode"].(json.Number).String() != "9" {
+		t.Fatalf("history current not 9: %s", hist.body)
 	}
 	if len(hobj["items"].([]any)) < 2 {
 		t.Fatalf("history should retain previous version: %s", hist.body)

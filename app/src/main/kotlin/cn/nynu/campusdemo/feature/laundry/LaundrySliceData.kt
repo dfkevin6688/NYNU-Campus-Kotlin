@@ -394,6 +394,8 @@ internal data class LaundryFavoriteQuery(
     val name: String,
     /** true：洗衣机收藏的店铺级汇总（无设备回包时提示到原页面查看）。 */
     val washer: Boolean,
+    /** true：已确认该收藏有可用二维码，本次为单机扫码查询；false 时只能按房间汇总，不得写成单机状态。 */
+    val machineScan: Boolean = false,
 )
 
 internal fun laundryFavoriteQuery(item: LaundryFavoriteItem): LaundryFavoriteQuery? = when {

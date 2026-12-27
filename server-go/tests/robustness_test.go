@@ -221,10 +221,23 @@ func TestAdminRejectedPhotoRestoreAndConfirmations(t *testing.T) {
 		return e.do("POST", "/admin/photo", []byte(body), h)
 	}
 
-	// Reject: hidden from the public gallery, listed under "最近驳回（可恢复）".
-	if r := form("reject"); r.status != 303 {
-		t.Fatalf("reject form: %d %s", r.status, r.body)
+	checkRedirect := func(r response, code, want string) {
+		t.Helper()
+		if r.status != 303 || r.header.Get("Location") != "../admin/photos?photo_result="+code {
+			t.Fatalf("unexpected form result %d %q", r.status, r.header.Get("Location"))
+		}
+		html := string(e.adminGet("/admin/photos?photo_result=" + code).body)
+		if !strings.Contains(html, want) || strings.Contains(html, "private-fixture") {
+			t.Fatal("incorrect notice")
+		}
 	}
+	e.exec("create trigger fail_photo before update on cat_photos begin select raise(abort,'private-fixture'); end")
+	checkRedirect(form("reject"), "failed", "照片操作未确认")
+	e.exec("drop trigger fail_photo")
+	checkRedirect(form("invalid"), "failed", "照片操作未确认")
+	// Reject: hidden from the public gallery, listed under "最近驳回（可恢复）".
+	checkRedirect(form("reject"), "ok", "照片操作已完成")
+	checkRedirect(form("reject"), "conflict", "照片状态已变化")
 	if st := e.queryString("SELECT status FROM cat_photos WHERE photo_id=?", pid); st != "rejected" {
 		t.Fatalf("photo status after reject = %q", st)
 	}

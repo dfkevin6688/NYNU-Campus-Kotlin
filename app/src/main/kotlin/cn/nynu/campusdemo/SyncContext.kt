@@ -159,7 +159,21 @@ internal class SyncContext(
         val pair = vault.read() ?: return false
         try {
             val owner = pair.getOrNull(0) ?: return false
-            if (school && !requestedAccount.equals(owner, ignoreCase = true)) return false
+            if (school) {
+                if (!requestedAccount.equals(owner, ignoreCase = true)) return false
+            } else if (!power) {
+                // Automatic learning renewal must prove the saved credential belongs to the current
+                // confirmed learning principal under the current service scope. Explicit form input
+                // never reaches loadSaved (password is non-empty there), so it stays unaffected.
+                val prefs = host.services()
+                if (!learningSavedOwnerAllowed(
+                        prefs.getString("scope", null),
+                        prefs.getString(LEARNING_PRINCIPAL, null),
+                        prefs.getString(LEARNING_IDENTITY_LEASE, null),
+                        owner
+                    )
+                ) return false
+            }
             val saved = pair.getOrNull(1) ?: return false
             account = owner
             password = saved

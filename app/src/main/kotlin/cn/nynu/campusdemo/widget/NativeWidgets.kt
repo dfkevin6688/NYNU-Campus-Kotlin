@@ -13,6 +13,12 @@ private fun occurrenceDate(termStart: LocalDate, week: Int, day: Int): LocalDate
     termStart.plusWeeks((week - 1).toLong()).plusDays((day - 1).toLong())
 
 private fun startMillis(date: LocalDate, time: String): Long {
+    // 与首页/组件窗口共用同一起止解析：门户精确区间可取到准确开始分钟，其余格式沿用旧解析。
+    val precise = lessonMinutes(time)?.first
+    if (precise != null) {
+        return date.atTime(LocalTime.of(precise / 60, precise % 60))
+            .atZone(SH_OFFSET).toInstant().toEpochMilli()
+    }
     val parts = time.trim().split(TIME_SEP)
     if (parts.isEmpty()) return 0L
     return try {

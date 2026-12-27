@@ -135,10 +135,16 @@ internal class NavProgressTracker(
         val offRoute = offSinceMs >= 0L && offCount >= 2 && offDuration >= 300L
 
         val remaining = (totalLengthM - s).coerceAtLeast(0f)
-        val arriveThreshold = maxOf(arrivalMinM, acc)
-        val nearEnd = remaining <= arriveThreshold
+        // A clamped projection at the last vertex does not imply physical proximity.
+        val arriveThreshold = maxOf(arrivalMinM, minOf(acc, offRouteMinM))
+        val reliable = accuracyM != null && accuracyM > 0f &&
+            accuracyM <= MapLocationTuning.GOOD_ACCURACY_M
+        val nearEnd = reliable && totalLengthM > 0f && !offNow &&
+            remaining <= arriveThreshold && hypot(
+                x - routePoints[routePoints.size - 2], y - routePoints.last(),
+            ) <= arriveThreshold
         if (nearEnd) arriveCount++ else arriveCount = 0
-        val arrived = arriveCount >= 2 && remaining <= arriveThreshold * 1.2f
+        val arrived = arriveCount >= 2
 
         val movedM = if (hasLastPos) hypot(x - lastX, y - lastY) else Float.MAX_VALUE
         val rawDir: NavDirection

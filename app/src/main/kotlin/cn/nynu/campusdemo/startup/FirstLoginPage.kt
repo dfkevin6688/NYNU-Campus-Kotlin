@@ -72,12 +72,11 @@ internal fun FirstLoginPage(
             .padding(horizontal = 24.dp).padding(bottom = 16.dp)
             .graphicsLayer { translationY = (1f - entrance.value) * 18.dp.toPx() }) {
             if (!ready) {
-                val exiting = state.message.startsWith("退出")
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(state.progress.ifBlank { state.message.ifBlank { "正在读取校园账号" } },
                     Modifier.padding(vertical = 12.dp), color = if (busy) palette.primary else palette.error)
-                if (state.login == LoginState.ReadFailure && !busy) {
-                    TextButton(retry) { Text(if (exiting) "重试退出" else "重新读取") }
+                if (state.recoveryAction != CampusRecovery.None) {
+                    TextButton(retry) { Text(state.recoveryButtonLabel) }
                 }
                 return@Column
             }

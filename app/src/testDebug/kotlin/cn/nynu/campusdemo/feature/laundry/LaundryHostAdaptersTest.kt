@@ -230,6 +230,7 @@ class LaundryHostAdaptersTest {
             setOf(
                 "orderId", "orderDeviceId", "orderPending", "orderStoreId", "orderDeviceTypeId",
                 "orderMacAddress", "orderModuleType", "orderServiceSubjectId", "orderAlipayUrl", "orderAlipayOrder",
+                "orderPayConfirmed",
             ),
             UjingSessionRules.ORDER_KEYS.toSet(),
         )

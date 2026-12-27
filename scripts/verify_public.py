@@ -46,8 +46,15 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/admin/admin.go",
     "server-go/internal/admin/dashboard.go",
     "server-go/internal/admin/manage.go",
+    "server-go/internal/admin/manage_devices.go",
+    "server-go/internal/admin/manage_map.go",
+    "server-go/internal/admin/manage_ops.go",
+    "server-go/internal/admin/manage_photos.go",
     "server-go/internal/admin/monitor.go",
     "server-go/internal/admin/pages.go",
+    "server-go/internal/admin/pages_audit.go",
+    "server-go/internal/admin/pages_courses.go",
+    "server-go/internal/admin/pages_reviews.go",
     "server-go/internal/admin/util.go",
     "server-go/internal/apierr/apierr.go",
     "server-go/internal/apputil/apputil.go",
@@ -59,6 +66,7 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/campusmap/base.go",
     "server-go/internal/campusmap/hd.go",
     "server-go/internal/campusmap/identity.go",
+    "server-go/internal/coursereview/review.go",
     "server-go/internal/cats/admin_ops.go",
     "server-go/internal/cats/catalog.go",
     "server-go/internal/cats/cleanup.go",
@@ -66,6 +74,8 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/cats/helpers.go",
     "server-go/internal/cats/notes_appeals.go",
     "server-go/internal/cats/photos.go",
+    "server-go/internal/cats/photos_import.go",
+    "server-go/internal/cats/photos_manage.go",
     "server-go/internal/cats/review.go",
     "server-go/internal/cats/service.go",
     "server-go/internal/cats/sightings.go",
@@ -110,12 +120,24 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/httpapi/jsonutil.go",
     "server-go/internal/httpapi/middleware.go",
     "server-go/internal/httpapi/mimi.go",
+    "server-go/internal/httpapi/mimi_dispatch.go",
+    "server-go/internal/httpapi/mimi_private_media.go",
+    "server-go/internal/httpapi/mimi_response.go",
+    "server-go/internal/httpapi/mimi_routes.go",
+    "server-go/internal/httpapi/mimi_validation.go",
     "server-go/internal/httpapi/monitor.go",
     "server-go/internal/httpapi/ratelimit.go",
     "server-go/internal/httpapi/respond.go",
     "server-go/internal/httpapi/server.go",
     "server-go/internal/httpapi/upload_gate_test.go",
     "server-go/internal/httpapi/v1.go",
+    "server-go/internal/httpapi/v1_admin.go",
+    "server-go/internal/httpapi/v1_cats.go",
+    "server-go/internal/httpapi/v1_feedback.go",
+    "server-go/internal/httpapi/v1_get.go",
+    "server-go/internal/httpapi/v1_helpers.go",
+    "server-go/internal/httpapi/v1_photos.go",
+    "server-go/internal/httpapi/v1_review.go",
     "server-go/internal/media/exif.go",
     "server-go/internal/media/media.go",
     "server-go/internal/media/media_test.go",
@@ -141,6 +163,13 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/migrations/rollback/0005_suggestion_workflow_down.sql",
     "server-go/tests/admin_appeals_test.go",
     "server-go/tests/adminapi_test.go",
+    "server-go/tests/adminapi_error_layers_test.go",
+    "server-go/migrations/0006_suggestion_device_index.sql",
+    "server-go/migrations/rollback/0006_suggestion_device_index_down.sql",
+    "server-go/migrations/0007_gallery_member_indexes.sql",
+    "server-go/migrations/rollback/0007_gallery_member_indexes_down.sql",
+    "server-go/tests/feedback_state_index_test.go",
+    "server-go/tests/admin_feedback_export_test.go",
     "server-go/tests/android_contract_test.go",
     "server-go/tests/backup_test.go",
     "server-go/tests/base_map_test.go",
@@ -261,6 +290,16 @@ def verify_server_go(tree_files, ci):
     missing = sorted(SERVER_GO_ALLOWED - actual)
     check("server-go public file allowlist is exact (no private/extra files)", not extra and not missing,
           "extra=%s missing=%s" % (extra[:5], missing[:5]))
+    go_prod = sorted(p for p in actual
+                     if p.startswith("server-go/") and p.endswith(".go") and not p.endswith("_test.go"))
+    go_packages = {p.rsplit("/", 1)[0] for p in go_prod}
+    missing_edges = []
+    for p in go_prod:
+        for dependency in re.findall(r'"nynu-campus/server-go/(internal/[\w/.-]+)"', read(p)):
+            if "server-go/" + dependency not in go_packages:
+                missing_edges.append(p.rsplit("/", 1)[-1] + " requires " + dependency)
+    check("Go public packages have complete internal dependencies", not missing_edges,
+          "; ".join(missing_edges[:8]))
     check("Go production entrypoints, migrations, admin assets and server README exist",
           all(exists(p) for p in ("server-go/cmd/campus/main.go", "server-go/cmd/migrate/main.go",
                                   "server-go/cmd/backup/main.go", "server-go/migrations/0001_init.sql",
@@ -362,10 +401,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.2.5 (versionCode 9), applicationId cn.nynu.campus",
+    check("version 0.2.6 (versionCode 10), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+9\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.2\.5'", gradle) is not None)
+          and re.search(r"versionCode\s+10\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.2\.6'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -472,11 +511,11 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.2.5", 1)[0]
+    first_screen = readme.split("## 0.2.6", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))
-          and "releases/download/v0.2.5/nynu-campus-0.2.5-9.apk" in first_screen)
+          and "NYNU-Campus-Kotlin/releases/latest" in first_screen)
     check("README has concise Quick Start for both Android and Go",
           "## 快速开始" in readme and "### Android 客户端" in readme and "### Go 服务端" in readme
           and "assembleDebug" in readme and "go run ./cmd/migrate" in readme

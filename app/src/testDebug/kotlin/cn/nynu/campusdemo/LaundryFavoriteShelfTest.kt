@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.feature.laundry.savedLaundryWasherQr
+import cn.nynu.campusdemo.feature.laundry.ujingFavoriteOwner
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -80,5 +82,30 @@ class LaundryFavoriteShelfTest {
         assertFalse(sameLaundryFavoriteSelection("scope", "scope", "favorites", false, model, 2, key))
         assertFalse(sameLaundryFavoriteSelection("scope", "scope", "favorites", false, model, 3,
             FavoriteKey(FavoriteKind.WASHER, key.id)))
+    }
+
+    @Test fun savedWasherQrRequiresMatchingConfirmedServiceOwnerAndKeepsUnknownHidden() {
+        val ownerA = ujingFavoriteOwner("13800000001")
+        val ownerB = ujingFavoriteOwner("13800000002")
+        assertTrue(ownerA != ownerB && ownerA.length == 64)
+        val legacy = """[{"id":"w1","store":"A","storeId":"room","qrCode":"legacy-qr"}]"""
+        assertEquals("legacy-qr", savedLaundryWasherQr(legacy, "w1"))
+        assertNull(savedLaundryWasherQr(legacy, "w1", ownerA))
+        assertNull(savedLaundryWasherQr(legacy, "w1", ownerB))
+        assertNull(savedLaundryWasherQr(legacy, "w1", ""))
+
+        val owned = JSONArray().put(JSONObject().put("id", "w1").put("store", "A")
+            .put("storeId", "room").put("qrCode", "qr-A").put("favoriteOwner", ownerA)).toString()
+        assertEquals("qr-A", savedLaundryWasherQr(owned, "w1", ownerA))
+        assertNull(savedLaundryWasherQr(owned, "w1", ownerB))
+        assertNull("empty owner cannot match", savedLaundryWasherQr(
+            JSONArray().put(JSONObject().put("id", "w1").put("qrCode", "qr").put("favoriteOwner", "")).toString(),
+            "w1", "",
+        ))
+        // Duplicate ambiguous rows still refuse even for matching owner.
+        val dup = JSONArray()
+            .put(JSONObject().put("id", "w1").put("qrCode", "qr1").put("favoriteOwner", ownerA))
+            .put(JSONObject().put("id", "w1").put("qrCode", "qr2").put("favoriteOwner", ownerA)).toString()
+        assertNull(savedLaundryWasherQr(dup, "w1", ownerA))
     }
 }

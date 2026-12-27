@@ -11,7 +11,8 @@ internal fun courseCountdown(minutes: Int): String {
     return parts.joinToString(" ") + "后上课"
 }
 
-private val bellRange = Regex("""([01]\d|2[0-3]):([0-5]\d)\s*[–~-]\s*([01]\d|2[0-3]):([0-5]\d)""")
+// 仅额外接受门户生成器明确标注来源的精确区间后缀“（门户）”；其他括号后缀（如“所属时段”）保持原保守规则。
+private val bellRange = Regex("""([01]\d|2[0-3]):([0-5]\d)\s*[–~-]\s*([01]\d|2[0-3]):([0-5]\d)(?:（门户）)?""")
 
 internal fun lessonMinutes(time: String): IntRange? {
     val (a, b, c, d) = bellRange.matchEntire(time.trim())?.destructured ?: return null

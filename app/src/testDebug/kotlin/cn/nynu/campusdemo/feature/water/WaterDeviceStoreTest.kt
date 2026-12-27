@@ -82,4 +82,49 @@ class WaterDeviceStoreTest {
         assertFalse(map.has("bad key!"))
         assertEquals(false, WaterDeviceStore.mergeLegacy(map, "{}"))
     }
+
+    @Test fun privateLabelsAreHiddenForOtherOrUnknownOwnersButDataIsPreserved() {
+        val ownerA = WaterDeviceStore.ownerKey("13800000001")
+        val ownerB = WaterDeviceStore.ownerKey("13800000002")
+        assertTrue(ownerA.length == 64 && ownerA != ownerB)
+        assertEquals("", WaterDeviceStore.ownerKey("  "))
+
+        // Legacy unowned note: hidden for every session (including legacy probe style), raw data retained.
+        val legacy = JSONObject().put("legend", JSONObject().put("favorite", true)
+            .put("label", "note_A").put("deviceName", "fixture"))
+        assertEquals("note_A", WaterDeviceStore.favorites(legacy, null).single().label)
+        for (owner in listOf(ownerA, ownerB, "")) {
+            val safe = WaterDeviceStore.favorites(legacy, owner).single()
+            assertEquals("设备 legend", safe.label)
+            assertEquals("", safe.deviceName)
+            assertEquals("note_A", legacy.getJSONObject("legend").getString("label"))
+        }
+        // Public device IDs remain selectable (shared device bookmark by product design).
+        assertEquals(setOf("legend"), WaterDeviceStore.favoriteIds(legacy))
+
+        // Same service account keeps its renamed note; another account cannot read it.
+        val map = JSONObject()
+        WaterDeviceStore.toggle(map, "d1", "默认名", ownerA)
+        WaterDeviceStore.rename(map, "d1", "我的备注", ownerA)
+        assertEquals("我的备注", WaterDeviceStore.favorites(map, ownerA).single().label)
+        assertEquals("设备 d1", WaterDeviceStore.favorites(map, ownerB).single().label)
+        assertEquals("我的备注", map.getJSONObject("d1").getString("label"))
+
+        // B can explicitly set own note; previous hidden data is retained in legacyLabel, not deleted.
+        WaterDeviceStore.rename(map, "d1", "B的备注", ownerB)
+        val shownB = WaterDeviceStore.favorites(map, ownerB).single()
+        assertEquals("B的备注", shownB.label)
+        assertEquals("设备 d1", WaterDeviceStore.favorites(map, ownerA).single().label)
+        assertEquals("我的备注", map.getJSONObject("d1").getString("legacyLabel"))
+
+        // Toggling an old unowned favorite off/on does not transfer its old note to B.
+        val old = JSONObject().put("old", JSONObject().put("favorite", false).put("label", "旧备注"))
+        assertTrue(WaterDeviceStore.toggle(old, "old", "新默认", ownerB))
+        assertEquals("设备 old", WaterDeviceStore.favorites(old, ownerB).single().label)
+        assertEquals("旧备注", old.getJSONObject("old").getString("label"))
+        // Clearing favorites keeps raw device note data (removal only marks favorite=false).
+        WaterDeviceStore.remove(old, "old")
+        assertTrue(WaterDeviceStore.favorites(old, ownerB).isEmpty())
+        assertEquals("旧备注", old.getJSONObject("old").getString("label"))
+    }
 }

@@ -17,18 +17,14 @@ android {
         applicationId 'cn.nynu.campus'
         minSdk 26
         targetSdk 34
-        versionCode 9
-        versionName '0.2.5'
+        versionCode 10
+        versionName '0.2.6'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
-        def mimiOrigin = providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
         }
-        if (mimiOrigin && mimiOrigin != origin) {
-            throw new GradleException('nynuMimiStagingOrigin must match nynuServiceOrigin')
-        }
         resValue 'string', 'campus_service_origin', origin
-        resValue 'string', 'mimi_staging_origin', mimiOrigin
+        resValue 'string', 'mimi_staging_origin', ''
         // 正式 Release 必须为 false：不读取 assets 内的真实/合成地图，只使用私有目录中在线分发安装的基础地图。
         resValue 'bool', 'campus_map_dev_assets', 'false'
     }
@@ -51,15 +47,16 @@ android {
         release {
             // Formal Kotlin line: same native sources as debug, signed release key, formal id.
             minifyEnabled true
-            shrinkResources true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig providers.environmentVariable('NYNU_KEYSTORE').isPresent() ? signingConfigs.getByName('release') : null
+            signingConfig = providers.environmentVariable('NYNU_KEYSTORE').isPresent() ? signingConfigs.getByName('release') : null
             matchingFallbacks = ['debug']
             resValue 'string', 'app_name', '南师一览'
+            // 正式包默认关闭 v2 队列；只有显式传入与 nynuServiceOrigin 同源的 staging 参数才启用。
             def releaseMimiOrigin = providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()
             def releaseServiceOrigin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
             if (releaseMimiOrigin && releaseMimiOrigin != releaseServiceOrigin) {
-                throw new GradleException('Release Mimi origin must match the configured service origin')
+                throw new GradleException('Release nynuMimiStagingOrigin must match nynuServiceOrigin')
             }
             resValue 'string', 'mimi_staging_origin', releaseMimiOrigin
         }
@@ -81,11 +78,16 @@ android {
             debuggable false
             jniDebuggable false
             minifyEnabled true
-            shrinkResources true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.getByName('debug')
+            signingConfig = signingConfigs.getByName('debug')
             matchingFallbacks = ['debug']
-            resValue 'string', 'mimi_staging_origin', ''
+            def perfMimiOrigin = providers.gradleProperty('nynuMimiStagingOrigin').orElse('').get()
+            def perfServiceOrigin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
+            if (perfMimiOrigin && perfMimiOrigin != perfServiceOrigin) {
+                throw new GradleException('Perf nynuMimiStagingOrigin must match nynuServiceOrigin')
+            }
+            resValue 'string', 'mimi_staging_origin', perfMimiOrigin
             resValue 'string', 'app_name', '南师一览·性能验证'
             resValue 'bool', 'campus_map_dev_assets', 'true'
         }
@@ -233,5 +235,26 @@ tasks.register('verifyKotlinReleaseSigningCert') {
 afterEvaluate {
     tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
         dependsOn tasks.named('verifyKotlinReleaseSigningCert')
+    }
+}
+
+// CI 版本核对：由 Gradle 输出各公开变体的实际包名/版本码/版本名，供工作流与 APK 字段逐项比较。
+tasks.register('printApkVersions') {
+    doLast {
+        def baseId = android.defaultConfig.applicationId
+        def baseCode = android.defaultConfig.versionCode
+        def baseName = android.defaultConfig.versionName
+        def versions = [:]
+        ['debug', 'perf', 'release'].each { variantName ->
+            def type = android.buildTypes.findByName(variantName)
+            if (type != null) {
+                versions[variantName] = [
+                    applicationId: baseId + (type.applicationIdSuffix ?: ''),
+                    versionCode: baseCode,
+                    versionName: baseName + (type.versionNameSuffix ?: ''),
+                ]
+            }
+        }
+        println('NYNU_APK_VERSIONS=' + groovy.json.JsonOutput.toJson(versions))
     }
 }

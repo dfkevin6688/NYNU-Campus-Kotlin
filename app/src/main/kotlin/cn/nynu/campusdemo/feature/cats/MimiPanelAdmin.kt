@@ -32,7 +32,8 @@ internal fun PanelTag(target: MimiNativePanelTarget.Tag, cats: List<MimiPanelCat
                 val response = request.execute("catTag", JSONObject().put("photo_id", target.photoId).put("cat_id", cat.id))
                 check(panelPhotoId.matches(response.mimiStr("task_id"))) { "未收到公审编号，请勿重复提交。" }
                 state.message = "已提交补认，等待公审。"
-                changed(MimiPanelReceipt(cat.name, "补认照片", state.message, catId = cat.id, photoId = target.photoId))
+                changed(MimiPanelReceipt(cat.name, "补认照片", state.message, catId = cat.id, photoId = target.photoId,
+                    effects = setOf(MimiReceiptEffect.ArchiveMutation)))
             }
         }, !state.busy && !attempted && selected in available && panelPhotoId.matches(target.photoId))
     }
@@ -75,7 +76,8 @@ internal fun PanelAdminCat(cat: MimiPanelCat?, state: PanelWork, request: MimiPa
                 val returnedId = response.mimiStr("cat_id")
                 check(panelCatId.matches(returnedId) && (cat == null || returnedId == cat.id)) { "未确认档案更新，请先核对目录。" }
                 state.message = if (creation) "已创建档案。" else "已保存档案。"
-                changed(MimiPanelReceipt(response.mimiStr("name").ifBlank { name }, "档案编辑", state.message, catId = returnedId))
+                changed(MimiPanelReceipt(response.mimiStr("name").ifBlank { name }, "档案编辑", state.message, catId = returnedId,
+                    effects = setOf(MimiReceiptEffect.ArchiveMutation)))
             }
         }, !state.busy && !submitted && (creation || touchedName || touchedStatus || touchedNote) &&
             (creation || panelCatId.matches(cat?.id.orEmpty())) && (!creation && !touchedName || name.isNotBlank()) &&
@@ -160,7 +162,8 @@ internal fun PanelAdminPhoto(target: MimiNativePanelTarget.AdminPhoto, cats: Lis
                                 "关联已变更或未确认。重新读取后再确认修改。"
                             }
                             state.message = "照片关联已更新。"
-                            changed(MimiPanelReceipt("", "关联", state.message, catId = target.album.orEmpty(), photoId = id))
+                            changed(MimiPanelReceipt("", "关联", state.message, catId = target.album.orEmpty(), photoId = id,
+                        effects = setOf(MimiReceiptEffect.ArchiveMutation)))
                         }
                     }, !state.busy && !attempted && current.cats.isNotEmpty() && current != baseline)
                 }
@@ -207,7 +210,8 @@ internal fun PanelAdminPhoto(target: MimiNativePanelTarget.AdminPhoto, cats: Lis
                     }
                     confirmedDelete = true
                     state.message = if (scoped) "已从当前相册移除。" else "照片已删除。"
-                    changed(MimiPanelReceipt("", "照片删除", state.message, catId = target.album.orEmpty(), photoId = id))
+                    changed(MimiPanelReceipt("", "照片删除", state.message, catId = target.album.orEmpty(), photoId = id,
+                        effects = setOf(MimiReceiptEffect.ArchiveMutation)))
                 }
             })
     }
@@ -308,7 +312,8 @@ internal fun PanelAdminCover(target: MimiNativePanelTarget.AdminCover, state: Pa
                 val reply = request.execute("catCover", JSONObject().put("cat_id", target.cat.id).put("image", image))
                 check(reply.mimiStr("cat_id") == target.cat.id && reply.mimiStr("cover").isNotBlank()) { "未确认封面更新，请先核对档案。" }
                 state.message = "封面已更新。"
-                changed(MimiPanelReceipt(target.cat.name, "封面", state.message, catId = target.cat.id))
+                changed(MimiPanelReceipt(target.cat.name, "封面", state.message, catId = target.cat.id,
+                    effects = setOf(MimiReceiptEffect.ArchiveMutation)))
             }
         }, !state.busy && !saved && crop.isNotBlank() && panelCatId.matches(target.cat.id))
     }

@@ -157,9 +157,10 @@ private fun ServiceSwitch(key: String, label: String, default: Boolean) {
     val current = serviceValue(key).toBooleanStrictOrNull()
     val pending = current == null && serviceValue("scope").isNotEmpty() && serviceValue("auto").isEmpty()
     fun choose(enabled: Boolean) {
-        prefs.edit {
-            putString(key, enabled.toString())
-            if (key == "stats") putString("statsPrompted", "true")
+        if (key == "stats") {
+            NativeStats.setEnabled(context, enabled)
+        } else {
+            prefs.edit { putString(key, enabled.toString()) }
         }
         if (key == "stats" && enabled) NativeStats.record(context, "open", "app")
     }

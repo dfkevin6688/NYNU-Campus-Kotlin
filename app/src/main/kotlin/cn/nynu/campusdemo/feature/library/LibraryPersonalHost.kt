@@ -109,9 +109,10 @@ internal class LibraryPersonalHost(
         override fun renew(
             requestId: String,
             ids: List<String>,
+            dueDates: Map<String, String>,
             attempt: LibraryRenewAttempt,
             callback: (LibraryOfficialResult) -> Unit,
-        ): Boolean = start(requestId, LibraryPersonalRenewReadLoop(ids, attempt), callback)
+        ): Boolean = start(requestId, LibraryPersonalRenewReadLoop(ids, attempt, dueDates), callback)
 
         override fun cancel(requestId: String) = abort(requestId)
     }

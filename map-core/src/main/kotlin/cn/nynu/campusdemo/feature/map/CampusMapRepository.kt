@@ -53,6 +53,7 @@ class CampusMapRepository(
     private val baseStore = filesDir?.let { BaseMapStore(it) }
     private var bundle: CampusMapBundle? = null
     private var source: MapSource? = null
+    private var readerPin: BaseMapReadPin? = null
     private var navNetwork: NavNetwork? = null
     private var navLoaded = false
 
@@ -69,6 +70,8 @@ class CampusMapRepository(
     suspend fun reload() = withContext(Dispatchers.IO) {
         bundle = null
         source = null
+        runCatching { readerPin?.close() }
+        readerPin = null
         navNetwork = null
         navLoaded = false
         synchronized(floorCache) { floorCache.clear() }
@@ -76,7 +79,11 @@ class CampusMapRepository(
     }
 
     /** 当前是否存在可加载的数据源（已安装基础包或开发构建内置数据）。 */
-    suspend fun hasDataSource(): Boolean = withContext(Dispatchers.IO) { openSource() != null }
+    suspend fun hasDataSource(): Boolean = withContext(Dispatchers.IO) {
+        if (baseStore?.installed() != null) return@withContext true
+        if (!allowDevAssets) return@withContext false
+        AssetSource(REAL_DIR).exists("manifest.json") || AssetSource(SAMPLE_DIR).exists("manifest.json")
+    }
 
     /** 当前基础地图是否来自在线分发（已安装基础包）。 */
     suspend fun usesInstalledBase(): Boolean = withContext(Dispatchers.IO) {
@@ -84,10 +91,15 @@ class CampusMapRepository(
     }
 
     private fun openSource(): MapSource? {
-        baseStore?.installed()?.let { installed ->
+        val pin = baseStore?.pinInstalled()
+        if (pin != null) {
+            val installed = pin.installed
             if (File(installed.mapDir, "manifest.json").isFile) {
+                runCatching { readerPin?.close() }
+                readerPin = pin
                 return FileSource(installed.mapDir, "installed:${installed.version}")
             }
+            runCatching { pin.close() }
         }
         if (!allowDevAssets) return null
         val real = AssetSource(REAL_DIR)

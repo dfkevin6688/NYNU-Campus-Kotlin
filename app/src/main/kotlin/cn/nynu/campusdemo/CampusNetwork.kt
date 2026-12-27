@@ -157,9 +157,14 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
         if (!current()) return false
         val staged = CampusNetworkContract.origin(host.getString(R.string.mimi_staging_origin))
         val protocol = if (staged == base) MimiNativeProtocol.StagedV2 else MimiNativeProtocol.LegacyV1
-        val request = MimiNativeHttp.prepare(operation, binding, payload, protocol, extraHeaders) ?: return false
         return try {
             pool.execute {
+                // JSON serialization (including large Base64 images) must never run on the caller/UI thread.
+                val request = MimiNativeHttp.prepare(operation, binding, payload, protocol, extraHeaders)
+                if (request == null) {
+                    if (current()) complete(MimiNativeReply.Failure("invalid_request", "请求参数无效"))
+                    return@execute
+                }
                 val clientPackage = host.packageName
                 val result = MimiNativeHttp.exchange(request, ::current, calls) { path, accept ->
                     val target = base.resolve(base.path.removeSuffix("/") + path)

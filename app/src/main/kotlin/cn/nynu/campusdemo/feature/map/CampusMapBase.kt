@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cn.nynu.campusdemo.RoomStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,9 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -85,12 +89,37 @@ internal object BaseMetadataParser {
     }
 }
 
+/** 已安装基础地图快照：明确区分尚未读完、确认无安装与已安装版本，避免界面组合期直接读盘。 */
+internal sealed interface BaseInstallSnapshot {
+    data object Loading : BaseInstallSnapshot
+    data object Missing : BaseInstallSnapshot
+    data class Installed(val version: String) : BaseInstallSnapshot
+}
+
+internal fun baseInstallSnapshot(scanCompleted: Boolean, installedVersion: String?): BaseInstallSnapshot = when {
+    !scanCompleted -> BaseInstallSnapshot.Loading
+    installedVersion.isNullOrBlank() -> BaseInstallSnapshot.Missing
+    else -> BaseInstallSnapshot.Installed(installedVersion)
+}
+
+/**
+ * 高清包 baseVersion 的 UI 解析：未完成初始化前返回 null（推迟绑定，不把清单版本误当安装版本）；
+ * 无安装时沿用原回退规则到地图内层版本，已安装时使用发布版本。
+ */
+internal fun hdBaseVersionForSnapshot(snapshot: BaseInstallSnapshot, mapDataVersion: String): String? =
+    when (snapshot) {
+        BaseInstallSnapshot.Loading -> null
+        BaseInstallSnapshot.Missing -> hdBaseVersion(null, mapDataVersion)
+        is BaseInstallSnapshot.Installed -> hdBaseVersion(snapshot.version, mapDataVersion)
+    }
+
 /** 基础地图资源管理的界面状态（仅非技术信息；不展示 SHA-256、内部路径、z19/z20 等参数）。 */
 internal data class BaseMapUiState(
     val loginUnknown: Boolean = true,
     val loggedIn: Boolean = false,
     val loginExpired: Boolean = false,
     val installedVersion: String? = null,
+    val installSnapshot: BaseInstallSnapshot = BaseInstallSnapshot.Loading,
     val installedSize: Long = 0L,
     val installedBuiltAt: String = "",
     val installedSource: String = "",
@@ -181,6 +210,9 @@ internal class BaseMapController(
 ) {
     private val app = context.applicationContext
     private val dir = File(app.filesDir, "campus-map/base")
+    private val ownership = MapResourceCoordinator.forDirectory(dir)
+    private val leaseLock = Any()
+    @Volatile private var lease: MapResourceLease? = ownership.acquire()
     private val store = BaseMapStore(app.filesDir)
     private val tokenProvider = HdAuthTokenProvider(app)
     private val transport: HdDownloadTransport =
@@ -196,6 +228,7 @@ internal class BaseMapController(
     }.getOrDefault(0)
 
     @Volatile private var installedInfo: InstalledBaseMap? = null
+    @Volatile private var installScanCompleted = false
     @Volatile private var lastCheckedAt: Long = prefs.getLong("last_check_ms", 0L)
     private val changeTick = AtomicInteger(0)
     private val sink = DirectoryHdDownloadSink(
@@ -205,8 +238,9 @@ internal class BaseMapController(
             runCatching { probe.usableSpace }.getOrDefault(0L)
         },
         validate = { file -> validateBasePackZip(file) },
-        install = { temp, meta ->
-            val result = store.installValidated(temp, meta.version, meta.bytes, meta.sha256)
+        install = install@{ temp, meta, operationLease ->
+            if (operationLease == null) return@install HdImportResult(false, "安装任务已结束")
+            val result = store.installValidated(temp, meta.version, meta.bytes, meta.sha256, operationLease)
             if (result.ok) {
                 installedInfo = store.installed()
                 changeTick.incrementAndGet()
@@ -237,16 +271,24 @@ internal class BaseMapController(
         private set
 
     @Volatile private var login: HdLocalLogin = HdLocalLogin.Unknown
-    private var boundOwner: String? = null
+    @Volatile private var boundOwner: String? = null
+    private val loginRefresh = MapLoginRefreshDriver(
+        isDisposed = { disposed },
+        readSession = { readLoginSession() },
+        apply = { token, state, owner -> syncLoginFor(token, state, owner) },
+    )
     private var accountInitialized = false
     @Volatile private var checking = false
     private var pumpJob: Job? = null
+    private val pumpToken = AtomicInteger(0)
     private var disposed = false
     private var pendingRemove = false
 
     init {
         workerScope.launch {
+            runCatching { store.reconcile() }
             installedInfo = store.installed()
+            installScanCompleted = true
             installedInfo?.let { controller.seedInstalled(it.version, BASE_BASE_VERSION, it.sha256) }
             publish()
         }
@@ -254,42 +296,64 @@ internal class BaseMapController(
 
     private fun debugLoginOverride(): HdLocalLogin? = HdHooks.test.loginOverride(app)
 
+    private fun currentLease(): MapResourceLease? = synchronized(leaseLock) { lease }
+
+    /** 新的下载/删除会话接管资源目录：旧租约立即失效，旧任务迟到回包不得再写临时文件或切指针。 */
+    private fun renewLease(): MapResourceLease {
+        val next = ownership.acquire()
+        synchronized(leaseLock) { lease = next }
+        return next
+    }
+
     /** 页面恢复/启动时读取本地校园登录会话（Room 在 IO 读取）；仅作界面入口门槛。 */
     fun refreshLogin(scope: CoroutineScope) {
-        scope.launch {
-            val probe = debugLoginOverride()
-            if (probe != null) {
-                syncLogin(probe, if (probe == HdLocalLogin.SignedIn) "debug-owner" else null)
-                return@launch
-            }
-            val session = withContext(Dispatchers.IO) { runCatching { RoomStore(app).restore() }.getOrNull() }
-            val owner = session?.owner.orEmpty()
-            val state = when {
-                owner.isEmpty() -> HdLocalLogin.SignedOut
-                session?.expired == true -> HdLocalLogin.Expired
-                else -> HdLocalLogin.SignedIn
-            }
-            syncLogin(state, owner)
+        loginRefresh.refresh(scope)
+    }
+
+    private suspend fun readLoginSession(): Pair<HdLocalLogin, String?> {
+        val probe = debugLoginOverride()
+        if (probe != null) return probe to if (probe == HdLocalLogin.SignedIn) "debug-owner" else null
+        val session = withContext(Dispatchers.IO) { RoomStore(app).restore() }
+        val owner = session?.owner.orEmpty()
+        val state = when {
+            owner.isEmpty() -> HdLocalLogin.SignedOut
+            session?.expired == true -> HdLocalLogin.Expired
+            else -> HdLocalLogin.SignedIn
         }
+        return state to owner
     }
 
     fun syncLogin(state: HdLocalLogin, owner: String?) {
+        loginRefresh.syncLogin(state, owner)
+    }
+
+    private fun syncLoginFor(token: Long, state: HdLocalLogin, owner: String?) {
+        if (disposed || !loginRefresh.isCurrent(token)) return
         val effective = debugLoginOverride() ?: state
         val effectiveOwner = if (effective == HdLocalLogin.SignedIn || effective == HdLocalLogin.Expired) {
             owner?.takeIf { it.isNotBlank() } ?: "local-owner"
         } else null
         val previous = login
+        val resetAccount = accountInitialized &&
+            (effectiveOwner != boundOwner || (effective != HdLocalLogin.SignedIn && previous == HdLocalLogin.SignedIn))
+        val resetLease = if (resetAccount) {
+            pumpToken.incrementAndGet()
+            renewLease()
+        } else null
         workerScope.launch {
+            if (disposed || !loginRefresh.isCurrent(token)) return@launch
+            val operationLease = resetLease ?: currentLease()
             if (accountInitialized && (effectiveOwner != boundOwner || effective != HdLocalLogin.SignedIn && previous == HdLocalLogin.SignedIn)) {
                 stopPump()
-                controller.cancel()
-                controller.onAccountChanged()
+                controller.cancel(operationLease)
+                controller.onAccountChanged(operationLease)
                 tokenProvider.invalidate()
             }
             if (effective == HdLocalLogin.SignedIn) {
                 tokenProvider.reauthorize()
                 controller.onAuthRefreshed()
             }
+            if (disposed || !loginRefresh.isCurrent(token)) return@launch
             login = effective
             boundOwner = effectiveOwner
             accountInitialized = true
@@ -330,7 +394,7 @@ internal class BaseMapController(
                 lastCheckedAt = System.currentTimeMillis()
                 prefs.edit().putLong("last_check_ms", lastCheckedAt).apply()
                 if (thenStart && !disposed && controller.state.available != null) {
-                    runPump()
+                    runPump(currentLease())
                 }
             } finally {
                 checking = false
@@ -355,20 +419,38 @@ internal class BaseMapController(
      * 驱动下载状态机直到完成/失败/暂停/销毁；若分片请求因设备凭据未登记返回 401，
      * 自动完成设备登记后从已下载偏移续传一次（不丢弃临时分片）。
      */
-    private suspend fun drive(first: () -> HdDownloadState) {
-        var s = first()
+    private suspend fun drive(operationLease: MapResourceLease?, first: () -> HdDownloadState) {
+        val token = pumpToken.get()
+        controller.bindLease(operationLease)
+        var s = try {
+            first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            controller.failLocalIo()
+        }
         var authRetried = false
         publish()
-        while (!disposed) {
+        while (!disposed && currentCoroutineContext().isActive && pumpToken.get() == token) {
             if (s.phase == HdDownloadPhase.DOWNLOADING) {
-                s = controller.pump()
+                s = try {
+                    controller.pump()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    controller.failLocalIo()
+                }
                 publish()
+                // Give queued cancel/account-switch tasks on this single worker thread a chance
+                // to run between chunks, then stop before issuing another request if cancelled.
+                yield()
                 continue
             }
             if (!authRetried && s.phase == HdDownloadPhase.FAILED && s.denied == HdDeniedReason.DEVICE_TOKEN_REQUIRED &&
-                tokenProvider.ensureRegistered(force = true)) {
+                tokenProvider.ensureRegistered(force = true) && pumpToken.get() == token) {
                 authRetried = true
                 controller.onAuthRefreshed()
+                controller.bindLease(operationLease)
                 s = controller.retry()
                 publish()
                 continue
@@ -425,7 +507,7 @@ internal class BaseMapController(
                 lastCheckedAt = System.currentTimeMillis()
                 prefs.edit().putLong("last_check_ms", lastCheckedAt).apply()
                 if (!disposed && controller.state.available != null) {
-                    drive { controller.startDownload(force = true) }
+                    drive(currentLease()) { controller.startDownload(force = true) }
                 }
             } finally {
                 checking = false
@@ -436,17 +518,19 @@ internal class BaseMapController(
 
     private fun pumpExisting(first: () -> HdDownloadState) {
         if (pumpJob?.isActive == true) return
-        pumpJob = workerScope.launch { drive(first) }
+        val operationLease = currentLease()
+        pumpJob = workerScope.launch { drive(operationLease, first) }
     }
 
     private fun resumeExisting() {
         if (pumpJob?.isActive == true) return
-        pumpJob = workerScope.launch { drive { controller.resume() } }
+        val operationLease = currentLease()
+        pumpJob = workerScope.launch { drive(operationLease) { controller.resume() } }
     }
 
     /** 在已持有 worker 协程时推进一步循环（由 launchCheck 内部在 thenStart 时调用）。 */
-    private suspend fun runPump() {
-        drive {
+    private suspend fun runPump(operationLease: MapResourceLease?) {
+        drive(operationLease) {
             when (controller.state.phase) {
                 HdDownloadPhase.PAUSED -> controller.resume()
                 HdDownloadPhase.FAILED -> controller.retry()
@@ -458,6 +542,8 @@ internal class BaseMapController(
     /** 下载页“取消/暂停”：停止任务但保留临时分片与续传绑定，不改变已安装版本。 */
     fun cancel() {
         if (disposed) return
+        // Bump synchronously so the download loop stops before issuing another chunk request.
+        pumpToken.incrementAndGet()
         workerScope.launch {
             if (controller.state.phase == HdDownloadPhase.DOWNLOADING) {
                 controller.pause()
@@ -473,11 +559,16 @@ internal class BaseMapController(
     fun deleteBase() {
         if (disposed || pendingRemove) return
         pendingRemove = true
+        pumpToken.incrementAndGet()
+        val deleteLease = renewLease()
         workerScope.launch {
             try {
                 stopPump()
-                controller.removeInstalled()
-                installedInfo = store.installed()
+                controller.removeInstalled(deleteLease)
+                if (deleteLease.isActive()) {
+                    installedInfo = store.installed()
+                    installScanCompleted = true
+                }
             } finally {
                 pendingRemove = false
                 publish()
@@ -486,6 +577,7 @@ internal class BaseMapController(
     }
 
     private fun stopPump() {
+        pumpToken.incrementAndGet()
         pumpJob?.cancel()
         pumpJob = null
     }
@@ -494,6 +586,12 @@ internal class BaseMapController(
         if (disposed) return
         disposed = true
         stopPump()
+        val oldLease = synchronized(leaseLock) {
+            val current = lease
+            lease = null
+            current
+        }
+        ownership.revoke(oldLease)
         if (controller.state.phase == HdDownloadPhase.DOWNLOADING) {
             runCatching { controller.pause() }
         }
@@ -510,6 +608,7 @@ internal class BaseMapController(
             loggedIn = login == HdLocalLogin.SignedIn,
             loginExpired = login == HdLocalLogin.Expired,
             installedVersion = inst?.version,
+            installSnapshot = baseInstallSnapshot(installScanCompleted, inst?.version),
             installedSize = inst?.bytes ?: 0L,
             installedBuiltAt = inst?.builtAt.orEmpty(),
             installedSource = inst?.source.orEmpty(),

@@ -12,7 +12,7 @@ internal class MimiNativeStorage(
     private val catalogue: NativeCatCatalogCache,
     private val notes: NativeCatNotes?,
     private val media: MimiNativeMedia,
-) {
+) : MimiNativeSessionStore {
     private val prefs = context.services()
     private val albums = NativeCatAlbumCache(NativeCatAlbumDatabase.inApp(context),
         { media.thumb(it) == it }, { media.browse(it) == it })
@@ -21,7 +21,7 @@ internal class MimiNativeStorage(
     }.getOrDefault(fallback)
 
     /** Kotlin-owned notes and receipts are kept. A new independent install starts with an empty native notebook. */
-    fun ensureNativeNotes(): Boolean = checked(false) {
+    override fun ensureNativeNotes(): Boolean = checked(false) {
         val store = notes ?: return@checked false
         val slot = store.handle("load", "", "") ?: return@checked false
         if (slot.optString("revision") != "0") return@checked true
@@ -29,14 +29,15 @@ internal class MimiNativeStorage(
     }
 
     private val activityKey = "mimi.activity.v1.$epoch"
-    fun activity(): List<MimiPanelReceipt> = checked(emptyList()) {
+    override fun activity(): List<MimiPanelReceipt> = checked(emptyList()) {
         decodeMimiReceipts(prefs.getString(activityKey, null).orEmpty())
     }
-    fun record(receipt: MimiPanelReceipt): List<MimiPanelReceipt> = checked(emptyList()) {
+    override fun record(receipt: MimiPanelReceipt): List<MimiPanelReceipt> = checked(emptyList()) {
         val current = decodeMimiReceipts(prefs.getString(activityKey, null).orEmpty())
-        val next = when (receipt.kind) {
-            "撤销纠错" -> current.filterNot { receipt.ticket.isNotEmpty() && it.ticket == receipt.ticket }
-            "照片投稿", "介绍修改", "信息纠错" -> (listOf(receipt) + current.filterNot {
+        val next = when {
+            MimiReceiptEffect.RevokeTicket in receipt.effects ->
+                current.filterNot { receipt.ticket.isNotEmpty() && it.ticket == receipt.ticket }
+            MimiReceiptEffect.UpsertRecord in receipt.effects -> (listOf(receipt) + current.filterNot {
                 receipt.ticket.isNotEmpty() && it.ticket == receipt.ticket ||
                     receipt.photoId.isNotEmpty() && it.photoId == receipt.photoId
             }).take(50)
@@ -46,8 +47,8 @@ internal class MimiNativeStorage(
         next
     }
 
-    fun catalogueSlot(): JSONObject? = checked(null) { JSONObject(catalogue.load()) }
-    fun saveCatalogue(expected: String, body: JSONObject, receipt: MimiCatalogueBasis): Boolean = checked(false) {
+    override fun catalogueSlot(): JSONObject? = checked(null) { JSONObject(catalogue.load()) }
+    override fun saveCatalogue(expected: String, body: JSONObject, receipt: MimiCatalogueBasis): Boolean = checked(false) {
         val draft = catalogue.prepare(mimiCatalogueWithSafeMedia(body, media).toString()) ?: return@checked false
         if (MimiCatalogueBasis.fromSnapshot(draft.snapshot) != receipt) return@checked false
         if (expected == "0" && catalogue.activate("0", null).isBlank()) return@checked false
@@ -55,11 +56,11 @@ internal class MimiNativeStorage(
         catalogue.save(lease, draft, receipt).isNotBlank()
     }
 
-    fun notes(): JSONObject? = checked(null) { notes?.handle("load", "", "") }
-    fun toggleFollowWithFreshNotes(id: String, displayedRevision: String, before: Boolean): Pair<JSONObject?, Boolean> =
+    override fun notes(): JSONObject? = checked(null) { notes?.handle("load", "", "") }
+    override fun toggleFollowWithFreshNotes(id: String, displayedRevision: String, before: Boolean): Pair<JSONObject?, Boolean> =
         checked(null to false) { notes?.toggleDetailFollow(displayedRevision, id, before) ?: (null to false) }
 
-    fun seen(id: String, total: Long): JSONObject? = checked(null) {
+    override fun seen(id: String, total: Long): JSONObject? = checked(null) {
         val store = notes ?: return@checked null
         val now = store.handle("load", "", "") ?: return@checked null
         store.handle("seen", now.optString("revision"), JSONObject().put("id", id).put("value", total).toString())
@@ -67,7 +68,7 @@ internal class MimiNativeStorage(
 
     // A confirmed change can be followed by immediate Back, before the view coroutine
     // clears the disk lease. Mask that epoch's public preview until a still-scoped owner clears it.
-    fun markAlbumPreviewsStale() {
+    override fun markAlbumPreviewsStale() {
         staleAlbumScopes[epoch] = Any()
     }
 
@@ -78,15 +79,15 @@ internal class MimiNativeStorage(
         true
     }
 
-    fun clearAlbums(): Boolean = checked(false) { clearMarkedAlbums(staleAlbumScopes[epoch]) }
+    override fun clearAlbums(): Boolean = checked(false) { clearMarkedAlbums(staleAlbumScopes[epoch]) }
 
-    fun albumSlot(id: String): JSONObject? = checked(null) {
+    override fun albumSlot(id: String): JSONObject? = checked(null) {
         staleAlbumScopes[epoch]?.let(::clearMarkedAlbums)
         JSONObject(albums.load(epoch, id)).apply {
             if (staleAlbumScopes.containsKey(epoch)) remove("snapshot")
         }
     }
-    fun saveAlbum(frame: MimiDirectAlbum): String? = checked(null) {
+    override fun saveAlbum(frame: MimiDirectAlbum): String? = checked(null) {
         val lease = frame.lease ?: return@checked null
         val id = frame.album.id
         val body = albums.publicSnapshot(id, frame.storageJson().toString()) ?: return@checked null
@@ -115,7 +116,8 @@ internal fun decodeMimiReceipts(raw: String): List<MimiPanelReceipt> = runCatchi
         MimiPanelReceipt(value.optString("cat").take(60), kind, value.optString("message").take(300),
             value.optString("ticket").takeIf(receiptTicket::matches).orEmpty(), at,
             value.optString("catId").takeIf(::validPublicAlbumId).orEmpty(),
-            value.optString("photoId").takeIf(::validPublicAlbumId).orEmpty())
+            value.optString("photoId").takeIf(::validPublicAlbumId).orEmpty(),
+            effects = mimiReceiptEffectsForLegacyKind(kind))
     }
 }.getOrDefault(emptyList())
 

@@ -15,10 +15,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal fun localLearningDashboard(
-    raw: String?, scope: String, owner: String, verified: Boolean, term: LearningTerm?, day: LocalDate
+    raw: String?, scope: String, owner: String, verified: Boolean, term: LearningTerm?, day: LocalDate,
+    principal: String? = null,
 ): JSONObject {
     if (!verified || !validOwner(owner) || scope.isBlank()) return nativeLearningDashboard(null,null)
     val cached = scopedLearningState(raw,scope) ?: return nativeLearningDashboard(null,null)
+    if (principal != null && !learningCachePrincipalMatches(cached, principal))
+        return nativeLearningDashboard(null, null)
     val homework = cached.optJSONObject("homework")
     val current = term != null && homework != null && homework.opt("start") == term.start.toString() &&
         homework.optJSONArray("items") != null
@@ -46,6 +49,7 @@ internal fun rememberLocalLearningDashboard(state: CampusState, day: LocalDate):
     val scope = serviceValue("scope")
     val raw = serviceValue(LEARNING_CACHE)
     val identity = serviceValue(LEARNING_IDENTITY_LEASE)
+    val principal = serviceValue(LEARNING_PRINCIPAL)
     val owner = state.session.owner
     val verified = !pending && state.login in setOf(LoginState.SignedIn,LoginState.Expired) &&
         !runCatching { NativeExit.blocked(context) }.getOrDefault(true) && validOwner(owner) && scope.isNotBlank()
@@ -55,16 +59,17 @@ internal fun rememberLocalLearningDashboard(state: CampusState, day: LocalDate):
     if (!verified || learningLoginPending(identity)) return blank
     val term = remember(state.schedule,day) { activeLearningTerm(state.schedule,day) }
     // A different lease immediately uses a blank view, even before its projection finishes.
-    val visible = remember(owner,scope,term,day,raw) { mutableStateOf<JSONObject?>(null) }
+    val visible = remember(owner,scope,term,day,raw,principal) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(visible) {
         val projection = withContext(Dispatchers.Default) {
-            runCatching { localLearningDashboard(raw,scope,owner,true,term,day) }.getOrNull()
+            runCatching { localLearningDashboard(raw,scope,owner,true,term,day,principal) }.getOrNull()
         }
         val current = runCatching {
             val prefs = context.services()
             !NativeExit.blocked(context) && prefs.getString("scope",null) == scope &&
                 prefs.getString(LEARNING_CACHE,null).orEmpty() == raw &&
-                prefs.getString(LEARNING_IDENTITY_LEASE,null).orEmpty() == identity
+                prefs.getString(LEARNING_IDENTITY_LEASE,null).orEmpty() == identity &&
+                prefs.getString(LEARNING_PRINCIPAL,null).orEmpty() == principal
         }.getOrDefault(false)
         if (current) visible.value = projection ?: blank
     }

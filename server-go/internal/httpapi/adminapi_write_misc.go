@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
+	"strings"
 )
 
 func (s *Server) adminDeviceAction(w http.ResponseWriter, r *http.Request, id string) {
@@ -58,29 +60,62 @@ func (s *Server) adminResolveFeedback(w http.ResponseWriter, r *http.Request, id
 		adminAPIErr(w, 400, "invalid_action", "action must be handled/dismiss/cancel/restore")
 		return
 	}
-	changed := int64(0)
+	notFound := errors.New("feedback_not_found")
+	conflict := errors.New("feedback_state_conflict")
 	err := s.db.Write(r.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		var current, message string
+		if err := tx.QueryRowContext(ctx,
+			"SELECT status, message FROM suggestions WHERE id=?", id).Scan(&current, &message); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return notFound
+			}
+			return err
+		}
+		// Withdrawal is terminal: cancelled rows already have their content cleared and
+		// must never be resurrected as an empty pending item. Restore only from a
+		// resolved state that still carries text.
+		if action == "restore" && (current == "cancelled" || strings.TrimSpace(message) == "" ||
+			(current != "handled" && current != "dismissed")) {
+			return conflict
+		}
+		if action == "cancel" && current == "cancelled" {
+			return nil
+		}
+		if current == "cancelled" {
+			return conflict
+		}
 		var res sql.Result
 		var err error
 		if status == "cancelled" {
-			// Admin-side cancellation follows the author-withdraw convention:
-			// clear the content so it is never presented as a resolved item.
-			res, err = tx.ExecContext(ctx, "UPDATE suggestions SET status=?, message='', image='' WHERE id=?", status, id)
+			res, err = tx.ExecContext(ctx,
+				"UPDATE suggestions SET status=?, message='', image='' WHERE id=? AND status IN ('pending','handled','dismissed')",
+				status, id)
 		} else {
-			res, err = tx.ExecContext(ctx, "UPDATE suggestions SET status=? WHERE id=?", status, id)
+			res, err = tx.ExecContext(ctx,
+				"UPDATE suggestions SET status=? WHERE id=? AND status IN ('pending','handled','dismissed')", status, id)
 		}
 		if err != nil {
 			return err
 		}
-		changed, _ = res.RowsAffected()
+		changed, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 0 {
+			return conflict
+		}
 		return nil
 	})
-	if err != nil {
-		adminAPIErr(w, 500, "internal_error", "update failed")
+	if errors.Is(err, notFound) {
+		adminAPIErr(w, 404, "not_found", "feedback not found")
 		return
 	}
-	if changed == 0 {
-		adminAPIErr(w, 404, "not_found", "feedback not found")
+	if errors.Is(err, conflict) {
+		adminAPIErr(w, 409, "state_conflict", "feedback state does not allow this action")
+		return
+	}
+	if err != nil {
+		adminAPIErr(w, 500, "internal_error", "update failed")
 		return
 	}
 	s.adminAudit(r, "feedback."+action, map[string]any{"id": id})

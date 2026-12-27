@@ -7,6 +7,9 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 
 /**
@@ -25,6 +28,7 @@ const val BASE_PACK_KIND = "nynu-campus-base-pack"
 const val MAX_BASE_PACK_BYTES: Long = 64L * 1024 * 1024
 const val MAX_BASE_UNCOMPRESSED_BYTES: Long = 128L * 1024 * 1024
 private const val BASE_MAX_ENTRIES = 20_000
+const val BASE_STAGING_GRACE_MS = 24L * 60 * 60 * 1_000L
 
 private val BASE_VERSION_RE = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -196,11 +200,48 @@ private fun sha256Entry(zip: ZipFile, entry: java.util.zip.ZipEntry): String? {
     }.getOrNull()
 }
 
-/** 基础地图本地存储：只读定位当前版本、原子安装校验过的包、显式删除。 */
+/** 读者持有的基础地图目录引用：目录在引用释放前不会被回收。 */
+class BaseMapReadPin internal constructor(
+    private val store: BaseMapStore,
+    val installed: InstalledBaseMap,
+) : AutoCloseable {
+    private val released = AtomicBoolean(false)
+
+    override fun close() {
+        if (released.compareAndSet(false, true)) store.releaseReadPin(installed)
+    }
+}
+
+private object BaseMapReaderRegistry {
+    private val counts = ConcurrentHashMap<String, AtomicInteger>()
+
+    private fun key(dir: File): String = try {
+        dir.canonicalPath
+    } catch (_: Exception) {
+        dir.absolutePath
+    }
+
+    fun acquire(dir: File) {
+        val k = key(dir)
+        counts.computeIfAbsent(k) { AtomicInteger(0) }.incrementAndGet()
+    }
+
+    fun release(dir: File) {
+        val k = key(dir)
+        val counter = counts[k] ?: return
+        if (counter.decrementAndGet() <= 0) counts.remove(k, counter)
+    }
+
+    fun activePaths(): Set<String> =
+        counts.entries.filter { it.value.get() > 0 }.mapTo(HashSet()) { it.key }
+}
+
+/** 基础地图本地存储：只读定位当前版本、原子安装校验过的包、显式删除与有界回收。 */
 class BaseMapStore(filesDir: File) {
     private val root = File(filesDir, "campus-map/base")
     private val versionsDir = File(root, "versions")
     private val pointer = File(root, "current.json")
+    private val coordinator = MapResourceCoordinator.forDirectory(root)
 
     val rootDir: File get() = root
 
@@ -238,53 +279,181 @@ class BaseMapStore(filesDir: File) {
 
     /**
      * 安装已完成完整性校验的临时 zip：安全解压到 staging → 校验内层清单 → 移动为不可变版本目录 →
-     * 原子替换 current.json。任何失败只清理 staging，旧版本与旧指针保持不变。
+     * 原子替换 current.json。任何失败只清理本次 staging/新目录，旧版本与旧指针保持不变。
+     *
+     * 同版本重装时不再盲目复用已存在目录：先逐项核对清单、必需文件、摘要与 45° 瓦片网格；
+     * 残缺或损坏的旧目录保留到新内容完整落盘并成功切指针后才退出使用，避免覆盖唯一可用副本。
      */
-    fun installValidated(tempZip: File, version: String, expectedBytes: Long, sha256: String): BaseInstallResult {
+    fun installValidated(
+        tempZip: File, version: String, expectedBytes: Long, sha256: String,
+        lease: MapResourceLease? = null,
+    ): BaseInstallResult {
+        val work = { installValidatedContents(tempZip, version, expectedBytes, sha256, lease) }
+        return if (lease == null) {
+            coordinator.locked { work() }
+        } else {
+            lease.runIfActive(work) ?: BaseInstallResult(false, "地图安装任务已失效，已保留原版本")
+        }
+    }
+
+    private fun installValidatedContents(
+        tempZip: File, version: String, expectedBytes: Long, sha256: String, lease: MapResourceLease?,
+    ): BaseInstallResult {
         if (!BASE_VERSION_RE.matches(version)) return BaseInstallResult(false, "地图版本无效")
         if (!tempZip.isFile || tempZip.length() != expectedBytes) return BaseInstallResult(false, "地图文件大小不符")
         if (!sha256BaseFile(tempZip).equals(sha256, ignoreCase = true)) return BaseInstallResult(false, "地图文件校验失败")
         val invalid = validateBasePackZip(tempZip)
         if (invalid != null) return BaseInstallResult(false, invalid)
         val staging = File(versionsDir, ".staging-$version-${System.nanoTime()}")
+        var createdDir: File? = null
+        var pointerSwitched = false
         return try {
             versionsDir.mkdirs()
             extractSafely(tempZip, staging)
             // 内层清单必须可解析且不是样例（validate 已检查，落盘后再确认一次）。
-            val manifest = JSONObject(File(staging, "campus-map/manifest.json").readText(Charsets.UTF_8))
+            val manifestFile = File(staging, "campus-map/manifest.json")
+            val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
             if (manifest.optBoolean("demo", true)) throw BasePackInvalid("地图包为合成样例")
-            val finalDir = File(versionsDir, "$version-${sha256.take(12).lowercase(Locale.US)}")
-            val finalCanonical = finalDir.canonicalFile
-            if (finalCanonical.parentFile != versionsDir.canonicalFile) throw BasePackInvalid("安装目录无效")
-            if (!finalDir.exists()) {
-                if (!staging.renameTo(finalDir)) throw IOException("install rename failed")
+            val baseName = "$version-${sha256.take(12).lowercase(Locale.US)}"
+            val preferred = File(versionsDir, baseName)
+            val finalDir: File = if (preferred.exists()) {
+                val existing = safeVersionDir(preferred)
+                    ?: throw BasePackInvalid("地图安装目录无效")
+                if (baseDirectoryIntact(existing, manifestFile, manifest)) {
+                    deleteBaseTree(staging)
+                    existing
+                } else {
+                    val replacement = nextRepairDirectory(baseName)
+                    if (!staging.renameTo(replacement)) throw IOException("install rename failed")
+                    createdDir = replacement
+                    replacement
+                }
             } else {
-                deleteBaseTree(staging)
+                if (!staging.renameTo(preferred)) throw IOException("install rename failed")
+                createdDir = preferred
+                preferred
+            }
+            val oldPointer = pointerSnapshot()
+            val oldDirRel = oldPointer?.optString("dir", "")?.takeIf { it.isNotEmpty() }
+            val oldPreviousRel = oldPointer?.optString("previous", "")?.takeIf { it.isNotEmpty() }
+            val finalRel = "versions/${finalDir.name}"
+            val previousRel = when {
+                oldDirRel == finalRel -> oldPreviousRel?.takeIf(::dirRelativeUsable)
+                oldPointer?.optString("version", "") == version -> oldPreviousRel?.takeIf(::dirRelativeUsable)
+                oldDirRel != null && dirRelativeUsable(oldDirRel) -> oldDirRel
+                else -> oldPreviousRel?.takeIf(::dirRelativeUsable)
             }
             val pointerTmp = File(root, "current.json.tmp")
+            runCatching { if (pointerTmp.isFile) pointerTmp.delete() }
             val payload = JSONObject()
                 .put("schema", 1)
                 .put("version", version)
                 .put("schemaVersion", manifest.optInt("schema", 1))
-                .put("dir", "versions/${finalDir.name}")
+                .put("dir", finalRel)
                 .put("bytes", expectedBytes)
                 .put("sha256", sha256.lowercase(Locale.US))
                 .put("installedAt", java.time.Instant.now().toString())
                 .put("mapVersion", manifest.optString("version", ""))
+            if (previousRel != null) payload.put("previous", previousRel)
             pointerTmp.writeText(payload.toString(), Charsets.UTF_8)
-            try {
-                Files.move(
-                    pointerTmp.toPath(), pointer.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (_: Exception) {
-                if (!pointerTmp.renameTo(pointer)) throw IOException("pointer switch failed")
+            val publish: () -> Unit = {
+                try {
+                    Files.move(
+                        pointerTmp.toPath(), pointer.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (_: Exception) {
+                    if (!pointerTmp.renameTo(pointer)) throw IOException("pointer switch failed")
+                }
             }
+            if (lease == null) publish()
+            else if (!lease.publishIfActive(publish)) throw IOException("地图安装任务已失效")
+            pointerSwitched = true
+            // 只在指针切换确认成功后回收旧目录，保留当前版本与最近回退版本。
+            runCatching { pruneVersionsLocked(System.currentTimeMillis()) }
             BaseInstallResult(true, "校园地图已准备好")
         } catch (e: Exception) {
             deleteBaseTree(staging)
+            if (!pointerSwitched) {
+                runCatching { File(root, "current.json.tmp").delete() }
+                createdDir?.let { deleteBaseTree(it) }
+            }
             BaseInstallResult(false, e.message?.takeIf { it == "地图包为合成样例" } ?: "地图安装失败，已保留原版本")
         }
+    }
+
+    private fun safeVersionDir(candidate: File): File? {
+        if (!candidate.exists() || !candidate.isDirectory) return null
+        val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        val versionsCanonical = runCatching { versionsDir.canonicalFile }.getOrNull() ?: return null
+        if (canonical.parentFile != versionsCanonical) return null
+        return canonical
+    }
+
+    /** 优先使用修复序号后缀的新目录，避免在旧目录尚未切换前删除或覆盖其内容。 */
+    private fun nextRepairDirectory(baseName: String): File {
+        var index = 2
+        while (true) {
+            val candidate = File(versionsDir, "$baseName-r$index")
+            if (!candidate.exists()) return candidate
+            index++
+        }
+    }
+
+    /**
+     * 核对现有版本目录是否与本次已验证包完全一致：清单文件字节一致、所有清单摘要匹配、
+     * 必需文件与 45° 瓦片网格齐全。任何缺失、截断或同长度篡改都判定为不可复用。
+     */
+    private fun baseDirectoryIntact(dir: File, expectedManifestFile: File, manifest: JSONObject): Boolean {
+        val mapDir = File(dir, "campus-map")
+        if (!mapDir.isDirectory) return false
+        val manifestFile = File(mapDir, "manifest.json")
+        if (!manifestFile.isFile) return false
+        val existingBytes = runCatching { manifestFile.readBytes() }.getOrNull() ?: return false
+        val expectedBytes = runCatching { expectedManifestFile.readBytes() }.getOrNull() ?: return false
+        if (!existingBytes.contentEquals(expectedBytes)) return false
+        for (required in REQUIRED_BASE_ENTRIES) {
+            if (!File(mapDir, required).isFile) return false
+        }
+        val checksums = manifest.optJSONObject("checksums") ?: return false
+        if (checksums.length() == 0) return false
+        val keys = checksums.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            if (name.contains('/') || name.contains('\\') || name == ".." || name == "." || name.length > 96) return false
+            val expected = checksums.optString(name, "")
+            if (!Regex("^[0-9a-fA-F]{64}$").matches(expected)) return false
+            val file = File(mapDir, name)
+            if (!file.isFile) return false
+            val actual = runCatching { sha256BaseFile(file) }.getOrNull() ?: return false
+            if (!actual.equals(expected, ignoreCase = true)) return false
+        }
+        // 45° 网格存在于清单文件而非 checksums：直接复用已校验的 oblique 清单核对瓦片。
+        val obliqueManifestFile = File(mapDir, "oblique/manifest.json")
+        if (!obliqueManifestFile.isFile) return false
+        val obliqueObj = runCatching {
+            JSONObject(obliqueManifestFile.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return false
+        if (obliqueObj.optInt("schema", 0) != 1 || obliqueObj.optString("kind", "") != "nynu-45deg") return false
+        val zooms = obliqueObj.optJSONObject("zooms") ?: return false
+        var tiles = 0
+        val zkeys = zooms.keys()
+        while (zkeys.hasNext()) {
+            val zkey = zkeys.next()
+            val z = zkey.toIntOrNull() ?: return false
+            if (z !in 1..24) return false
+            val o = zooms.optJSONObject(zkey) ?: continue
+            val xmin = o.optInt("xmin", Int.MIN_VALUE); val xmax = o.optInt("xmax", Int.MIN_VALUE)
+            val ymin = o.optInt("ymin", Int.MIN_VALUE); val ymax = o.optInt("ymax", Int.MIN_VALUE)
+            if (xmin == Int.MIN_VALUE || ymin == Int.MIN_VALUE || xmax < xmin || ymax < ymin) return false
+            for (x in xmin..xmax) for (y in ymin..ymax) {
+                if (!File(mapDir, "oblique/$z/$x/$y.webp").isFile) return false
+                tiles++
+            }
+        }
+        val expectedTiles = obliqueObj.optInt("tileCount", -1)
+        if (tiles <= 0 || (expectedTiles >= 0 && expectedTiles != tiles)) return false
+        return true
     }
 
     /** 解压：只写普通文件、拒绝路径穿越、限制条目数与总解压体积。 */
@@ -322,6 +491,105 @@ class BaseMapStore(filesDir: File) {
             }
         }
     }
+
+    /** 读取当前已安装目录的长期读者引用；目录被引用期间回收器不会删除它。 */
+    fun pinInstalled(): BaseMapReadPin? = coordinator.locked {
+        val value = installed() ?: return@locked null
+        BaseMapReaderRegistry.acquire(value.dir)
+        BaseMapReadPin(this, value)
+    }
+
+    internal fun releaseReadPin(value: InstalledBaseMap) {
+        BaseMapReaderRegistry.release(value.dir)
+    }
+
+    /** 在读者引用保护下读取当前安装信息，用于短时读盘操作。 */
+    fun <T> withInstalled(block: (InstalledBaseMap) -> T): T? {
+        val pin = pinInstalled() ?: return null
+        return try {
+            block(pin.installed)
+        } finally {
+            pin.close()
+        }
+    }
+
+    /**
+     * 启动对账/周期回收入口：仅在确认当前指针与目录状态后，按有界策略清理旧版本目录，
+     * 保留当前、指针记录的最近回退版本、活跃读者目录与宽限期内的未完成 staging。
+     */
+    fun reconcile(now: Long = System.currentTimeMillis()) {
+        coordinator.locked { pruneVersionsLocked(now) }
+    }
+
+    private fun pointerSnapshot(): JSONObject? = runCatching {
+        if (!pointer.isFile) null else JSONObject(pointer.readText(Charsets.UTF_8))
+    }.getOrNull()
+
+    private fun dirRelativeUsable(rel: String?): Boolean {
+        if (rel == null || !rel.startsWith("versions/") || rel.contains("..") || rel.contains('\\')) return false
+        val dir = File(root, rel)
+        val canonical = runCatching { dir.canonicalFile }.getOrNull() ?: return false
+        val versionsCanonical = runCatching { versionsDir.canonicalFile }.getOrNull() ?: return false
+        if (canonical.parentFile != versionsCanonical) return false
+        return dirLooksValid(canonical)
+    }
+
+    private fun dirLooksValid(dir: File): Boolean {
+        val manifestFile = File(File(dir, "campus-map"), "manifest.json")
+        if (!manifestFile.isFile) return false
+        return runCatching {
+            val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
+            manifest.optInt("schema", 0) == 1 && !manifest.optBoolean("demo", true)
+        }.getOrDefault(false)
+    }
+
+    /** 调用方必须持有 [coordinator] 锁（安装提交或启动对账串行区）。 */
+    private fun pruneVersionsLocked(now: Long) {
+        if (!versionsDir.isDirectory) return
+        val versionsCanonical = runCatching { versionsDir.canonicalFile }.getOrNull() ?: return
+        val children = versionsDir.listFiles().orEmpty()
+        for (child in children) {
+            if (!child.isDirectory || !child.name.startsWith(".staging-")) continue
+            val modified = child.lastModified()
+            if (modified <= 0L || now - modified >= BASE_STAGING_GRACE_MS) {
+                deleteBaseTree(child)
+            }
+        }
+        val snapshot = pointerSnapshot()
+        val currentDir = snapshot?.optString("dir", "")?.takeIf { isSafeVersionRel(it) }
+            ?.let { File(root, it).canonicalFile }
+            ?.takeIf { it.parentFile == versionsCanonical && it.isDirectory }
+        val currentKey = currentDir?.path
+        val currentVersion = snapshot?.optString("version", "")?.takeIf { it.isNotEmpty() }
+        val previousDir = snapshot?.optString("previous", "")?.takeIf { isSafeVersionRel(it) }
+            ?.let { File(root, it).canonicalFile }
+            ?.takeIf {
+                it.parentFile == versionsCanonical && it.isDirectory && dirLooksValid(it) &&
+                    it.path != currentKey && currentVersion?.let { version -> !it.name.startsWith("$version-") } != false
+            }
+        val activeKeys = BaseMapReaderRegistry.activePaths()
+        val fallbackKey = previousDir?.path ?: children
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+            .filter {
+                it.parentFile == versionsCanonical && it.path != currentKey && it.path !in activeKeys &&
+                    dirLooksValid(it) && currentVersion?.let { version -> !it.name.startsWith("$version-") } != false
+            }
+            .maxByOrNull { it.lastModified() }
+            ?.path
+        for (child in children) {
+            if (!child.isDirectory || child.name.startsWith(".staging-")) continue
+            val canonical = runCatching { child.canonicalFile }.getOrNull() ?: continue
+            if (canonical.parentFile != versionsCanonical) continue
+            val key = canonical.path
+            if (key == currentKey || key == fallbackKey || key in activeKeys) continue
+            deleteBaseTree(canonical)
+        }
+    }
+
+    private fun isSafeVersionRel(rel: String): Boolean =
+        rel.startsWith("versions/") && !rel.contains("..") && !rel.contains('\\') &&
+            rel.removePrefix("versions/").isNotBlank() && rel.removePrefix("versions/").none { it == '/' || it == '\\' }
 
     /**
      * 显式删除基础地图（仅由用户在资源管理页二次确认后调用）：移除版本指针、已存版本目录与

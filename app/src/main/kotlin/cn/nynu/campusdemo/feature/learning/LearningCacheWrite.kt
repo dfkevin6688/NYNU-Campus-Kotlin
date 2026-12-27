@@ -3,14 +3,12 @@ package cn.nynu.campusdemo
 import android.content.Context
 import android.annotation.SuppressLint
 import androidx.core.content.edit
-import java.security.MessageDigest
 import java.util.UUID
 import org.json.JSONObject
 import cn.nynu.campusdemo.feature.learning.learningAccountConnectedState
 
 /** A lease belongs to a local cache generation, not just to an account. */
 internal const val LEARNING_IDENTITY_LEASE = "learning.identity.lease"
-private const val LEARNING_PRINCIPAL = "learning.identity.principal"
 private const val LEARNING_PREVIOUS = "learning.identity.previous"
 internal fun learningLoginPending(lease: String?) = lease?.startsWith("pending:") == true
 
@@ -41,13 +39,20 @@ internal fun Context.beginLearningLogin(scope: String): LearningLoginLease? {
 }
 
 @SuppressLint("UseKtx")
-internal fun Context.finishLearningLogin(lease: LearningLoginLease, phone: String): Boolean {
+internal fun Context.finishLearningLogin(
+    lease: LearningLoginLease,
+    phone: String,
+    remember: Boolean = true,
+    credentials: LearningLoginCredentialGate? = null,
+): Boolean {
     val prefs = services()
-    val principal = MessageDigest.getInstance("SHA-256")
-        .digest((lease.scope + "\u0000" + phone.trim()).toByteArray()).joinToString("") { "%02x".format(it) }
+    val principal = learningPrincipal(lease.scope, phone)
     return NativeExit.gate.use(lease.revision, { identityPrefs().getBoolean("pendingLogout", false) }, false) {
         if (prefs.getString("scope", null) != lease.scope ||
             prefs.getString(LEARNING_IDENTITY_LEASE, null) != lease.identity) return@use false
+        // Credential ownership is settled before pending is released, so neither UI callbacks nor
+        // a process interruption right after this commit can leave old credentials auto-usable.
+        settleLearningLoginCredential(lease.scope, principal, remember, credentials)
         val previous = scopedLearningState(prefs.getString(LEARNING_PREVIOUS, null), lease.scope)
         previous?.put("learningPrincipal", prefs.getString(LEARNING_PRINCIPAL, "").orEmpty())
         val next = learningIdentityConnected(previous, lease.scope, principal)
@@ -81,6 +86,11 @@ internal fun Context.publishLearningCache(
             return@writeIfCurrent false
         if (seedOnly && (state != null || tasks == null || prefs.contains("tasks"))) return@writeIfCurrent false
         if (state == null && tasks == null) return@writeIfCurrent false
+        if (state != null) {
+            val parsed = runCatching { JSONObject(state) }.getOrNull()
+            if (!learningCachePrincipalMatches(parsed, prefs.getString(LEARNING_PRINCIPAL, null)))
+                return@writeIfCurrent false
+        }
         prefs.edit {
             if (state != null) putString(LEARNING_CACHE, state)
             if (tasks != null) putString("tasks", tasks)

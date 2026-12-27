@@ -556,4 +556,52 @@ class LibraryPersonalRenewTest {
         assertTrue(withReadError.showingStale)
         assertFalse(withReadError.renewNeedsRefresh)
     }
+
+    @Test fun confirmPassesConfirmedDueDatesAndPreSubmitBlockIsDistinctFromUnknown() {
+        val gateway = FakeLibraryGateway()
+        val machine = ready(gateway, listOf(loanA, loanB), "a", "b")
+        applied(machine.confirmRenew())
+        val call = gateway.renews.single()
+        assertEquals(listOf("a", "b"), call.ids)
+        assertEquals(mapOf("a" to "2026-12-01", "b" to "2026-12-05"), call.dueDates)
+
+        call.callback(LibraryRenewReply.PreSubmitBlocked("list", null))
+        val blocked = machine.state.value
+        assertNull(blocked.renewing)
+        assertTrue("pre-submit block must not fabricate per-book outcomes", blocked.outcomes.isEmpty())
+        assertTrue(blocked.selection.isEmpty())
+        assertNull(blocked.confirmation)
+        assertTrue(blocked.renewBlocked)
+        assertFalse(blocked.canRenewControls)
+        assertTrue(blocked.renewNeedsRefresh)
+        assertEquals(LibraryNoticeTone.Warning, blocked.renewNotice?.tone)
+        assertTrue(blocked.renewNotice?.message.orEmpty().contains("未提交"))
+        assertTrue(blocked.renewNotice?.message.orEmpty().contains("刷新后重新选择并确认"))
+        assertFalse(blocked.renewNotice?.message.orEmpty().contains("尚未确认"))
+        assertEquals(LibraryAccess.Ok, blocked.access)
+        assertEquals(1, gateway.renews.size)
+
+        rejected(machine.toggleSelection("a"), LibraryPersonalRejection.NotAvailable)
+        applied(machine.refresh())
+        gateway.completeRead(syntheticRead(current = listOf(loanA, loanB)))
+        val fresh = machine.state.value
+        assertFalse(fresh.renewBlocked)
+        assertTrue(fresh.canRenewControls)
+        assertNull(fresh.renewNotice)
+
+        // 登录失效同样属于“提交前未发出”，不是“结果未知”。
+        applied(machine.toggleSelection("a"))
+        applied(machine.requestRenewConfirmation())
+        applied(machine.confirmRenew())
+        gateway.completeRenew(LibraryRenewReply.PreSubmitBlocked("login", LibraryIssue.LoginRequired))
+        val login = machine.state.value
+        assertTrue(login.outcomes.isEmpty())
+        assertTrue(login.renewBlocked)
+        assertEquals(LibraryAccess.LoginRequired, login.access)
+        assertEquals(LibraryPersonalStatus.NeedsLogin, login.status)
+        assertFalse(login.canRenewControls)
+        assertTrue(login.renewNotice?.message.orEmpty().contains("未提交"))
+        assertTrue(login.renewNotice?.message.orEmpty().contains("重新登录"))
+        assertEquals(2, gateway.renews.size)
+    }
 }

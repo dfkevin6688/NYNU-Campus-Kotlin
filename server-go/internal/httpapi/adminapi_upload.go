@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 
 	"nynu-campus/server-go/internal/apierr"
@@ -172,12 +173,87 @@ func (s *Server) adminUploadPhoto(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Legacy requests without a key or structured sighting keep image dedup.
+	// Legacy requests without a key or structured sighting keep image dedup, but must report the
+	// real review status and the existing photo's verified target ownership instead of assuming
+	// "approved" and the requested cat. Cancelled photos are not valid duplicate hits.
 	if key == "" && sighting == nil {
-		existing, _ := adminRows(ctx, s, "SELECT photo_id FROM cat_photos WHERE original_sha256=? AND status!='cancelled' LIMIT 1", digest)
+		existing, qerr := adminRows(ctx, s, `
+			SELECT p.photo_id, p.cat_id, p.status, p.group_photo,
+			       (SELECT GROUP_CONCAT(t.cat_id) FROM cat_photo_tags t
+			          WHERE t.photo_id=p.photo_id AND t.status='approved') AS tag_cat_ids
+			FROM cat_photos p
+			WHERE p.original_sha256=? AND p.status!='cancelled'
+			ORDER BY p.created_at DESC, p.photo_id DESC LIMIT 20`, digest)
+		if qerr != nil {
+			adminAPIErr(w, 500, "internal_error", "duplicate lookup failed")
+			return
+		}
 		if len(existing) > 0 {
-			pid := adminStr(existing[0], "photo_id")
-			adminAPIJSON(w, 200, map[string]any{"photo_id": pid, "status": "approved", "deduplicated": true})
+			requestedGroup := group || len(catsList) > 1
+			requested := append([]string(nil), catsList...)
+			sort.Strings(requested)
+			type dedupCandidate struct {
+				photoID    string
+				status     string
+				groupPhoto bool
+				catIDs     []string
+				targetOK   bool
+			}
+			candidates := make([]dedupCandidate, 0, len(existing))
+			targetMatches := 0
+			for _, row := range existing {
+				catIDs := make([]string, 0, 8)
+				seenCat := map[string]bool{}
+				for _, raw := range splitCSVAny(row["tag_cat_ids"]) {
+					id := strings.TrimSpace(raw)
+					if id != "" && !seenCat[id] {
+						seenCat[id] = true
+						catIDs = append(catIDs, id)
+					}
+				}
+				if len(catIDs) == 0 {
+					if id := adminStr(row, "cat_id"); id != "" {
+						catIDs = append(catIDs, id)
+					}
+				}
+				sort.Strings(catIDs)
+				targetOK := len(catIDs) == len(requested)
+				if targetOK {
+					for i := range catIDs {
+						if catIDs[i] != requested[i] {
+							targetOK = false
+							break
+						}
+					}
+				}
+				targetOK = targetOK && anyToBool(row["group_photo"]) == requestedGroup
+				if targetOK {
+					targetMatches++
+				}
+				candidates = append(candidates, dedupCandidate{
+					photoID: adminStr(row, "photo_id"), status: adminStr(row, "status"),
+					groupPhoto: anyToBool(row["group_photo"]), catIDs: catIDs, targetOK: targetOK,
+				})
+			}
+			chosen := candidates[0]
+			if targetMatches == 1 {
+				for _, c := range candidates {
+					if c.targetOK {
+						chosen = c
+						break
+					}
+				}
+			}
+			verified := targetMatches == 1 && chosen.targetOK
+			catIDsAny := make([]any, len(chosen.catIDs))
+			for i, id := range chosen.catIDs {
+				catIDsAny[i] = id
+			}
+			adminAPIJSON(w, 200, map[string]any{
+				"photo_id": chosen.photoID, "status": chosen.status, "deduplicated": true,
+				"cat_ids": catIDsAny, "group_photo": chosen.groupPhoto,
+				"target_verified": verified, "candidate_count": len(candidates),
+			})
 			return
 		}
 	}

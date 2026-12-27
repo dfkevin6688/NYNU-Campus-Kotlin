@@ -311,27 +311,36 @@ private fun MapContent(
             runCatching { mapFocus.requestFocus() }
         }
     }
-    // 高清扩展包依赖基础地图版本：基础版本变化时重建加载器，旧高清包不兼容则停用并保留文件。
-    // 比较对象是已安装基础包的“发布版本”（current.json 的 version，如 2026.12.22），
-    // 不是包内 manifest.version 的数据构建版本，否则高清清单 baseVersion 永远匹配不上。
-    val baseReleaseVersion = remember(context, manifest, baseUi.changeGeneration) {
-        hdBaseVersion(BaseMapStore(context.filesDir).installed()?.version, manifest.version)
+    // 高清扩展包依赖基础地图版本：仅使用 [BaseMapUiState.installSnapshot] 的已发布快照，
+    // 不在界面组合期间读取安装存储/指针/清单文件；比较对象是已安装基础包的发布版本。
+    val baseSnapshot = baseUi.installSnapshot
+    val baseReleaseVersion: String? = hdBaseVersionForSnapshot(baseSnapshot, manifest.version)
+    val obliqueLoader = remember(context, baseReleaseVersion) {
+        ObliqueTileLoader(context, baseReleaseVersion ?: "")
     }
-    val obliqueLoader = remember(context, baseReleaseVersion) { ObliqueTileLoader(context, baseReleaseVersion) }
     val pointIcons = remember(context) { PointIconStore(context) }
     var obliqueReady by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(obliqueLoader) {
-        obliqueReady = obliqueLoader.init()
-        mapPerfLog(context, "obliqueCache ready=$obliqueReady budgetKB=${obliqueLoader.maxCacheBytes / 1024}")
+    LaunchedEffect(obliqueLoader, baseReleaseVersion) {
+        if (baseReleaseVersion == null) {
+            // 安装快照未就绪：推迟高清资源初始化与绑定，避免把清单版本误当已安装版本。
+            obliqueReady = null
+        } else {
+            obliqueReady = obliqueLoader.init()
+            mapPerfLog(context, "obliqueCache ready=$obliqueReady budgetKB=${obliqueLoader.maxCacheBytes / 1024}")
+        }
     }
-    // 高清实景控制器：随地图页存活，关闭图层/管理面板不中断下载；退出页面保留临时分片供下次续传。
-    val hdController = rememberMapHdController(context, scope, obliqueLoader, baseReleaseVersion, manifest.demo) {
-        obliqueReady == true && obliqueLoader.georef != null
+    // 高清实景控制器：基础安装快照就绪后才创建，随地图页存活；退出页面保留临时分片供下次续传。
+    val hdController: MapHdController? = if (baseReleaseVersion != null) {
+        rememberMapHdController(context, scope, obliqueLoader, baseReleaseVersion, manifest.demo) {
+            obliqueReady == true && obliqueLoader.georef != null
+        }
+    } else null
+    if (baseReleaseVersion != null) {
+        rememberObliqueLoaderLifecycle(context, obliqueLoader, pointIcons, state.points)
     }
-    rememberObliqueLoaderLifecycle(context, obliqueLoader, pointIcons, state.points)
     // 高清扩展包：系统文件选择器挑本机 zip → 完整校验 → 原子替换；不联网、不接触 assets
     val hdPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || hdBusy) return@rememberLauncherForActivityResult
+        if (uri == null || hdBusy || hdController == null) return@rememberLauncherForActivityResult
         hdBusy = true
         hdError = false
         hdMessage = "正在校验高清扩展包…"
@@ -353,7 +362,7 @@ private fun MapContent(
     val packGeneration = obliqueLoader.packGeneration
     // 有 45° 斜视底图包时室外默认显示实景底图；矢量 2.5D 作为可切换的示意层/兜底
     val rasterMode = floor == null && obliqueReady == true && georef != null && !preferVector
-    val hdState = hdController.ui
+    val hdState = hdController?.ui ?: HdSheetState()
     // 已安装基础地图后：后台异步检查更新（默认每 24 小时最多一次），不阻塞地图展示。
     LaunchedEffect(manifest.version, baseUi.loggedIn) {
         if (baseUi.loggedIn) baseController.autoCheckIfDue()
@@ -510,12 +519,12 @@ private fun MapContent(
                 }
             },
             onOpenHdManage = {},
-            onHdDownload = { hdController.startOrResume() },
-            onHdPause = { hdController.pause() },
-            onHdDelete = { hdController.deleteInstalled() },
+            onHdDownload = { hdController?.startOrResume() },
+            onHdPause = { hdController?.pause() },
+            onHdDelete = { hdController?.deleteInstalled() },
             onHdViewRaster = { preferVector = false; dialog = null },
             onHdLogin = { context.startActivity(Intent(context, CampusActivity::class.java)) },
-            onHdPageVisible = { hdController.refresh() },
+            onHdPageVisible = { hdController?.refresh() },
             onBaseCheck = { baseController.checkNow() },
             onBaseUpdate = { baseController.startUpdate() },
             onBaseRedownload = { baseController.redownload() },

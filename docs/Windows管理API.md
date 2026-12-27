@@ -1,6 +1,6 @@
 # Windows 管理中心原生 API 契约（Go 后端）
 
-> 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261225d`
+> 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261222i`
 > 适用范围：Windows 管理中心 `HttpApiClient.Native*.cs`、`Native*Models.cs` 与 `NativeAdminService*.cs`
 > 公网挂载：`https://<NYNU_ORIGIN host>/nynu/admin/api/...`；服务端内部路径统一为 `/admin/api/...`
 > OpenAPI：`server-go/docs/openapi-admin-api.yaml`（同目录） · 联调清单：`Windows管理API-联调交接.md`
@@ -34,7 +34,7 @@
 
 | 方法与路径 | 说明 | 返回关键字段 |
 |---|---|---|
-| `GET /admin/api/summary` | 总览 + CSRF | `generated_at, csrf_token, service_version(0.1.0-go.20261225d), feedback_total, pending_feedback, handled_feedback, pending_reviews, pending_photo_reviews, pending_appeals, suggestions_total, devices_total, cats_total, photos:{pending,approved,rejected,cancelled}, public_version:{versionName,versionCode}|null, backup:{...}|null`；`pending_feedback` 为真正待处理数（管理中心“未处理反馈”取它；`suggestions_total` 仅为历史兼容的累计行数） |
+| `GET /admin/api/summary` | 总览 + CSRF | `generated_at, csrf_token, service_version(0.1.0-go.20261225c), feedback_total, pending_feedback, handled_feedback, pending_reviews, pending_photo_reviews, pending_appeals, suggestions_total, devices_total, cats_total, photos:{pending,approved,rejected,cancelled}, public_version:{versionName,versionCode}|null, backup:{...}|null`；`pending_feedback` 为真正待处理数（管理中心“未处理反馈”取它；`suggestions_total` 仅为历史兼容的累计行数） |
 | `GET /admin/api/session` | 会话探测 | `authenticated:true, username:"admin", csrf, api_version:"1.0", service_version, generated_at` |
 | `GET /admin/api/capabilities` | 能力与限制（UI 据此决定按钮可用性） | `service_version, api_version, generated_at, features:{session,summary,cats_read,cats_write,photos_read,photos_upload,photos_review,photos_tags,feedback_read,feedback_write,devices_read,devices_manage,errors_read,reviews_read,appeals_read,changes_read,export,update_read,update_stage,update_publish,map_read,map_stage,map_publish,map_rollback,backups_read,ops_read,ops_health,ops_service_restart:false,ops_nginx_reload:false,ops_nginx_check:false}, limits:{page_size_default:20,page_size_max:100,upload_max_bytes:4194304}` |
 
@@ -82,7 +82,7 @@
 
 ## 5. A4 反馈与设备管理
 
-- `POST /admin/api/feedback/{id}/resolve`：JSON `{action:"handled"|"dismiss"|"cancel"|"restore"}`。`handled`→`handled`（已处理），`dismiss`→`dismissed`（已忽略），`cancel`→`cancelled` 并清空 `message`/`image`（等同用户撤销），`restore`→`pending`；`handled`/`dismissed` 对外都表示为“已处理”。返回 `200 {ok:true,id,status}`；不存在 `404`；其他 action `400`。
+- `POST /admin/api/feedback/{id}/resolve`：JSON `{action:"handled"|"dismiss"|"cancel"|"restore"}`。`handled`→`handled`（已处理），`dismiss`→`dismissed`（已忽略），`cancel`→`cancelled` 并清空 `message`/`image`（等同用户撤销）；`cancelled` 为终态，不可恢复或重新标记。`restore` 仅允许把仍有正文的 `handled/dismissed` 记录置回 `pending`，否则返回 `409 state_conflict`。返回 `200 {ok:true,id,status}`；不存在 `404`；其他 action `400`；对已 `cancelled` 记录再次 `cancel` 幂等返回 200。
 - `POST /admin/api/devices/{device_code}/action`：JSON `{action:"ban"|"unban"|"admin"|"reviewer"|"user"}`。复用后台 `ChangeDevice`（含最后一名管理员保护，返回 `last_admin`）。返回 `200 {ok:true,device_code,action}`。
 - 课程反馈/规则纠错、错误报告：现有只读接口覆盖（错误报告 `GET /admin/api/errors`）；课程反馈与规则管理目前仍走现有内嵌后台 `/admin/courses` 接口，未新增 JSON 写入端点（未伪造成功）。`GET /admin/api/errors` 的 `status` 查询参数可接受但数据表无状态列，统一为 `"new"`。
 

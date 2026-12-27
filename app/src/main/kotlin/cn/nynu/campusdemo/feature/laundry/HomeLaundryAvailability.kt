@@ -19,15 +19,26 @@ import java.io.InterruptedIOException
 internal const val HOME_LAUNDRY_TTL = 120_000L
 internal const val HOME_LAUNDRY_COOLDOWN = 20_000L
 
-internal data class HomeLaundryRow(val title: String, val counts: LaundryRoomCounts?, val favorite: String = "") {
+internal enum class HomeLaundryScope { MACHINE, ROOM, UNKNOWN }
+
+internal const val HOME_LAUNDRY_AGGREGATE_MARK = "__nynuLaundryAggregate"
+
+internal data class HomeLaundryRow(
+    val title: String,
+    val counts: LaundryRoomCounts?,
+    val favorite: String = "",
+    val scope: HomeLaundryScope = HomeLaundryScope.ROOM,
+    val aggregateOnly: Boolean = false,
+) {
     val priority get() = when { counts == null || counts.total == 0 -> 2; counts.free > 0 -> 0; else -> 1 }
-    val label get() = when {
+    private val baseLabel get() = when {
         counts == null -> "未知"
         counts.total == 0 -> "无设备"
         counts.total > 1 -> "空闲 ${counts.free}/${counts.total} 台"
         counts.free > 0 -> "空闲"
         else -> "占用"
     }
+    val label get() = if (aggregateOnly && counts != null && counts.total <= 1) "全房 $baseLabel" else baseLabel
 }
 
 internal data class HomeLaundrySnapshot(
@@ -37,18 +48,32 @@ internal data class HomeLaundrySnapshot(
     val nextCheck: Long = HOME_LAUNDRY_TTL,
 )
 
-private data class RoomKey(val id: String, val type: Int)
-private data class Observation(val tick: Long, val wall: Long, val counts: LaundryRoomCounts?, val failed: Boolean)
+private enum class HomeKeyKind { MACHINE, ROOM }
+private data class HomeKey(val kind: HomeKeyKind, val owner: String, val type: Int)
+private data class Observation(
+    val tick: Long,
+    val wall: Long,
+    val counts: LaundryRoomCounts?,
+    val failed: Boolean,
+    val scope: HomeLaundryScope = HomeLaundryScope.ROOM,
+)
+private data class QueryPlan(
+    val key: HomeKey,
+    val query: LaundryFavoriteQuery,
+    val machine: Boolean,
+    val roomKey: HomeKey?,
+)
 
 /** One foreground reader. Only counts and check times are cached in memory, scoped to the current
  * U净 session. Store/washer favourites sharing a room never issue two requests for it in one pass. */
 internal class HomeLaundryCache {
     private var account: ByteArray? = null
-    private val rooms = LinkedHashMap<RoomKey, Observation>()
+    private val rooms = LinkedHashMap<HomeKey, Observation>()
     private var pausedAt: Long? = null
 
     suspend fun read(token: String, items: List<LaundryFavoriteItem>, malformed: Boolean, manual: Boolean,
              wall: () -> Long, tick: () -> Long,
+             machineReadable: (LaundryFavoriteItem) -> Boolean = { false },
              progress: suspend (HomeLaundrySnapshot) -> Unit = {},
              readRoom: suspend (LaundryFavoriteQuery) -> LaundryReadReply): HomeLaundrySnapshot {
         val scope = if (token.isEmpty()) null else MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
@@ -62,9 +87,25 @@ internal class HomeLaundryCache {
             rooms.clear()
             return HomeLaundrySnapshot(notice = if (malformed) "收藏读取失败，请重试" else "去洗衣房收藏设备")
         }
-        val queries = items.map(::laundryFavoriteQuery)
-        val keys = queries.map { it?.let { q -> RoomKey(q.storeId, q.deviceTypeId) } }
-        rooms.keys.retainAll(keys.filterNotNull().toSet())
+        val plans = items.map { item ->
+            val query = laundryFavoriteQuery(item)
+            when {
+                query == null -> null
+                item.kind == LaundryFavoriteKind.WASHER && item.id.isNotEmpty() && machineReadable(item) -> {
+                    val machineKey = HomeKey(HomeKeyKind.MACHINE, item.id, 0)
+                    val roomKey = if (query.storeId.isNotEmpty())
+                        HomeKey(HomeKeyKind.ROOM, query.storeId, query.deviceTypeId) else null
+                    QueryPlan(machineKey, query.copy(machineScan = true), machine = true, roomKey = roomKey)
+                }
+                else -> QueryPlan(
+                    HomeKey(HomeKeyKind.ROOM, query.storeId, query.deviceTypeId),
+                    query, machine = false, roomKey = null,
+                )
+            }
+        }
+        val keys = plans.map { it?.key }
+        val ownedKeys = plans.flatMap { plan -> listOfNotNull(plan?.key, plan?.roomKey) }.toSet()
+        rooms.keys.retainAll(ownedKeys)
         val minAge = if (manual) HOME_LAUNDRY_COOLDOWN else HOME_LAUNDRY_TTL
         if (pausedAt?.let { tick() - it in 0 until minAge } == true)
             return HomeLaundrySnapshot(notice = "U净服务暂停")
@@ -78,7 +119,17 @@ internal class HomeLaundryCache {
                 val title = if (showName && detail.isNotEmpty() && detail != item.title) {
                     if (item.storeName.isBlank()) detail else "${item.title} · $detail"
                 } else item.title
-                HomeLaundryRow(title, samples[i]?.counts, item.widgetKey())
+                val sample = samples[i]
+                val machineItem = item.kind == LaundryFavoriteKind.WASHER
+                val scope = when {
+                    sample?.counts == null -> HomeLaundryScope.UNKNOWN
+                    sample.scope == HomeLaundryScope.MACHINE && plans[i]?.machine == true -> HomeLaundryScope.MACHINE
+                    else -> HomeLaundryScope.ROOM
+                }
+                HomeLaundryRow(
+                    title, sample?.counts, item.widgetKey(), scope,
+                    aggregateOnly = machineItem && scope == HomeLaundryScope.ROOM && sample?.counts != null,
+                )
             }.sortedBy { it.priority }
             val notice = when {
                 samples.any { it?.failed == true } -> if (samples.none { it?.counts != null }) "查询失败，请刷新" else "部分查询失败"
@@ -90,33 +141,35 @@ internal class HomeLaundryCache {
             return HomeLaundrySnapshot(rows, notice, known.minOfOrNull { it.wall },
                 known.minOfOrNull { (it.tick + HOME_LAUNDRY_TTL - end).coerceAtLeast(1L) } ?: HOME_LAUNDRY_TTL)
         }
-        val needed = linkedMapOf<RoomKey,LaundryFavoriteQuery>()
-        for ((i, q) in queries.withIndex()) {
+        val needed = linkedMapOf<HomeKey, QueryPlan>()
+        for ((i, plan) in plans.withIndex()) {
+            if (plan == null) continue
             val key = keys[i] ?: continue
             val old = rooms[key]
             val ageLimit = if (old?.failed == true) HOME_LAUNDRY_COOLDOWN else minAge
-            if (q != null && (old == null || tick() - old.tick !in 0 until ageLimit)) needed.putIfAbsent(key,q)
+            if (old == null || tick() - old.tick !in 0 until ageLimit) needed.putIfAbsent(key, plan)
         }
         if (needed.isEmpty()) return snapshot()
         progress(snapshot())
         return coroutineScope {
-            val completed = Channel<Pair<RoomKey,LaundryReadReply>>(2)
-            val iterator = needed.entries.iterator()
+            val completed = Channel<Pair<QueryPlan,LaundryReadReply>>(2)
+            val iterator = needed.values.iterator()
             // Two workers maximum; cache writes, progress receipts and session decisions stay on the coordinator.
             val jobs = List(minOf(2,needed.size)) {
                 launch {
                     while (isActive) {
-                        val entry = synchronized(iterator) { if(iterator.hasNext()) iterator.next() else null } ?: break
-                        val reply = try { readRoom(entry.value) } catch (e: CancellationException) { throw e }
+                        val plan = synchronized(iterator) { if(iterator.hasNext()) iterator.next() else null } ?: break
+                        val reply = try { readRoom(plan.query) } catch (e: CancellationException) { throw e }
                             catch (_: InterruptedIOException) { LaundryReadReply.Failed("超时") }
                             catch (_: Exception) { LaundryReadReply.Failed("请求失败") }
-                        completed.send(entry.key to reply)
+                        completed.send(plan to reply)
                     }
                 }
             }
             try {
                 repeat(needed.size) {
-                    val (key,reply) = completed.receive()
+                    val (plan,reply) = completed.receive()
+                    val key = plan.key
                     when(reply) {
                         LaundryReadReply.Unauthorized -> {
                             rooms.clear(); pausedAt = null
@@ -126,9 +179,22 @@ internal class HomeLaundryCache {
                             rooms.clear(); pausedAt = tick()
                             return@coroutineScope HomeLaundrySnapshot(notice="U净服务暂停").also { progress(it) }
                         }
-                        is LaundryReadReply.Failed -> rooms[key] = Observation(tick(),wall(),null,true)
-                        is LaundryReadReply.Ok -> rooms[key] = Observation(tick(),wall(),
-                            laundryDeviceModels(reply.data)?.let(::laundryRoomCounts),false)
+                        is LaundryReadReply.Failed -> rooms[key] = Observation(
+                            tick(), wall(), null, true, HomeLaundryScope.UNKNOWN,
+                        )
+                        is LaundryReadReply.Ok -> {
+                            val counts = laundryDeviceModels(reply.data)?.let(::laundryRoomCounts)
+                            if (plan.machine && reply.data.optBoolean(HOME_LAUNDRY_AGGREGATE_MARK, false)) {
+                                val fallback = Observation(tick(), wall(), counts, false, HomeLaundryScope.ROOM)
+                                rooms[key] = fallback
+                                plan.roomKey?.let { rooms[it] = fallback }
+                            } else {
+                                rooms[key] = Observation(
+                                    tick(), wall(), counts, false,
+                                    if (plan.machine) HomeLaundryScope.MACHINE else HomeLaundryScope.ROOM,
+                                )
+                            }
+                        }
                     }
                     progress(snapshot())
                 }
@@ -192,8 +258,12 @@ internal fun observeFavoriteRoom(app: Context, revision: Long, storeId: String, 
     val query = laundryFavoriteQuery(preferred) ?: return
     if (query.storeId != storeId || query.deviceTypeId != type) return
     val counts = laundryDeviceModels(data)?.let(::laundryRoomCounts) ?: return
+    val row = HomeLaundryRow(
+        preferred.title, counts, preferred.widgetKey(), HomeLaundryScope.ROOM,
+        aggregateOnly = preferred.kind == LaundryFavoriteKind.WASHER,
+    )
     val sample = JSONObject().put("key",preferred.widgetKey()).put("at",System.currentTimeMillis())
-        .put("status",HomeLaundryRow(preferred.title, counts).label)
+        .put("status", row.label).put("scope", row.scope.name.lowercase())
     NativeExit.gate.use(revision, { NativeExit.blocked(app) }, Unit) {
         app.services().edit().putString("washerObservation",sample.toString()).apply()
     }
@@ -219,18 +289,33 @@ internal object HomeLaundrySource {
                 listOfNotNull(HomeLaundryUsage.preferred(favorites.items,
                     prefs.getString(HomeLaundryUsage.KEY, "").orEmpty(), session.session().phone))
             } else favorites.items
+            val favoriteOwner = ujingFavoriteOwner(session.session().phone.orEmpty())
+            val machineReadable = favorites.items
+                .filter {
+                    it.kind == LaundryFavoriteKind.WASHER &&
+                        UjingFavoritesStore.washerQr(context, it.id, favoriteOwner) != null
+                }
+                .map { it.id }.toSet()
             val result = cache.read(token, items, favorites.malformed, manual,
-                System::currentTimeMillis, SystemClock::elapsedRealtime, progress = { partial ->
+                System::currentTimeMillis, SystemClock::elapsedRealtime,
+                machineReadable = { it.id in machineReadable }, progress = { partial ->
                     currentCoroutineContext().ensureActive()
                     if (token == session.token()) progress(partial)
                     else progress(HomeLaundrySnapshot(notice="会话已变更，请刷新"))
                 }) { query ->
+                suspend fun roomReply(): LaundryReadReply {
+                    val args = JSONObject().put("storeId", query.storeId).put("name", query.name)
+                        .put("deviceTypeId", query.deviceTypeId)
+                    return runInterruptible(Dispatchers.IO) {
+                        UjingApiReader.hostQuery("storeAvailability", args, token)
+                    }.also { if (it === LaundryReadReply.Unauthorized) session.expire(token) }
+                }
                 // A scanned washer's store may no longer be in U净's room index (reserve/store
                 // info return 1614/500), so the room summary cannot be read. The stored washer
                 // QR still resolves the individual machine status through scanWasherCode.
-                if (query.washer) {
+                if (query.machineScan) {
                     val washerId = query.key.removePrefix(FavoriteKind.WASHER.wire + ":")
-                    val qr = UjingFavoritesStore.washerQr(context, washerId)
+                    val qr = UjingFavoritesStore.washerQr(context, washerId, favoriteOwner)
                     if (qr != null) {
                         val scanReply: JSONObject = runInterruptible(Dispatchers.IO) { UjingApi.scan(token, qr) }
                         val payload: JSONObject? = scanReply.optJSONObject("data")?.optJSONObject("result")
@@ -251,12 +336,13 @@ internal object HomeLaundrySource {
                         }
                         if (scanReply.optInt("code", -999) == 401) session.expire(token)
                     }
+                    // Scan failed / QR missing: fall back to room summary, but mark it so rows
+                    // and widget snapshots never present room counts as this machine's state.
+                    val fallback = roomReply()
+                    if (fallback is LaundryReadReply.Ok) fallback.data.put(HOME_LAUNDRY_AGGREGATE_MARK, true)
+                    return@read fallback
                 }
-                val args = JSONObject().put("storeId", query.storeId).put("name", query.name)
-                    .put("deviceTypeId", query.deviceTypeId)
-                runInterruptible(Dispatchers.IO) { UjingApiReader.hostQuery("storeAvailability", args, token) }.also {
-                    if (it === LaundryReadReply.Unauthorized) session.expire(token)
-                }
+                roomReply()
             }
             if (token.isNotBlank() && token == session.token() && raw == UjingFavoritesStore.read(context)) {
                 val prefs = context.getSharedPreferences(UjingSessionRules.PREFS, 0)
@@ -265,7 +351,8 @@ internal object HomeLaundrySource {
                 val row = result.rows.firstOrNull { it.favorite == preferred?.widgetKey() }
                 NativeExit.gate.use(revision, { NativeExit.blocked(context) }, Unit) {
                     val observation = if (row?.counts == null || result.updated == null) null else JSONObject()
-                        .put("key", row.favorite).put("status", row.label).put("at", result.updated).toString()
+                        .put("key", row.favorite).put("status", row.label).put("at", result.updated)
+                        .put("scope", row.scope.name.lowercase()).toString()
                     context.services().edit().putString("washerObservation", observation).apply()
                 }
             }

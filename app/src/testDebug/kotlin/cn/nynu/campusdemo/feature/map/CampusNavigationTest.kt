@@ -432,4 +432,21 @@ class CampusNavigationTest {
         assertEquals(NavRouteStatus.UNREACHABLE, invalid.route.status)
         assertEquals(NavUnreachableReason.INVALID_INPUT, invalid.route.reason)
     }
+
+    @Test fun arrivalRequiresReliableFixNearActualEndpoint() {
+        fun two(x: Float, y: Float, accuracy: Float?): NavProgress {
+            val tracker = NavProgressTracker(floatArrayOf(0f, 0f, 100f, 0f))
+            assertFalse(tracker.update(x + 0.5f, y, accuracy, 90f, 0L).arrived)
+            return tracker.update(x, y, accuracy, 90f, 1700L)
+        }
+        for (p in listOf(two(100f,80f,5f), two(180f,0f,5f), two(50f,80f,5f))) {
+            assertFalse(p.arrived)
+            assertTrue(p.offRoute)
+        }
+        assertTrue(two(99f,1f,5f).arrived)
+        assertFalse(two(0f,0f,150f).arrived)
+        assertFalse(two(100f,0f,150f).arrived)
+        assertFalse(two(100f,0f,null).arrived)
+        assertFalse(two(99f,11f,5f).arrived)
+    }
 }

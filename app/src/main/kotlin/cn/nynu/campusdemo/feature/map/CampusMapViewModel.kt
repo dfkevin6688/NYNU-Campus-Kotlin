@@ -678,29 +678,4 @@ internal class CampusMapViewModel(application: Application) : AndroidViewModel(a
     fun showPointNotice(point: PublicPoint) {
         _state.update { it.copy(notice = point.noticeText()) }
     }
-
-    /** 进入地图选点模式；给出初始经纬度时换算为地图局部米制坐标并预置标记。 */
-    fun beginLocationPick(latitude: Double?, longitude: Double?) {
-        val manifest = _state.value.manifest
-        val local = if (manifest != null && latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite()) {
-            CampusLocationProjector(manifest.originLon, manifest.originLat).wgsToLocal(longitude, latitude)
-        } else null
-        val lx = local?.getOrNull(0)?.takeIf { it.isFinite() }?.toFloat()
-        val ly = local?.getOrNull(1)?.takeIf { it.isFinite() }?.toFloat()
-        _state.update {
-            it.copy(
-                locationPickMode = true, pickedX = lx, pickedY = ly, searchOpen = false, query = "",
-                tapCandidates = emptyList(), navPick = null, notice = null, locationNotice = null,
-                selectedBuildingId = 0, selectedPointId = 0, selectedPanoramaId = "", selectedPkg = 0,
-                floorLevel = null, roomName = null, roomLevel = null, roomKey = null,
-            )
-        }
-    }
-
-    /** 选点模式下记录用户点击的地图局部米制坐标（raster 模式已在调用方换算为矢量米制）。 */
-    fun pickMapLocation(localX: Float, localY: Float) {
-        if (!_state.value.locationPickMode) return
-        if (!localX.isFinite() || !localY.isFinite()) return
-        _state.update { it.copy(pickedX = localX, pickedY = localY) }
-    }
 }

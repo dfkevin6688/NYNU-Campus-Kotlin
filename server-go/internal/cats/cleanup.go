@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,10 @@ func (s *Service) ScheduleMediaCleanup(delay time.Duration) {
 		delay = time.Minute
 	}
 	s.cleanupMu.Lock()
+	if s.cleanupRunning && !s.closed {
+		// A new deletion can commit after the drain's final SELECT.
+		s.cleanupRequested = true
+	}
 	if s.closed || s.cleanupTimer != nil {
 		s.cleanupMu.Unlock()
 		return
@@ -75,6 +80,7 @@ func (s *Service) runCleanup() {
 		s.cleanupMu.Unlock()
 		return
 	}
+	s.cleanupRunning = true
 	s.cleanupWG.Add(1)
 	s.cleanupMu.Unlock()
 	defer s.cleanupWG.Done()
@@ -84,10 +90,23 @@ func (s *Service) runCleanup() {
 	_, next, err := s.DrainMediaCleanup(ctx)
 	s.cleanupMu.Lock()
 	s.cleanupTimer = nil
-	closed := s.closed
+	s.cleanupRunning = false
+	if err != nil {
+		s.cleanupBackoff = min(time.Minute, max(2*time.Second, 2*s.cleanupBackoff))
+		next = s.cleanupBackoff
+	} else {
+		s.cleanupBackoff = 0
+		if s.cleanupRequested && next <= 0 {
+			next = time.Second
+		}
+	}
+	s.cleanupRequested = false
+	if !s.closed && next > 0 {
+		s.cleanupTimer = time.AfterFunc(next, s.runCleanup)
+	}
 	s.cleanupMu.Unlock()
-	if err == nil && next > 0 && !closed {
-		s.ScheduleMediaCleanup(next)
+	if err != nil {
+		slog.Warn("media cleanup failed", "retry_delay", next, "error_type", fmt.Sprintf("%T", err))
 	}
 }
 

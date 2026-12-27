@@ -10,7 +10,12 @@ import org.junit.Assert.assertTrue
 
 internal class FakeLibraryGateway : LibraryPersonalGateway {
     data class ReadCall(val requestId: String, val callback: (LibraryReadReply) -> Unit)
-    data class RenewCall(val requestId: String, val ids: List<String>, val callback: (LibraryRenewReply) -> Unit)
+    data class RenewCall(
+        val requestId: String,
+        val ids: List<String>,
+        val dueDates: Map<String, String>,
+        val callback: (LibraryRenewReply) -> Unit,
+    )
 
     private val readItems = Collections.synchronizedList(mutableListOf<ReadCall>())
     private val renewItems = Collections.synchronizedList(mutableListOf<RenewCall>())
@@ -50,7 +55,7 @@ internal class FakeLibraryGateway : LibraryPersonalGateway {
             throw IllegalStateException("synthetic renew failure")
         }
         if (refuseRenew) return false
-        renewItems += RenewCall(request.requestId, request.ids, callback)
+        renewItems += RenewCall(request.requestId, request.ids, request.dueDates, callback)
         val auto = autoRenew
         if (auto != null) {
             autoRenew = null

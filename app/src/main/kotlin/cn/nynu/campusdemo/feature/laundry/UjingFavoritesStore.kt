@@ -3,6 +3,7 @@ package cn.nynu.campusdemo.feature.laundry
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /**
  * Native U净 favourites storage. The legacy raw JSON shapes (`nynu-ujing-washers-v1` /
@@ -91,11 +92,11 @@ internal object UjingFavoritesStore {
     }
 
     /** Resolve a current, unambiguous washer bookmark only after the user taps its card. */
-    fun washerQr(context: Context, deviceId: String): String? =
-        read(context)?.washers?.let { savedLaundryWasherQr(it, deviceId) }
+    fun washerQr(context: Context, deviceId: String, owner: String? = null): String? =
+        read(context)?.washers?.let { savedLaundryWasherQr(it, deviceId, owner) }
 
     /** Adds or removes a favourite washer (old shape: id/name/store/storeId/qrCode). */
-    fun toggleWasher(context: Context, washer: JSONObject): Boolean {
+    fun toggleWasher(context: Context, washer: JSONObject, owner: String = ""): Boolean {
         val id = washer.optString("id")
         if (id.isEmpty()) return false
         val current = read(context) ?: LaundryFavoritesRaw("[]", "[]")
@@ -110,7 +111,11 @@ internal object UjingFavoritesStore {
             }
             out.put(row)
         }
-        if (!removed) out.put(washer)
+        if (!removed) {
+            val saved = JSONObject(washer.toString())
+            if (owner.isNotBlank()) saved.put("favoriteOwner", owner)
+            out.put(saved)
+        }
         val p = prefs(context)
         p.edit()
             .putString(KEY_WASHERS, out.toString())
@@ -146,13 +151,28 @@ internal object UjingFavoritesStore {
 }
 
 
-internal fun savedLaundryWasherQr(raw: String, deviceId: String): String? {
+/** Stable service-account key for U净 private bookmark fields (QR never logged or returned cross-owner). */
+internal fun ujingFavoriteOwner(account: String): String {
+    val normalized = account.trim()
+    if (normalized.isEmpty()) return ""
+    return MessageDigest.getInstance("SHA-256")
+        .digest(("ujing-favorite-owner/v1:" + normalized).toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Resolve a saved washer QR. When [owner] is supplied, only a bookmark explicitly recorded for
+ * that same service account may expose its QR; legacy unknown-owner rows stay hidden but intact.
+ */
+internal fun savedLaundryWasherQr(raw: String, deviceId: String, owner: String? = null): String? {
     if (raw.length > 1_000_000 || !deviceId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return null
     val rows = runCatching { JSONArray(raw) }.getOrNull() ?: return null
     if (rows.length() > 500) return null
     val matches = (0 until rows.length()).mapNotNull(rows::optJSONObject)
         .filter { it.opt("id") == deviceId }
-    return (matches.singleOrNull()?.opt("qrCode") as? String)?.takeIf {
+    val row = matches.singleOrNull() ?: return null
+    if (owner != null && (owner.isBlank() || row.optString("favoriteOwner") != owner)) return null
+    return (row.opt("qrCode") as? String)?.takeIf {
         it.isNotBlank() && it.length <= 2048 && it.none(Char::isISOControl)
     }
 }

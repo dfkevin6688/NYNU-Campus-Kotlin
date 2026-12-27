@@ -285,8 +285,9 @@ paths:
               properties:
                 action: { type: string, enum: [handled, dismiss, cancel, restore] }
       responses:
-        "200": { description: 已更新 }
+        "200": { description: 已更新（cancelled 为终态，重复 cancel 幂等成功） }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "state_conflict：restore 仅允许仍有正文的 handled/dismissed；cancelled 不可恢复或重新标记", schema: { $ref: "#/components/schemas/Error" } }
   /admin/api/devices:
     get:
       summary: 设备列表（不含 device_hash/token）

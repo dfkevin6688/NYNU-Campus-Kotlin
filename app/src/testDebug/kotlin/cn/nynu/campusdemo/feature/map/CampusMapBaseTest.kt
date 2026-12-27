@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -121,7 +123,7 @@ class CampusMapBaseTest {
             dir = baseDir,
             availableProvider = { 1024L * 1024 * 1024 },
             validate = { validateBasePackZip(it) },
-            install = { tmp, meta ->
+            install = { tmp, meta, _ ->
                 val r = store.installValidated(tmp, meta.version, meta.bytes, meta.sha256)
                 HdImportResult(r.ok, r.message)
             },
@@ -376,4 +378,261 @@ class CampusMapBaseTest {
         assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, message = "校验失败：SHA-256 校验失败")).contains("校验"))
         assertTrue(baseFailureMessage(BaseMapUiState(phase = HdDownloadPhase.FAILED, message = "存储空间不足：需预留")).contains("存储空间"))
     }
+
+    private class BaseFaultySink(private val base: DirectoryHdDownloadSink) :
+        HdDownloadSink by base, HdBindingStore by base {
+        var failWriteOnce = false
+        override fun writeTemp(offset: Long, data: ByteArray, append: Boolean) {
+            if (failWriteOnce) {
+                failWriteOnce = false
+                throw FileNotFoundException("synthetic base write failure")
+            }
+            base.writeTemp(offset, data, append)
+        }
+    }
+
+    @Test fun baseWriteIoFailureIsRetryableAndKeepsInstalledOldPack() {
+        val flow = BaseFlow()
+        try {
+            val payload1 = baseZip("map-v1")
+            val meta1 = baseMetaJson(version = "2026.12.22", bytes = payload1.size.toLong(), sha = sha256(payload1))
+            val t1 = FakeBaseTransport(HdHttpResponse(200, meta1.toByteArray(), "\"base-m1\""), payload1, chunkSize = 700)
+            val c1 = flow.controller(t1)
+            c1.checkForUpdate()
+            assertEquals(HdDownloadPhase.IDLE, drive(c1).phase)
+            assertEquals("2026.12.22", flow.store.installed()?.version)
+
+            val payload2 = baseZip("map-v2")
+            val meta2 = baseMetaJson(version = "2026.12.30", bytes = payload2.size.toLong(), sha = sha256(payload2))
+            val t2 = FakeBaseTransport(HdHttpResponse(200, meta2.toByteArray(), "\"base-m2\""), payload2, chunkSize = 700)
+            val faulty = BaseFaultySink(flow.sink).also { it.failWriteOnce = true }
+            val c2 = HdDownloadController(
+                baseVersion = BaseMapController.BASE_BASE_VERSION,
+                appVersionCode = 5,
+                permissionGranted = true,
+                sink = faulty,
+                transport = t2,
+                parseMeta = BaseMetadataParser::parse,
+            ).also { it.seedInstalled(flow.store.installed()?.version, BaseMapController.BASE_BASE_VERSION, flow.store.installed()?.sha256) }
+            c2.checkForUpdate()
+            assertTrue(c2.state.updateAvailable)
+            val failed = c2.startDownload()
+            assertEquals(HdDownloadPhase.FAILED, failed.phase)
+            assertEquals("2026.12.22", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "outdoor.json").isFile)
+
+            var s = c2.retry()
+            var guard = 0
+            while (s.phase == HdDownloadPhase.DOWNLOADING && guard++ < 100) s = c2.pump()
+            assertEquals(HdDownloadPhase.IDLE, s.phase)
+            assertEquals("2026.12.30", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "outdoor.json").readText().contains("map-v2"))
+        } finally {
+            flow.cleanup()
+        }
+    }
+    private fun versionDirectories(flow: BaseFlow): List<File> =
+        File(flow.baseDir, "versions").listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+
+    @Test fun sameVersionReinstallRepairsMissingAndSameLengthCorruptedContent() {
+        val flow = BaseFlow()
+        try {
+            val payload = baseZip("map-v1")
+            val zip = File(flow.filesDir, "v1.zip").apply { writeBytes(payload) }
+            val sha = sha256(payload)
+            assertTrue(flow.store.installValidated(zip, "2026.12.22", zip.length(), sha).ok)
+            val first = flow.store.installed()!!
+            val originalOutdoor = File(first.mapDir, "outdoor.json").readBytes()
+            val originalPoints = File(first.mapDir, "points.json").readBytes()
+
+            // 完整同版重装：复用已核对目录，不新增版本目录。
+            val countBefore = versionDirectories(flow).size
+            assertTrue(flow.store.installValidated(zip, "2026.12.22", zip.length(), sha).ok)
+            assertEquals(first.dir.canonicalPath, flow.store.installed()!!.dir.canonicalPath)
+            assertEquals(countBefore, versionDirectories(flow).size)
+
+            // 缺失必需文件：旧目录仍挂当前指针时同版重装必须补齐内容。
+            assertTrue(File(first.mapDir, "points.json").delete())
+            assertTrue(flow.store.installValidated(zip, "2026.12.22", zip.length(), sha).ok)
+            val repaired = flow.store.installed()!!
+            assertTrue(File(repaired.mapDir, "points.json").isFile)
+            assertTrue(File(repaired.mapDir, "points.json").readBytes().contentEquals(originalPoints))
+            assertEquals("2026.12.22", repaired.version)
+            assertEquals(sha, repaired.sha256)
+
+            // 同长度内容改变：摘要不符，不能复用损坏目录。
+            val outdoorFile = File(repaired.mapDir, "outdoor.json")
+            val tampered = originalOutdoor.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }
+            assertEquals(originalOutdoor.size, tampered.size)
+            outdoorFile.writeBytes(tampered)
+            assertTrue(flow.store.installValidated(zip, "2026.12.22", zip.length(), sha).ok)
+            val restored = flow.store.installed()!!
+            assertTrue(File(restored.mapDir, "outdoor.json").readBytes().contentEquals(originalOutdoor))
+            assertEquals("2026.12.22", restored.version)
+        } finally {
+            flow.cleanup()
+        }
+    }
+
+    @Test fun differentVersionAndCommitFailureKeepUsableInstalledPointer() {
+        val flow = BaseFlow()
+        try {
+            val payload1 = baseZip("map-v1")
+            val zip1 = File(flow.filesDir, "v1.zip").apply { writeBytes(payload1) }
+            assertTrue(flow.store.installValidated(zip1, "2026.12.22", zip1.length(), sha256(payload1)).ok)
+            val originalOutdoor = File(flow.store.installed()!!.mapDir, "outdoor.json").readBytes()
+
+            val payload2 = baseZip("map-v2")
+            val zip2 = File(flow.filesDir, "v2.zip").apply { writeBytes(payload2) }
+            // 提交指针失败：current.json.tmp 被目录占用导致写入异常，旧版本与旧指针保持不变且不残留新目录。
+            val blocker = File(flow.baseDir, "current.json.tmp")
+            assertTrue(blocker.mkdirs())
+            val failed = flow.store.installValidated(zip2, "2026.12.30", zip2.length(), sha256(payload2))
+            assertFalse(failed.ok)
+            assertEquals("2026.12.22", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "outdoor.json").readBytes().contentEquals(originalOutdoor))
+            assertTrue(versionDirectories(flow).none { it.name.startsWith("2026.12.30-") })
+            assertFalse(blocker.exists())
+
+            // 故障排除后换版本成功；旧版本仍在磁盘作为回退。
+            val installed = flow.store.installValidated(zip2, "2026.12.30", zip2.length(), sha256(payload2))
+            assertTrue(installed.ok)
+            assertEquals("2026.12.30", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "outdoor.json").readText().contains("map-v2"))
+            assertTrue(versionDirectories(flow).any { it.name.startsWith("2026.12.22-") })
+        } finally {
+            flow.cleanup()
+        }
+    }
+
+    @Test fun lowSpaceFailureKeepsInstalledBasePackOnRedownload() {
+        val flow = BaseFlow()
+        try {
+            val payload1 = baseZip("map-v1")
+            val zip1 = File(flow.filesDir, "v1.zip").apply { writeBytes(payload1) }
+            assertTrue(flow.store.installValidated(zip1, "2026.12.22", zip1.length(), sha256(payload1)).ok)
+            val payload2 = baseZip("map-v2")
+            val meta2 = baseMetaJson("2026.12.30", payload2.size.toLong(), sha256(payload2))
+            val transport = FakeBaseTransport(HdHttpResponse(200, meta2.toByteArray(), "\"m2\""), payload2, chunkSize = 700)
+            val lowSink = DirectoryHdDownloadSink(
+                dir = flow.baseDir,
+                availableProvider = { 0L },
+                validate = { validateBasePackZip(it) },
+                install = { tmp, meta, _ ->
+                    val r = flow.store.installValidated(tmp, meta.version, meta.bytes, meta.sha256)
+                    HdImportResult(r.ok, r.message)
+                },
+                remove = { flow.store.removeInstalled() },
+                tempName = "base.download.tmp",
+                bindingName = "base.download.json",
+            )
+            val c = HdDownloadController(
+                baseVersion = BaseMapController.BASE_BASE_VERSION,
+                appVersionCode = 5,
+                permissionGranted = true,
+                sink = lowSink,
+                transport = transport,
+                parseMeta = BaseMetadataParser::parse,
+            )
+            c.checkForUpdate()
+            assertTrue(c.state.updateAvailable)
+            val failed = c.startDownload()
+            assertEquals(HdDownloadPhase.FAILED, failed.phase)
+            assertTrue(failed.message.orEmpty().contains("存储空间不足"))
+            assertEquals("2026.12.22", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "outdoor.json").readText().contains("map-v1"))
+        } finally {
+            flow.cleanup()
+        }
+    }
+
+    private fun installSynthetic(flow: BaseFlow, release: String, mapVersion: String): BaseInstallResult {
+        val payload = baseZip(mapVersion)
+        val zip = File(flow.filesDir, "pack-$release.zip").apply { writeBytes(payload) }
+        return flow.store.installValidated(zip, release, zip.length(), sha256(payload))
+    }
+
+    @Test fun repeatedUpdatesKeepVersionDirectoriesBoundedWithUsableCurrentAndFallback() {
+        val flow = BaseFlow()
+        try {
+            val releases = listOf("2026.12.22", "2026.12.23", "2026.12.24", "2026.12.25", "2026.12.26", "2026.12.27")
+            releases.forEachIndexed { index, release ->
+                assertTrue(installSynthetic(flow, release, "map-v${index + 1}").ok)
+                assertEquals(release, flow.store.installed()?.version)
+            }
+            assertEquals("2026.12.27", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "outdoor.json").readText().contains("map-v6"))
+            val dirs = versionDirectories(flow)
+            assertEquals("six sequential updates keep current + one fallback only", 2, dirs.size)
+            val fallback = dirs.first { it.canonicalPath != flow.store.installed()!!.dir.canonicalPath }
+            assertTrue(File(fallback, "campus-map/outdoor.json").readText().contains("map-v5"))
+            assertTrue(dirs.none { it.name.startsWith("2026.12.22-") || it.name.startsWith("2026.12.24-") })
+
+            // 重复对账保持同一有界结果。
+            flow.store.reconcile()
+            assertEquals(2, versionDirectories(flow).size)
+            assertEquals("2026.12.27", flow.store.installed()?.version)
+        } finally {
+            flow.cleanup()
+        }
+    }
+
+    @Test fun interruptedStagingGraceAndSameVersionRepairStayBounded() {
+        val flow = BaseFlow()
+        try {
+            assertTrue(installSynthetic(flow, "2026.12.22", "map-v1").ok)
+            val current = flow.store.installed()!!
+            assertTrue(File(current.mapDir, "points.json").delete())
+            assertTrue(installSynthetic(flow, "2026.12.22", "map-v1").ok)
+            val repaired = flow.store.installed()!!
+            assertTrue(File(repaired.mapDir, "points.json").isFile)
+            assertTrue(File(repaired.mapDir, "outdoor.json").readText().contains("map-v1"))
+            // 同版修复后不再把已损坏同版目录当作回退保留。
+            assertEquals(1, versionDirectories(flow).size)
+
+            val now = 1_800_000_000_000L
+            val versionsDir = File(flow.baseDir, "versions")
+            val oldStaging = File(versionsDir, ".staging-old-1").apply { mkdirs(); setLastModified(now - BASE_STAGING_GRACE_MS - 60_000L) }
+            val freshStaging = File(versionsDir, ".staging-fresh-2").apply { mkdirs(); setLastModified(now - 60_000L) }
+            flow.store.reconcile(now)
+            assertFalse("staging older than grace reclaimed", oldStaging.exists())
+            assertTrue("staging within grace preserved", freshStaging.exists())
+            assertEquals("2026.12.22", flow.store.installed()?.version)
+            assertTrue(File(flow.store.installed()!!.mapDir, "points.json").isFile)
+        } finally {
+            flow.cleanup()
+        }
+    }
+
+    @Test fun activeReaderPinProtectsOldVersionUntilReleaseAndReconcile() {
+        val flow = BaseFlow()
+        try {
+            assertTrue(installSynthetic(flow, "2026.12.22", "map-v1").ok)
+            val pin = flow.store.pinInstalled()!!
+            val pinnedDir = pin.installed.dir
+            assertTrue(installSynthetic(flow, "2026.12.23", "map-v2").ok)
+            assertTrue(installSynthetic(flow, "2026.12.24", "map-v3").ok)
+            assertEquals("2026.12.24", flow.store.installed()?.version)
+            assertTrue("pinned reader directory must remain", pinnedDir.isDirectory)
+            assertTrue(File(pin.installed.mapDir, "outdoor.json").readText().contains("map-v1"))
+            assertEquals(3, versionDirectories(flow).size)
+
+            pin.close()
+            flow.store.reconcile()
+            assertEquals(2, versionDirectories(flow).size)
+            assertFalse("released old directory reclaimed after reconcile", pinnedDir.exists())
+            assertEquals("2026.12.24", flow.store.installed()?.version)
+            val fallback = versionDirectories(flow).first { it.canonicalPath != flow.store.installed()!!.dir.canonicalPath }
+            assertTrue(File(fallback, "campus-map/outdoor.json").readText().contains("map-v2"))
+
+            // 短时读者同样在读取期间持有引用。
+            val read = flow.store.withInstalled { installed ->
+                File(installed.mapDir, "outdoor.json").readText()
+            }
+            assertTrue(read!!.contains("map-v3"))
+        } finally {
+            flow.cleanup()
+        }
+    }
+
 }

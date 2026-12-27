@@ -53,6 +53,8 @@ internal data class LibraryReadRequest(
 internal data class LibraryRenewRequest(
     val requestId: String,
     val ids: List<String>,
+    /** 用户确认时的稳定借阅条目 ID → 规范化后的到期日；提交前必须与最新官方列表逐项一致。 */
+    val dueDates: Map<String, String>,
 )
 
 /** 宿主对官方读取结果的回填。 */
@@ -122,4 +124,13 @@ internal sealed interface LibraryRenewReply {
      * 认证类失败同时置对应 [LibraryAccess]。
      */
     data class Failed(val issue: LibraryIssue) : LibraryRenewReply
+
+    /**
+     * 提交前复核未通过：馆方列表与用户确认时不一致、列表不完整、登录失效或请求数据无法校验。
+     * 未发出 `reNew`，因此不得记为“结果未知”；状态机解除忙碌并要求刷新后重新选择确认。
+     */
+    data class PreSubmitBlocked(
+        val reason: String,
+        val issue: LibraryIssue? = null,
+    ) : LibraryRenewReply
 }

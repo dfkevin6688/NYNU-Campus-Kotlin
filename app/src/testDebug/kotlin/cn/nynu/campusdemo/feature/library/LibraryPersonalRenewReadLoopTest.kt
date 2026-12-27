@@ -357,6 +357,25 @@ class LibraryPersonalRenewReadLoopTest {
         assertEquals("d2", dones.single().getJSONObject("after").getString("a"))
     }
 
+    @Test fun preSubmitBlockedObservationIsForwardedAsDoneWithConfirmedDueDatesInjected() {
+        val loop = LibraryPersonalRenewReadLoop(
+            listOf("a", "b"),
+            LibraryRenewAttempt(),
+            mapOf("a" to "2030-05-05", "b" to "2030-06-06"),
+        )
+        val port = FakePort()
+        readyAndInject(loop, port)
+        val injected = port.evaluations.single()
+        assertTrue(injected.contains("[\"a\",\"b\"]"))
+        assertTrue(injected.contains("\"a\":\"2030-05-05\""))
+        assertTrue(injected.contains("\"b\":\"2030-06-06\""))
+        poll(loop, port, """{"stage":"before","blocked":"list"}""")
+        assertEquals(1, port.dones.size)
+        assertTrue(port.errors.isEmpty())
+        assertEquals("list", port.dones.single().getString("blocked"))
+        assertEquals(0, port.logins)
+    }
+
     @Test fun scriptAndInjectionUseOnlyExistingOfficialEndpointsAndXhr() {
         val body = LibraryPersonalRenewScript.BODY
         val paths = Regex("\"/find/[^\"]*\"").findAll(body).map { it.value.trim('"') }.toList()

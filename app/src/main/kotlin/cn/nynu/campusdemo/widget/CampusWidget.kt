@@ -141,6 +141,7 @@ abstract class CampusWidget : AppWidgetProvider() {
             val prefs = app.services()
             val scope = prefs.getString("scope", null)
             val learningIdentity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
+            val learningPrincipal = prefs.getString(LEARNING_PRINCIPAL, null)
             val courses = instances.any { it.first.route == CampusShortcut.GRID }
             // Homework uses the term from Room even without a course widget.
             val needsSchedule = courses || instances.any { it.first == Panel.Homework }
@@ -208,7 +209,8 @@ abstract class CampusWidget : AppWidgetProvider() {
                 NativeExit.gate.publishWidgetView({ app.identityPrefs().getBoolean("pendingLogout",false) }) { allowed ->
                     if (request == generation.get()) {
                         val valid = allowed && revision == NativeExit.gate.revision && scope == prefs.getString("scope",null) &&
-                            (panel != Panel.Homework || learningIdentity == prefs.getString(LEARNING_IDENTITY_LEASE, null))
+                            (panel != Panel.Homework || (learningIdentity == prefs.getString(LEARNING_IDENTITY_LEASE, null) &&
+                                learningPrincipal == prefs.getString(LEARNING_PRINCIPAL, null)))
                         runCatching { manager.updateAppWidget(id, if (valid || owner.isEmpty()) view else fallback()) }
                             .onFailure { runCatching { manager.updateAppWidget(id,fallback()) } }
                     }

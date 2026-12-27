@@ -368,7 +368,7 @@ internal class WaterNativeController(
         val did = state.did
         if (did.isEmpty()) return
         val map = readDevices()
-        val favorite = WaterDeviceStore.toggle(map, did, state.deviceName.ifBlank { "设备 $did" })
+        val favorite = WaterDeviceStore.toggle(map, did, state.deviceName.ifBlank { "设备 $did" }, ownerKey())
         writeDevices(map)
         update { it.copy(favorite = favorite, favorites = loadFavorites(), message = if (favorite) "已收藏" else "已取消收藏") }
     }
@@ -416,7 +416,7 @@ internal class WaterNativeController(
     fun renameFavorite(did: String, label: String) {
         if (did.isEmpty()) return
         val map = readDevices()
-        WaterDeviceStore.rename(map, did, label)
+        WaterDeviceStore.rename(map, did, label, ownerKey())
         writeDevices(map)
         update { it.copy(favorites = loadFavorites(), message = "已保存备注") }
     }
@@ -681,13 +681,15 @@ internal class WaterNativeController(
 
     private fun rememberDevice(did: String, name: String, address: String) {
         val map = readDevices()
-        WaterDeviceStore.remember(map, did, name, address)
+        WaterDeviceStore.remember(map, did, name, address, ownerKey())
         writeDevices(map)
     }
 
     private fun favoriteIds(): Set<String> = WaterDeviceStore.favoriteIds(readDevices())
 
-    private fun loadFavorites(): List<WaterFav> = WaterDeviceStore.favorites(readDevices())
+    private fun ownerKey(): String = WaterDeviceStore.ownerKey(readPhone().ifBlank { state.phone })
+
+    private fun loadFavorites(): List<WaterFav> = WaterDeviceStore.favorites(readDevices(), ownerKey())
 }
 
 /**

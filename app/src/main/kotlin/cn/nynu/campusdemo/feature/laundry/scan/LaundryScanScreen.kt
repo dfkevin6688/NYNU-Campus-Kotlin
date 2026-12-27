@@ -176,6 +176,9 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
                     if (state.deviceId.isNotEmpty() && state.qrCode.isNotEmpty() && state.orderId.isEmpty()) {
                         OutlinedButton(
                             onClick = {
+                                val owner = cn.nynu.campusdemo.feature.laundry.ujingFavoriteOwner(
+                                    cn.nynu.campusdemo.feature.laundry.UjingVaultSessionBackend(context).session().phone,
+                                )
                                 val next = UjingFavoritesStore.toggleWasher(
                                     context,
                                     JSONObject().put("id", state.deviceId)
@@ -183,6 +186,7 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
                                         .put("store", state.storeName)
                                         .put("storeId", state.storeId)
                                         .put("qrCode", state.qrCode),
+                                    owner,
                                 )
                                 favorite = next
                                 // 从收藏进入并取消收藏后，直接关闭面板回到列表。
@@ -230,40 +234,42 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
                     if (state.requiresSupplies) {
                         Text("这台机器需要现场准备洗涤用品，请到原页面或机器旁按提示操作。")
                     }
-                    if (state.orderId.isNotEmpty()) {
-                        Spacer(Modifier.heightIn(min = 2.dp))
-                        Text("订单 ${state.orderId}", style = MaterialTheme.typography.titleSmall)
-                        if (state.orderTitle.isNotBlank()) Text(state.orderTitle, style = MaterialTheme.typography.bodySmall)
-                        state.orderStatus.takeIf { it >= 0 }?.let {
-                            Text("当前状态：${orderStatusLabel(it)}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (state.orderStatus == 10 || state.orderStatus < 0) {
-                            Button(
-                                onClick = { controller.pay() },
-                                enabled = !state.busy && !state.awaitingPay,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            ) { Text(if (state.awaitingPay) "等待支付确认…" else "去支付宝付款") }
-                        }
-                        if (state.orderStatus == 20) {
-                            Button(
-                                onClick = { controller.reopenAlipay() },
-                                enabled = !state.busy,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            ) { Text("返回支付宝启动") }
-                            Text(
-                                "已支付：请在支付宝小程序中启动洗衣机；如果退出了，点上方按钮返回。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                if (state.awaitingPay) controller.checkPay() else controller.refreshOrder()
-                            },
-                            enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        ) { Text("查询支付 / 订单状态") }
+                }
+                // 订单区只依赖本会话有效订单号：恢复已有订单时无需扫码，也不伪造 scanned/设备资料。
+                if (laundryScanOrderVisible(state)) {
+                    Spacer(Modifier.heightIn(min = 2.dp))
+                    Text("订单 ${state.orderId}", style = MaterialTheme.typography.titleSmall)
+                    if (state.orderTitle.isNotBlank()) Text(state.orderTitle, style = MaterialTheme.typography.bodySmall)
+                    state.orderStatus.takeIf { it >= 0 }?.let {
+                        Text("当前状态：${laundryScanStatusLabel(it, state.checkedPay)}", style = MaterialTheme.typography.bodyMedium)
                     }
+                    // 仅明确待付且没有付款确认时展示付款入口；已确认付款后只保留查询核对。
+                    if (laundryScanPayVisible(state)) {
+                        Button(
+                            onClick = { controller.pay() },
+                            enabled = laundryScanPayEnabled(state),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) { Text(if (state.awaitingPay) "等待支付确认…" else "去支付宝付款") }
+                    }
+                    if (laundryScanReopenVisible(state)) {
+                        Button(
+                            onClick = { controller.reopenAlipay() },
+                            enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) { Text("返回支付宝启动") }
+                        Text(
+                            "已支付：请在支付宝小程序中启动洗衣机；如果退出了，点上方按钮返回。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (state.awaitingPay) controller.checkPay() else controller.refreshOrder()
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("查询支付 / 订单状态") }
                 }
                 if (!favoriteFlow) {
                     Text(
@@ -275,15 +281,6 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
             }
         }
     }
-}
-
-private fun orderStatusLabel(status: Int): String = when (status) {
-    10 -> "待支付"
-    17 -> "支付确认中"
-    20 -> "已支付，待启动"
-    21 -> "启动中"
-    in 50..54 -> "已结束"
-    else -> status.toString()
 }
 
 /** Mirrors the old host handoff allow-list (alipays scheme or https *.alipay.com). */

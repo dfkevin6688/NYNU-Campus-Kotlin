@@ -55,8 +55,15 @@ internal class HomeworkReadState {
         val name = course.getString("name")
         for (i in 0 until rows.length()) {
             val row = JSONObject(rows.getJSONObject(i).toString())
-            val key = url + "\n" + row.getString("key")
+            // 正式编号与回退标识属于不同命名空间：纯数字标题不会和相同数字的 workId 合并；
+            // 无编号回退键包含标题与稳定截止信息，同名异期作业各自保留；同一真实编号仍去重。
+            val official = row.optString("workId", "")
+            val fallback = row.optString("fallbackKey", "")
+            val identity = if (official.isNotEmpty()) "work:" + official else "fallback:" + fallback
+            val key = url + "\n" + identity
             row.remove("key")
+            row.remove("workId")
+            row.remove("fallbackKey")
             row.put("course", name).put("starts", course.optString("starts")).put("courseId", id)
             if (manual) row.put("manuallySelected", true)
             page[key] = row

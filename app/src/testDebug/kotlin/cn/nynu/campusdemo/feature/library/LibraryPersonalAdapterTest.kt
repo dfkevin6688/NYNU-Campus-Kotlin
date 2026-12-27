@@ -25,6 +25,7 @@ class LibraryPersonalAdapterTest {
         data class RenewCall(
             val requestId: String,
             val ids: List<String>,
+            val dueDates: Map<String, String>,
             val attempt: LibraryRenewAttempt,
             val callback: (LibraryOfficialResult) -> Unit,
         )
@@ -57,6 +58,7 @@ class LibraryPersonalAdapterTest {
         override fun renew(
             requestId: String,
             ids: List<String>,
+            dueDates: Map<String, String>,
             attempt: LibraryRenewAttempt,
             callback: (LibraryOfficialResult) -> Unit,
         ): Boolean {
@@ -65,7 +67,7 @@ class LibraryPersonalAdapterTest {
                 throw IllegalStateException("synthetic renew failure")
             }
             if (refuseRenew) return false
-            renews += RenewCall(requestId, ids, attempt, callback)
+            renews += RenewCall(requestId, ids, dueDates, attempt, callback)
             val auto = autoRenew
             if (auto != null) {
                 autoRenew = null
@@ -274,12 +276,41 @@ class LibraryPersonalAdapterTest {
 
     // ------------------------------------------------------------ 续借映射与逐本判定
 
+    @Test fun preSubmitBlockedPayloadIsMappedToBlockedInsteadOfUnknown() {
+        for ((payload, access, contains) in listOf(
+            Triple(
+                JSONObject().put("stage", "before").put("blocked", "list"),
+                LibraryAccess.Ok,
+                "刷新后重新选择并确认",
+            ),
+            Triple(
+                JSONObject().put("stage", "before").put("blocked", "login"),
+                LibraryAccess.LoginRequired,
+                "重新登录",
+            ),
+        )) {
+            val f = Harness()
+            f.beginRenew(listOf("a"))
+            applied(f.machine.confirmRenew())
+            f.session.completeRenew(LibraryOfficialResult(payload, ""))
+            val state = f.machine.state.value
+            assertNull(state.renewing)
+            assertTrue(state.outcomes.isEmpty())
+            assertTrue(state.renewBlocked)
+            assertEquals(access, state.access)
+            assertFalse(state.canRenewControls)
+            assertTrue(state.renewNotice?.message.orEmpty().contains("未提交"))
+            assertTrue(state.renewNotice?.message.orEmpty().contains(contains))
+        }
+    }
+
     @Test fun acceptedWithChangedDueDateIsTheOnlyConfirmedPath() {
         val f = Harness()
         f.beginRenew(listOf("a", "b"))
         val submitting = applied(f.machine.confirmRenew())
         assertEquals("lp-2", f.session.renews.single().requestId)
         assertEquals(listOf("a", "b"), f.session.renews.single().ids)
+        assertEquals(mapOf("a" to "2026-12-01", "b" to "2026-12-01"), f.session.renews.single().dueDates)
         assertTrue("fresh one-shot attempt is handed to the session", f.session.renews.single().attempt.asBoolean)
         assertFalse("one-shot attempt cannot be reused", f.session.renews.single().attempt.asBoolean)
         assertEquals(listOf("a", "b"), submitting.renewing?.ids)
@@ -629,15 +660,22 @@ class LibraryPersonalAdapterTest {
     @Test fun invalidRenewRequestsAreRefusedBeforeTouchingOfficialSession() {
         val f = Harness()
         val replies = mutableListOf<LibraryRenewReply>()
-        fun renew(ids: List<String>, requestId: String = "1"): Boolean =
-            f.adapter.renew(LibraryRenewRequest(requestId, ids)) { replies += it }
-        assertFalse(renew(emptyList()))
+        fun renew(
+            ids: List<String>,
+            requestId: String = "1",
+            dueDates: Map<String, String> = ids.filter { it.isNotEmpty() }.associateWith { "2026-12-01" },
+        ): Boolean = f.adapter.renew(LibraryRenewRequest(requestId, ids, dueDates)) { replies += it }
+        assertFalse(renew(emptyList(), dueDates = emptyMap()))
         assertFalse(renew(List(21) { "loan-$it" }))
         assertFalse(renew(listOf("a", "")))
         assertFalse(renew(listOf("a", "a")))
         assertFalse(renew(listOf("i".repeat(LIBRARY_LOAN_ID_MAX + 1))))
         assertFalse(renew(listOf("a"), requestId = "bad id"))
         assertFalse(renew(listOf("a"), requestId = "x".repeat(49)))
+        assertFalse(renew(listOf("a"), dueDates = emptyMap()))
+        assertFalse(renew(listOf("a"), dueDates = mapOf("b" to "2026-12-01")))
+        assertFalse(renew(listOf("a"), dueDates = mapOf("a" to "   ")))
+        assertFalse(renew(listOf("a"), dueDates = mapOf("a" to "2".repeat(LIBRARY_DATE_MAX + 1))))
         assertTrue(f.session.renews.isEmpty())
         assertTrue(replies.isEmpty())
 
@@ -677,7 +715,9 @@ class LibraryPersonalAdapterTest {
             val calls = List(20) {
                 pool2.submit<Boolean> {
                     startRenew.await()
-                    f.adapter.renew(LibraryRenewRequest("race-renew", listOf("a"))) { }
+                    f.adapter.renew(
+                        LibraryRenewRequest("race-renew", listOf("a"), mapOf("a" to "2026-12-01")),
+                    ) { }
                 }
             }
             startRenew.countDown()

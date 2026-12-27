@@ -116,7 +116,13 @@ private fun clearLocal(app: Application): Boolean {
     for ((key, value) in retained) edit.putString(key, value)
     val cleared = edit.commit()
     val laundryCleared = cn.nynu.campusdemo.feature.laundry.clearLaundrySessionPrefs(app)
-    val uploadCleared = runCatching { MimiUploadQueue.clearAll(app); true }.getOrDefault(false)
+    val uploadCleared = try {
+        MimiUploadQueue.clearAll(app).ok
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
     return vaults.all { it } && cleared && laundryCleared && uploadCleared
 }
 

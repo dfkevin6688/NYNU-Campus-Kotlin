@@ -415,12 +415,16 @@ internal class LearningAccountMachine(
         var form = current.form
         when (outcome) {
             is LearningAuthOutcome.Success -> {
-                // 新规则：本次明确不记住密码时，成功后清掉本机旧密码，避免“取消勾选但旧密码仍在”。
-                if (!run.remember && (credentials.saved || credentials.remember || credentials.autoRenew)) {
+                // 本次不记住，或记住但新密码未保存成功：清掉本机旧密码，避免旧账号凭据在新登录后残留。
+                if ((!run.remember || outcome.remembered == false) &&
+                    (credentials.saved || credentials.remember || credentials.autoRenew)
+                ) {
                     if (attempt { store.clear() }) {
                         credentials = readCredentials(store, credentials)
-                    } else {
+                    } else if (!run.remember) {
                         notice = "登录成功，但未能清除本机旧密码"
+                    } else {
+                        notice = "登录成功，但未能清除旧密码"
                     }
                 }
                 if (notice == null) {

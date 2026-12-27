@@ -1,6 +1,7 @@
 package tests_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -286,6 +287,126 @@ func TestAdminRejectIndependentAppeal(t *testing.T) {
 
 // betweenSection returns the table row containing marker, bounded to the
 // nearest row boundaries, to check per-appeal rendered actions.
+func TestDeletingPhotoClosesPendingPhotoAppeal(t *testing.T) {
+	e := newEnv(t)
+	catID := e.cat("整图纠错猫")
+	photoID := e.photo(catID, true, adminToken)["photo_id"].(string)
+	submit := func() map[string]any {
+		return e.v2("appeals", userToken, 202, map[string]any{
+			"target_type": "photo", "target_id": photoID, "reason_type": "photo",
+			"suggest_name": "待核实的猫名",
+		})
+	}
+	decided := submit()
+	if r := e.adminAPI("POST", "/admin/api/appeals/"+decided["ticket"].(string)+"/reject", nil, true); r.status != 200 {
+		t.Fatalf("reject prior appeal: %d %s", r.status, r.body)
+	}
+	pending := submit()
+	taskID := pending["task_id"].(string)
+	e.v2("review/vote", otherToken, 200, map[string]any{"task_id": taskID, "vote": "yes"})
+	assertPendingPhotoAppeals(t, e, 1)
+
+	deleted := e.adminAPI("POST", "/admin/api/photos/"+photoID+"/action", map[string]any{
+		"action": "delete", "confirm": "PERMANENT_DELETE",
+	}, true)
+	if deleted.status != 200 {
+		t.Fatalf("delete photo: %d %s", deleted.status, deleted.body)
+	}
+	assertPendingPhotoAppeals(t, e, 0)
+	assertCancelledPhotoAppeal(t, e, pending)
+	next := e.v2("review/next", otherToken, 200, map[string]any{"kind": "appeal"})
+	if next["task"] != nil || num(next["pending"]) != 0 {
+		t.Fatalf("deleted photo still appears in public review: %v", next)
+	}
+	if got := e.queryString("SELECT status FROM appeals WHERE appeal_id=?", decided["ticket"]); got != "rejected" {
+		t.Fatalf("prior decision changed to %q", got)
+	}
+	if got := e.queryInt("SELECT COUNT(*) FROM review_votes WHERE task_id=?", taskID); got != 1 {
+		t.Fatalf("deletion should preserve the existing vote, got %d", got)
+	}
+}
+
+func TestRemovingPhotoFromOneAlbumClosesOnlyThatAlbumsAppeal(t *testing.T) {
+	e := newEnv(t)
+	catA, catB := e.cat("纠错相册甲"), e.cat("纠错相册乙")
+	photoID := e.photo(catA, true, adminToken)["photo_id"].(string)
+	e.exec("INSERT INTO cat_photo_tags(tag_id,photo_id,cat_id,device_hash,status) VALUES (?,?,?,?,?)",
+		"00000000000000000000000000004321", photoID, catB, hashToken(adminToken), "approved")
+	submit := func(catID string) map[string]any {
+		return e.v2("appeals", userToken, 202, map[string]any{
+			"target_type": "photo", "target_id": photoID, "cat_id": catID, "reason_type": "photo",
+		})
+	}
+	fromA, fromB := submit(catA), submit(catB)
+
+	e.v2("admin/photo/delete", adminToken, 200, map[string]any{"photo_id": photoID, "cat_id": catA})
+	assertCancelledPhotoAppeal(t, e, fromA)
+	assertPendingPhotoAppeals(t, e, 1)
+	next := e.v2("review/next", otherToken, 200, map[string]any{"kind": "appeal"})
+	if task, ok := next["task"].(map[string]any); !ok || task["task_id"] != fromB["task_id"] || num(next["pending"]) != 1 {
+		t.Fatalf("expected only the other album's appeal: %v", next)
+	}
+}
+
+func TestCloseMissingPhotoAppealsReconcilesOldRemovals(t *testing.T) {
+	e := newEnv(t)
+	catID := e.cat("历史纠错猫")
+	submit := func(targetType, targetID string) map[string]any {
+		return e.v2("appeals", userToken, 202, map[string]any{
+			"target_type": targetType, "target_id": targetID, "reason_type": "other",
+		})
+	}
+	deletedID := e.photo(catID, true, adminToken)["photo_id"].(string)
+	removedID := e.photo(catID, true, adminToken)["photo_id"].(string)
+	hiddenID := e.photo(catID, true, adminToken)["photo_id"].(string)
+	deleted, removed := submit("photo", deletedID), submit("photo", removedID)
+	hidden, independent := submit("photo", hiddenID), submit("cat", catID)
+
+	// Reproduce database states left by the old handlers.
+	e.exec("DELETE FROM cat_photos WHERE photo_id=?", deletedID)
+	e.exec("UPDATE cat_photos SET group_photo=1 WHERE photo_id=?", removedID)
+	e.exec("UPDATE cat_photos SET status='rejected' WHERE photo_id=?", hiddenID)
+	assertPendingPhotoAppeals(t, e, 4)
+
+	if err := e.catSvc.CloseMissingPhotoAppeals(context.Background()); err != nil {
+		t.Fatalf("reconcile old deletions: %v", err)
+	}
+	assertPendingPhotoAppeals(t, e, 2)
+	assertCancelledPhotoAppeal(t, e, deleted)
+	assertCancelledPhotoAppeal(t, e, removed)
+	for _, appeal := range []map[string]any{hidden, independent} {
+		if got := e.queryString("SELECT status FROM appeals WHERE appeal_id=?", appeal["ticket"]); got != "pending" {
+			t.Fatalf("appeal %v changed to %q", appeal["ticket"], got)
+		}
+	}
+	if err := e.catSvc.CloseMissingPhotoAppeals(context.Background()); err != nil {
+		t.Fatalf("repeat reconciliation: %v", err)
+	}
+	assertPendingPhotoAppeals(t, e, 2)
+}
+
+func assertPendingPhotoAppeals(t *testing.T, e *testEnv, want int64) {
+	t.Helper()
+	for _, path := range []string{"/admin/api/appeals?status=pending", "/admin/api/reviews?status=pending"} {
+		r := e.adminAPI("GET", path, nil, false)
+		if r.status != 200 || num(r.json(t)["total"]) != want {
+			t.Fatalf("%s: wanted %d pending, got %d %s", path, want, r.status, r.body)
+		}
+	}
+}
+
+func assertCancelledPhotoAppeal(t *testing.T, e *testEnv, appeal map[string]any) {
+	t.Helper()
+	ticket, taskID := appeal["ticket"], appeal["task_id"]
+	if got := e.queryInt("SELECT COUNT(*) FROM appeals WHERE appeal_id=? AND status='cancelled' AND resolved_at IS NOT NULL", ticket); got != 1 {
+		t.Fatalf("appeal %v must be cancelled with a resolution timestamp", ticket)
+	}
+	if got := e.queryInt("SELECT COUNT(*) FROM review_tasks WHERE task_id=? AND status='superseded' AND decided_at IS NOT NULL", taskID); got != 1 {
+		t.Fatalf("task %v must be closed with a decision timestamp", taskID)
+	}
+	e.v2("review/vote", "closed-appeal-reviewer-0001", 409, map[string]any{"task_id": taskID, "vote": "yes"})
+}
+
 func betweenSection(html, marker string) string {
 	i := strings.Index(html, marker)
 	if i < 0 {

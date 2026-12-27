@@ -102,25 +102,18 @@ func main() {
 	store := media.NewStore(cfg.CatDir, cfg.MediaBase, cfg.MediaWorkers, cfg.MaxDecodePixels)
 	store.SetQueueLimit(cfg.MediaQueueLimit)
 	catSvc := cats.NewService(db, store)
+	if err := catSvc.CloseMissingPhotoAppeals(ctx); err != nil {
+		logger.Error("reconcile pending photo appeals failed", "error", err)
+		os.Exit(1)
+	}
 	fbSvc := feedback.NewService(db)
 	updSvc := update.NewService(cfg.UpdateManifest, cfg.KotlinUpdateManifest)
 	ident := campusmap.NewProvider(cfg.Env, cfg.HDIdentityProvider, cfg.HDTestMode, cfg.HDTestIdentityFile)
 
 	srv := httpapi.NewServer(cfg, db, store, catSvc, fbSvc, updSvc, ident, logger)
 
-	// Drain leftover media cleanup jobs after a restart (deferred deletion of
-	// files from previously deleted photos).
-	go func() {
-		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		if processed, next, derr := catSvc.DrainMediaCleanup(cctx); derr != nil {
-			logger.Warn("media cleanup drain failed", "error", derr)
-		} else if next > 0 {
-			catSvc.ScheduleMediaCleanup(next)
-		} else {
-			_ = processed
-		}
-	}()
+	// Use the same retry and shutdown lifecycle for restart recovery and new jobs.
+	catSvc.ScheduleMediaCleanup(time.Second)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

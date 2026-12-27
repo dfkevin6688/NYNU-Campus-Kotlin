@@ -400,10 +400,7 @@ private fun ProfileDataChoices() {
     }
     SheetHint("首次同步后，回到首页或打开待办时按需检查收件箱和课程。")
     OptionRow(shield, lakeBlue, "共享使用统计", if (statsOn) "开启" else "关闭", checked = statsOn) {
-        prefs.edit {
-            putString("stats", if (statsOn) "false" else "true")
-            putString("statsPrompted", "true")
-        }
+        NativeStats.setEnabled(context, !statsOn)
         if (!statsOn) NativeStats.record(context, "open", "app")
     }
     SheetHint("统计设备标识、应用版本、启动和功能使用次数，以及登录和同步是否成功。不会上传密码或课表内容。")

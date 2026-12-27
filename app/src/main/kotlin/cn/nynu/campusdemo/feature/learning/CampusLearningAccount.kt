@@ -84,6 +84,11 @@ internal class CampusLearningAccount(
         if (checking || !opened || active.state.busy) return
         val identity = prefs.getString(LEARNING_IDENTITY_LEASE, null)
         if (learningLoginPending(identity)) { feedback = "请重新登录以确认当前学习通账号"; return }
+        val cached = scopedLearningState(prefs.getString(LEARNING_CACHE, null), scope)
+        if (!learningCachePrincipalMatches(cached, prefs.getString(LEARNING_PRINCIPAL, null))) {
+            feedback = "请重新登录以确认当前学习通账号"
+            return
+        }
         checking = true
         progress = "正在核对学习通登录状态…"
         feedback = null

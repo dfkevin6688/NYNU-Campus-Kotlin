@@ -74,26 +74,25 @@ func (s *Server) adminGetFeedbackList(w http.ResponseWriter, r *http.Request) {
 		where = "status=?"
 		args = append(args, status)
 	}
-	total, _ := adminScalar(ctx, s, "SELECT COUNT(*) FROM suggestions WHERE "+where, args...)
-	args = append(args, size, (page-1)*size)
-	rows, err := adminRows(ctx, s, `
-		SELECT id, received, category, message, device_hash, status, image,
+	total, rows, err := adminCountAndRows(ctx, s,
+		"SELECT COUNT(*) FROM suggestions WHERE "+where, args,
+		`SELECT id, received, category, message, device_hash, status, `+adminImageCountSQL+` AS images_count,
 		       client_model, client_version, os_version
-		FROM suggestions WHERE `+where+` ORDER BY received DESC, rowid DESC LIMIT ? OFFSET ?`, args...)
+		FROM suggestions WHERE `+where+` ORDER BY received DESC, rowid DESC LIMIT ? OFFSET ?`,
+		append(append([]any{}, args...), size, (page-1)*size)...)
 	if err != nil {
 		adminAPIErr(w, 500, "internal_error", "query failed")
 		return
 	}
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		raw, _ := row["image"].(string)
 		msg, _ := row["message"].(string)
 		dev, _ := row["device_hash"].(string)
 		st, _ := row["status"].(string)
-		images := adminSuggestionImages(raw)
+		imagesCount, _ := row["images_count"].(int64)
 		item := map[string]any{
 			"id": row["id"], "created_at": row["received"], "category": row["category"],
-			"message_excerpt": adminExcerpt(msg, 280), "images_count": len(images),
+			"message_excerpt": adminExcerpt(msg, 280), "images_count": int(imagesCount),
 			"handled":     adminSuggestionHandled(st, msg),
 			"status":      st,
 			"device_code": "device-" + adminHashPrefix(dev),

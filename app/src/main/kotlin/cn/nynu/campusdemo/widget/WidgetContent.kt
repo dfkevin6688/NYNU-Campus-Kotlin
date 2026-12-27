@@ -142,7 +142,8 @@ internal fun Context.lifeContent(panel: Panel, owner: String, schedule: Schedule
     if (!validOwner(owner)) return WidgetContent(panel.title, "请先登录")
     return when (panel) {
         Panel.Homework -> taskContent(localLearningDashboard(read(LEARNING_CACHE), scope, owner,
-            !learningLoginPending(read(LEARNING_IDENTITY_LEASE)), activeLearningTerm(schedule, day), day), now, tall, wide, hidden)
+            !learningLoginPending(read(LEARNING_IDENTITY_LEASE)), activeLearningTerm(schedule, day), day,
+            read(LEARNING_PRINCIPAL)), now, tall, wide, hidden)
         Panel.Power -> powerContent(owner, scope, now, wide, hidden)
         Panel.Water -> waterContent(day, read("waterPours"), read("waterEstimatedPours"), read("waterCost"), read("waterBillIssue"))
         Panel.Laundry -> {

@@ -54,19 +54,26 @@ type Service struct {
 	galCache map[string]*gallerySnapshot
 	galOrder []string
 
-	cleanupMu    sync.Mutex
-	cleanupTimer *time.Timer
-	cleanupWG    sync.WaitGroup
-	closed       bool
+	sightMu    sync.Mutex
+	sightCache map[string]sightingCacheEntry
+
+	cleanupMu        sync.Mutex
+	cleanupTimer     *time.Timer
+	cleanupBackoff   time.Duration
+	cleanupRunning   bool
+	cleanupRequested bool
+	cleanupWG        sync.WaitGroup
+	closed           bool
 }
 
 // NewService builds the Mimi service.
 func NewService(db *database.DB, store *media.Store) *Service {
 	return &Service{
-		DB:       db,
-		Media:    store,
-		now:      time.Now,
-		galCache: map[string]*gallerySnapshot{},
+		DB:         db,
+		Media:      store,
+		now:        time.Now,
+		galCache:   map[string]*gallerySnapshot{},
+		sightCache: map[string]sightingCacheEntry{},
 	}
 }
 

@@ -87,19 +87,22 @@ class PointIconStore(context: Context) {
         val missing = names.filter { it.isNotBlank() && !cache.containsKey(it) }.distinct()
         if (missing.isEmpty()) return
         val loaded = withContext(Dispatchers.IO) {
-            val installedPoiDir = runCatching {
-                baseStore.installed()?.mapDir?.let { File(it, "poi") }
-            }.getOrNull()?.takeIf { it.isDirectory }
-            missing.mapNotNull { name ->
-                if (name.contains('/') || name.contains('\\') || name.contains("..")) return@mapNotNull null
-                val bytes = if (installedPoiDir != null) {
-                    runCatching { File(installedPoiDir, name).takeIf { it.isFile }?.readBytes() }.getOrNull()
-                } else {
-                    runCatching { app.assets.open("campus-map/poi/$name").use { it.readBytes() } }.getOrNull()
+            val pin = runCatching { baseStore.pinInstalled() }.getOrNull()
+            try {
+                val installedPoiDir = pin?.installed?.mapDir?.let { File(it, "poi") }?.takeIf { it.isDirectory }
+                missing.mapNotNull { name ->
+                    if (name.contains('/') || name.contains('\\') || name.contains("..")) return@mapNotNull null
+                    val bytes = if (installedPoiDir != null) {
+                        runCatching { File(installedPoiDir, name).takeIf { it.isFile }?.readBytes() }.getOrNull()
+                    } else {
+                        runCatching { app.assets.open("campus-map/poi/$name").use { it.readBytes() } }.getOrNull()
+                    }
+                    bytes?.let { data ->
+                        BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()?.let { name to it }
+                    }
                 }
-                bytes?.let { data ->
-                    BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()?.let { name to it }
-                }
+            } finally {
+                runCatching { pin?.close() }
             }
         }
         if (loaded.isNotEmpty()) {

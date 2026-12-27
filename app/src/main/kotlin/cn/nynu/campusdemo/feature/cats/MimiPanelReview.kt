@@ -256,7 +256,8 @@ internal fun PanelReview(state: PanelWork, request: MimiPanelRequest, changed: (
                                     return@run
                                 }
                                 state.message = "已提交审核意见。"
-                                changed(MimiPanelReceipt(catName, "审核", state.message, catId = row.mimiStr("cat_id"), photoId = row.mimiStr("photo_id")))
+                                changed(MimiPanelReceipt(catName, "审核", state.message, catId = row.mimiStr("cat_id"), photoId = row.mimiStr("photo_id"),
+                                    effects = setOf(MimiReceiptEffect.ArchiveMutation)))
                             }
                             PanelReviewDecisions(
                                 yesLabel = when (kind) {
@@ -296,7 +297,8 @@ internal fun PanelReview(state: PanelWork, request: MimiPanelRequest, changed: (
                     val reply = request.execute("catAppealCancel", JSONObject().put("ticket", ticket))
                     check(reply.optBoolean("cancelled")) { "未确认撤销，请先核对公审。" }
                     state.message = "已撤销纠错。"
-                    changed(MimiPanelReceipt(row.mimiStr("cat_name"), "撤销纠错", state.message, ticket, catId = row.mimiStr("cat_id")))
+                    changed(MimiPanelReceipt(row.mimiStr("cat_name"), "撤销纠错", state.message, ticket, catId = row.mimiStr("cat_id"),
+                        effects = setOf(MimiReceiptEffect.RevokeTicket)))
                 }
             })
     }
