@@ -308,7 +308,9 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     @Composable
     private fun Panel() {
         CampusServiceEntrance {
-            if (module == "cats") {
+            if (module == "hot") {
+                HotNativePanel(onExit = ::finish)
+            } else if (module == "cats") {
                 NativeMimiPanel(mimi?.nativeMimi)
             } else {
                 ServicePanelContent(panelHost)

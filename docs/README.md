@@ -1,6 +1,6 @@
 # 南师一览文档索引
 
-> 当前源码版本为 **0.2.6（版本号 10）**，下载与更新说明以 [GitHub Releases](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest) 为准。
+> 当前源码版本为 **0.3.0（版本号 11）**，下载与更新说明以 [GitHub Releases](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest) 为准。
 
 ## 用户
 

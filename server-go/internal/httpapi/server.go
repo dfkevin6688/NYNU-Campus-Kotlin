@@ -17,6 +17,7 @@ import (
 	"nynu-campus/server-go/internal/config"
 	"nynu-campus/server-go/internal/database"
 	"nynu-campus/server-go/internal/feedback"
+	"nynu-campus/server-go/internal/hot"
 	"nynu-campus/server-go/internal/media"
 	"nynu-campus/server-go/internal/monitor"
 	"nynu-campus/server-go/internal/update"
@@ -30,6 +31,7 @@ type Server struct {
 	cats          *cats.Service
 	fb            *feedback.Service
 	upd           *update.Service
+	hot           *hot.Service
 	admin         *admin.Handler
 	adminSessions *adminSessions
 	hdRoot        string
@@ -83,10 +85,18 @@ func NewServer(cfg *config.Config, db *database.DB, store *media.Store, catSvc *
 		uploadSem: make(chan struct{}, workers+queue), logger: logger, startedAt: time.Now(),
 		idemLocks: map[string]*idempotencyLock{},
 	}
+	s.hot = hot.NewService(db, cfg.HotConfigPath, logger)
 	s.admin = admin.NewHandler(cfg, db, catSvc, updSvc, store, logger)
 	s.admin.SetMonitor(mon)
 	s.adminSessions = newAdminSessions()
 	return s
+}
+
+// StartHot launches the hot-list scheduler goroutine.
+func (s *Server) StartHot(ctx context.Context) {
+	if s.hot != nil {
+		s.hot.Start(ctx)
+	}
 }
 
 // Router builds the chi router with the middleware chain.
@@ -109,6 +119,9 @@ func (s *Server) Router() http.Handler {
 	})
 	r.Get("/v1/update", func(w http.ResponseWriter, r *http.Request) { s.v1Update(w, r, false) })
 	r.Get("/v1/kotlin/update", func(w http.ResponseWriter, r *http.Request) { s.v1Update(w, r, true) })
+	r.Get("/v1/hot/topics", s.v1HotTopics)
+	r.Get("/v1/hot/history", s.v1HotHistory)
+	r.Get("/v1/hot/hidden", s.v1HotHidden)
 	r.Get("/v1/rules", s.v1Rules)
 	r.HandleFunc("/v1/campus-map/oblique-hd/*", s.mapPackAny)
 	r.HandleFunc("/v1/campus-map/oblique-hd", s.mapPackAny)

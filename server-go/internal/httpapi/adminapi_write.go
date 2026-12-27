@@ -10,6 +10,8 @@ func (s *Server) adminAPIWrite(w http.ResponseWriter, r *http.Request, parts []s
 		return
 	}
 	switch {
+	case parts[0] == "hot" && r.Method == http.MethodPost:
+		s.adminHotWrite(w, r, parts)
 	case parts[0] == "cats" && len(parts) == 1 && r.Method == http.MethodPost:
 		s.adminCreateCat(w, r)
 	case parts[0] == "cats" && len(parts) == 2 && r.Method == http.MethodPatch:

@@ -29,6 +29,7 @@ type Config struct {
 
 	UpdateManifest       string
 	KotlinUpdateManifest string
+	HotConfigPath        string // NYNU_HOT_CONFIG, default zanao.json (hot list token + switches)
 
 	RateLimitDisabled bool
 
@@ -97,6 +98,7 @@ func Load() (*Config, error) {
 		AdminPassword:        os.Getenv("NYNU_ADMIN_PASSWORD"),
 		UpdateManifest:       envOr("NYNU_UPDATE_MANIFEST", "update.json"),
 		KotlinUpdateManifest: envOr("NYNU_KOTLIN_UPDATE_MANIFEST", "update-kotlin.json"),
+		HotConfigPath:        envOr("NYNU_HOT_CONFIG", "zanao.json"),
 		RateLimitDisabled:    os.Getenv("NYNU_RATE_LIMIT_DISABLED") == "1",
 		HDEnabled:            os.Getenv("NYNU_HD_ENABLED") == "1",
 		HDDir:                strings.TrimSpace(os.Getenv("NYNU_HD_DIR")),

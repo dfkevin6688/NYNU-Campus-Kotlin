@@ -221,8 +221,8 @@ func TestSuggestionWorkflowMigrationBackfill(t *testing.T) {
 	seed(`INSERT INTO suggestions(id,received,category,message,device_hash,status,image) VALUES (?,?,?,?,?,?,?)`,
 		"withdrawn-1", "2026-12-25T03:00:00+08:00", "improvement", "", strings.Repeat("c", 64), "cancelled", "")
 	applied, err := database.Migrate(ctx, db)
-	if err != nil || len(applied) != 3 || applied[0] != 5 || applied[1] != 6 || applied[2] != 7 {
-		t.Fatalf("migrate 5..7: %v applied=%v", err, applied)
+	if err != nil || len(applied) != 4 || applied[0] != 5 || applied[1] != 6 || applied[2] != 7 || applied[3] != 8 {
+		t.Fatalf("migrate 5..8: %v applied=%v", err, applied)
 	}
 	want := map[string]string{"pending-1": "pending", "handled-1": "handled", "withdrawn-1": "cancelled"}
 	for id, status := range want {

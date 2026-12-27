@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.GET_TASKS"/>
     <queries>
         <package android:name="com.eg.android.AlipayGphone"/>
+        <!-- 查看原帖弹窗「复制链接并打开微信」：Android 11+ 包可见性要求，否则 getLaunchIntentForPackage 返回 null -->
+        <package android:name="com.tencent.mm"/>
         <intent>
             <action android:name="android.intent.action.PICK"/>
             <data android:mimeType="image/*"/>

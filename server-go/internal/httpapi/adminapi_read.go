@@ -158,6 +158,8 @@ func (s *Server) adminAPIGet(w http.ResponseWriter, r *http.Request, parts []str
 		}
 	case "backups":
 		s.adminGetBackups(w, r)
+	case "hot":
+		s.adminHotGet(w, r, parts)
 	case "ops":
 		if len(parts) != 2 {
 			adminAPIErr(w, 404, "not_found", "route not found")

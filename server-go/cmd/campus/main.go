@@ -111,6 +111,7 @@ func main() {
 	ident := campusmap.NewProvider(cfg.Env, cfg.HDIdentityProvider, cfg.HDTestMode, cfg.HDTestIdentityFile)
 
 	srv := httpapi.NewServer(cfg, db, store, catSvc, fbSvc, updSvc, ident, logger)
+	srv.StartHot(ctx)
 
 	// Use the same retry and shutdown lifecycle for restart recovery and new jobs.
 	catSvc.ScheduleMediaCleanup(time.Second)

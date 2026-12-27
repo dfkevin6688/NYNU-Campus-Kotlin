@@ -95,7 +95,7 @@ func TestAdminAPIAuthSessionCapabilitiesAndSummary(t *testing.T) {
 			t.Fatalf("summary missing %s: %s", key, sum.body)
 		}
 	}
-	if obj["service_version"] != "0.1.0-go.20261227b" {
+	if obj["service_version"] != "0.1.0-go.20261227c" {
 		t.Fatalf("unexpected service_version %v", obj["service_version"])
 	}
 	public, _ := obj["public_version"].(map[string]any)

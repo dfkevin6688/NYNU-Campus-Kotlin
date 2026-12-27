@@ -170,6 +170,15 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/migrations/rollback/0007_gallery_member_indexes_down.sql",
     "server-go/tests/feedback_state_index_test.go",
     "server-go/tests/admin_feedback_export_test.go",
+    "server-go/internal/hot/config.go",
+    "server-go/internal/hot/hot_test.go",
+    "server-go/internal/hot/service.go",
+    "server-go/internal/hot/types.go",
+    "server-go/internal/zanao/web.go",
+    "server-go/internal/zanao/web_test.go",
+    "server-go/internal/httpapi/hot.go",
+    "server-go/internal/httpapi/adminapi_hot.go",
+    "server-go/migrations/0008_hot.sql",
     "server-go/tests/android_contract_test.go",
     "server-go/tests/backup_test.go",
     "server-go/tests/base_map_test.go",
@@ -401,10 +410,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.2.6 (versionCode 10), applicationId cn.nynu.campus",
+    check("version 0.3.0 (versionCode 11), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+10\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.2\.6'", gradle) is not None)
+          and re.search(r"versionCode\s+11\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.3\.0'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -515,7 +524,7 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.2.6", 1)[0]
+    first_screen = readme.split("## 0.3.0", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))

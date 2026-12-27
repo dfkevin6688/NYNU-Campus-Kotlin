@@ -190,6 +190,66 @@ internal fun DirectoryQuickArt(entry: CampusDirectory.Entry, dark: Boolean, modi
 }
 
 @Composable
+internal fun DirectoryHotDusk(dark: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val glow = if (dark) Color(0xFF7A4638) else Color(0xFFFFC391)
+        val hill = if (dark) Color(0xFF6C4046) else Color(0xFFF3B48B)
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, glow.copy(if (dark) .42f else .34f))))
+        drawOval(hill.copy(.5f), Offset(-w * .2f, h * .8f), Size(w, h * .6f))
+        drawOval(hill, Offset(w * .34f, h * .66f), Size(w, h * .86f))
+        repeat(9) { i ->
+            val x = w * (.05f + i * .108f)
+            val y = h * (.92f - (i % 3) * .04f)
+            drawCircle(if (dark) Color(0xFFFFD98A).copy(.85f) else Color.White.copy(.9f), 2.4.dp.toPx(), Offset(x, y))
+            drawCircle(Color(0xFFFF9A4D), 1.1.dp.toPx(), Offset(x, y))
+        }
+    }
+}
+
+@Composable
+internal fun DirectoryHotArt(dark: Boolean, modifier: Modifier) {
+    val outer = if (dark) Color(0xFFFF8A4C) else Color(0xFFFF7A3D)
+    val inner = if (dark) Color(0xFFFFD27A) else Color(0xFFFFC24E)
+    val cream = if (dark) Color(0xFFFFE7C4) else Color(0xFFFFF4E2)
+    val ink = Color(0xFF5B3A36)
+    DirectoryVector(modifier, 100f, 71f) {
+        drawOval(Color(0xFFFF9E45).copy(alpha = if (dark) .16f else .2f), Offset(14f, 10f), Size(76f, 58f))
+        for ((x, y, r) in listOf(Triple(46f, 10f, 1.7f), Triple(62f, 14f, 1.25f), Triple(35f, 17f, 1.2f), Triple(72f, 28f, 1.1f), Triple(67f, 8f, 1.0f))) {
+            drawCircle(inner, r, Offset(x, y))
+        }
+        // 左侧聊天气泡：论坛里的讨论
+        block(8f, 21f, 27f, 17f, 8f, cream.copy(alpha = .93f))
+        polygon(cream.copy(alpha = .93f), 24f, 36f, 32f, 44f, 33f, 36f)
+        for (x in listOf(15f, 21.5f, 28f)) drawCircle(ink.copy(alpha = .55f), 2.1f, Offset(x, 29.5f))
+        // 柴火与火焰：热点
+        segment(40f, 64f, 63f, 58f, ink, 4.6f)
+        segment(40f, 58f, 63f, 64f, ink.copy(alpha = .86f), 4.6f)
+        drawPath(Path().apply {
+            moveTo(51.5f, 64f)
+            cubicTo(37f, 62f, 39f, 46f, 50f, 35f)
+            cubicTo(52f, 42f, 55f, 42f, 57f, 31f)
+            cubicTo(67.5f, 43f, 69f, 57f, 59f, 63f)
+            cubicTo(57f, 64f, 54f, 64.4f, 51.5f, 64f)
+            close()
+        }, outer)
+        drawPath(Path().apply {
+            moveTo(52f, 62.5f)
+            cubicTo(45f, 61.5f, 45f, 52.5f, 52.5f, 45.5f)
+            cubicTo(53f, 49f, 56f, 48.5f, 57.5f, 44.5f)
+            cubicTo(62.5f, 51f, 62.5f, 59f, 56.5f, 62.2f)
+            cubicTo(55f, 62.6f, 53.4f, 62.8f, 52f, 62.5f)
+            close()
+        }, inner)
+        // 右侧聊天气泡：校园里的新鲜事
+        block(65f, 12f, 25f, 16f, 8f, cream)
+        polygon(cream, 72f, 27f, 67f, 35f, 79f, 27f)
+        for (x in listOf(72.5f, 78f, 83.5f)) drawCircle(outer, 1.8f, Offset(x, 20f))
+    }
+}
+
+@Composable
 internal fun DirectoryMimiArt(dark: Boolean, modifier: Modifier) {
     val grass = if (dark) Color(0xFF86B9A1) else Color(0xFF9ABB87)
     DirectoryVector(modifier, 100f, 71f) {

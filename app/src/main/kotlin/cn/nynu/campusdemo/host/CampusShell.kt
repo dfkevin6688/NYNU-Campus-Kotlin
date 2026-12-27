@@ -201,7 +201,7 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
                         onSchoolAccountShown = { showSchoolAccount = false })
                     Destination.Tasks -> CachedTasks(state, now)
                     Destination.Campus -> CampusDirectoryPage(vm::open, service, { context.openService("tasks") },
-                        openMap = { context.openCampusMap() })
+                        openMap = { context.openCampusMap() }, openHot = { context.openService("hot") })
                 }
             }
         }

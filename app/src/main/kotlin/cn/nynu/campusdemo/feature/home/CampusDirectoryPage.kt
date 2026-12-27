@@ -96,6 +96,7 @@ internal class CampusDirectory(
 @Composable
 internal fun CampusDirectoryPage(
     academic: (Academic) -> Unit, service: (Tile) -> Unit, learning: () -> Unit, openMap: () -> Unit,
+    openHot: () -> Unit = {},
 ) {
     val directory = remember(academic, service, learning, openMap) { CampusDirectory(academic, service, learning, openMap) }
     val context = LocalContext.current
@@ -122,6 +123,7 @@ internal fun CampusDirectoryPage(
                 Column(Modifier.padding(horizontal = if (tight) 12.dp else 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     DirectoryMimi(directory.mimi, dark)
+                    DirectoryHot(dark, openHot)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
@@ -266,6 +268,28 @@ private fun DirectoryMimi(entry: CampusDirectory.Entry, dark: Boolean) {
                     Mark(Glyph.arrow, 16.dp, colors.onSurfaceVariant)
                 }
                 Text("去看看校园里的小家伙们", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
+    }
+}
+
+/** 与「南师咪咪」横幅卡同一套版式：圆角横卡、边缘插画、标题 + 副标题；主题换成暖色暮光与火焰。 */
+@Composable
+private fun DirectoryHot(dark: Boolean, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+        color = if (dark) Color(0xFF3B2C3A) else Color(0xFFFCE9DA), contentColor = colors.onSurface) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 106.dp)) {
+            DirectoryHotDusk(dark, Modifier.matchParentSize())
+            DirectoryHotArt(dark, Modifier.align(Alignment.BottomEnd).fillMaxWidth(.40f).height(102.dp))
+            Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.61f).padding(start = 16.dp, top = 12.dp, bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("今日热点", Modifier.weight(1f, fill = false), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Mark(Glyph.arrow, 16.dp, colors.onSurfaceVariant)
+                }
+                Text("24 小时热榜 · 看看南师在聊什么", color = colors.onSurfaceVariant, fontSize = 12.sp,
+                    lineHeight = 17.sp, maxLines = 2)
             }
         }
     }
