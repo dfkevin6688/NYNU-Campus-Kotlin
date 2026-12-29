@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import android.app.Activity
 import android.app.UiModeManager
@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import cn.nynu.campusdemo.campusServiceDarkMode
+import cn.nynu.campusdemo.services
 
 /**
  * App-wide window/theme bridge for the stored appearance preference.

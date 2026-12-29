@@ -1,7 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.content.Context
 import org.json.JSONObject
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.services
 
 internal class MimiNativeStorage(
     context: Context,

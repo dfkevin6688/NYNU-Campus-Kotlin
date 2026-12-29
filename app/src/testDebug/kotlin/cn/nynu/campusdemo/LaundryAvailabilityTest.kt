@@ -6,6 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.LaundryAvailability
+import cn.nynu.campusdemo.feature.laundry.laundryModels
 
 class LaundryAvailabilityTest {
     private val failure = JSONObject().put("code", 1614)

@@ -2,6 +2,9 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.common.CampusImageCaches
+import cn.nynu.campusdemo.common.ImageCacheRegistry
+import cn.nynu.campusdemo.common.ImageMemoryCache
 
 class ImageCacheRegistryTest {
     private class FakeCache(private val fail: Boolean = false) : ImageMemoryCache {

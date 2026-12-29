@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.feedback
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -10,6 +10,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
 
 class FeedbackFlowTest {
     private val image = "data:image/jpeg;base64,AAAA"

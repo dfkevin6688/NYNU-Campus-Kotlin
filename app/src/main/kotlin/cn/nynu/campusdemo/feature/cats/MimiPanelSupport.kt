@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*

@@ -2,7 +2,6 @@ package cn.nynu.campusdemo.feature.laundry
 
 import android.content.Context
 import cn.nynu.campusdemo.UjingApi
-import cn.nynu.campusdemo.HostLaundryReadUi
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException

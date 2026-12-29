@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import cn.nynu.campusdemo.feature.map.CampusMapRegion
 import java.time.LocalDate

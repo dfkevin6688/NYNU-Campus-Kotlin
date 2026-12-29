@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first

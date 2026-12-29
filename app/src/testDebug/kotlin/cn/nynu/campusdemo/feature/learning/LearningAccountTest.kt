@@ -6,6 +6,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.power.FakeGateway
 
 /**
  * 学习通登录/管理最小状态机的核心合成测试：合成手机号/密码 + 假 Gateway/Fake Vault，无网络、无真实凭据。

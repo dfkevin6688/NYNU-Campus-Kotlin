@@ -1,5 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.trajectory
 
+import cn.nynu.campusdemo.designsystem.CampusDisclosureMark
+import cn.nynu.campusdemo.designsystem.campusDisclosureTween
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.animation.AnimatedVisibility
@@ -52,6 +54,19 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import cn.nynu.campusdemo.feature.academic.AcademicEmpty
+import cn.nynu.campusdemo.feature.academic.AcademicPage
+import cn.nynu.campusdemo.feature.academic.AcademicPanel
+import cn.nynu.campusdemo.CampusServiceAction
+import cn.nynu.campusdemo.CampusServiceBackground
+import cn.nynu.campusdemo.CampusServiceBar
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.designsystem.SceneArtImage
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.core.model.campusDay
+import cn.nynu.campusdemo.feature.academic.academicMuted
 
 private const val mapCalendar = "M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5ZM7 3V8M17 3V8M3 10H21M8 15H10M14 15H16"
 private const val mapBuilding = "M4 21H20M6 21V7L12 3L18 7V21M9 11H15M9 15H15M11 21V18H13V21"
@@ -306,7 +321,7 @@ internal fun LazyListScope.traceDaySection(day:TraceDay, today:LocalDate, open:B
         val first=index==0
         val last=index==day.records.lastIndex
         val shape=if(last) RoundedCornerShape(bottomStart=20.dp,bottomEnd=20.dp) else androidx.compose.ui.graphics.RectangleShape
-        Box(Modifier.animateItem(fadeInSpec=academicDisclosureTween(),placementSpec=null,fadeOutSpec=null)
+        Box(Modifier.animateItem(fadeInSpec=campusDisclosureTween(),placementSpec=null,fadeOutSpec=null)
             .fillMaxWidth().padding(bottom=if(last) 10.dp else 0.dp).clip(shape).background(colors.surface)
             .padding(start=14.dp,end=14.dp,bottom=if(last) 10.dp else 0.dp).drawWithCache {
                 val start=Offset(13.dp.toPx(),if(first) 8.dp.toPx() else 0f)
@@ -339,7 +354,7 @@ private fun TraceDayHeader(day: TraceDay, today: LocalDate, open:Boolean, mostRe
                 Text(listOfNotNull(badge, "${day.records.size} 条").joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
-            AcademicDisclosureMark(open, 18.dp)
+            CampusDisclosureMark(open, 18.dp)
         }
 }
 

@@ -12,6 +12,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.core.network.RequestFailureKind
+import cn.nynu.campusdemo.core.network.RequestFailures
 
 class RequestFailureTest {
     @Test fun exceptionKindsAreMappedWithoutLeakingRawMessages() {

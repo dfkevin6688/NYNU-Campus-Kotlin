@@ -2,6 +2,9 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.trajectory.TimelineDecision
+import cn.nynu.campusdemo.feature.trajectory.trajectoryApiDecision
+import cn.nynu.campusdemo.feature.trajectory.decodeTrajectoryDom
 
 class TrajectorySyncTest {
     @Test fun apiAccountMismatchOverridesAllPayloads() {

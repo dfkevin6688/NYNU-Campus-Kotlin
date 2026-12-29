@@ -5,6 +5,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.core.model.campusZone
 
 /** Candidate display proof, intentionally JVM-only until the official result contains a trusted binding. */
 internal fun ownsPrivateLoanView(mode: String, owner: String, scope: String, latest: String?, exiting: Boolean,

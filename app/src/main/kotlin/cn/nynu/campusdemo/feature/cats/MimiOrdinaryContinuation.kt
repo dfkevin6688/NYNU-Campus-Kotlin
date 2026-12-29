@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /**
  * Correlates one ordinary original dispatch after a real native pager claim declined typed admission.

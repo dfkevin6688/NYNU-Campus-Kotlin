@@ -2,6 +2,11 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.power.MeterCache
+import cn.nynu.campusdemo.feature.power.NativeDormBinding
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerPoint
+import cn.nynu.campusdemo.feature.power.prepareNativeDormLocalHistory
 
 class NativeDormLocalHistoryTest {
     private val a = """{"areaId":"1","areaName":"示例区","buildId":"2","buildName":"示例楼","roomId":"3","roomName":"示例房","compCode":"x","savedAt":200}"""

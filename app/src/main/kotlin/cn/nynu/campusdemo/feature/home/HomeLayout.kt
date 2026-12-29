@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
+import cn.nynu.campusdemo.R
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
@@ -9,6 +10,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.campusPrefs
 
 internal enum class Tile(val label: String, val path: String) {
     Agenda("今日安排", Glyph.grid),

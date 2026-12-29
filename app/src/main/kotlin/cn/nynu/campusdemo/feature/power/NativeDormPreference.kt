@@ -1,7 +1,12 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import org.json.JSONObject
 import java.security.MessageDigest
+import cn.nynu.campusdemo.common.DormBuilding
+import cn.nynu.campusdemo.common.DormChoice
+import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.common.DormRoom
+import cn.nynu.campusdemo.core.model.validOwner
 
 internal val EMPTY_DORM_LEDGER = PowerLedger(null, emptyList()).json()
 

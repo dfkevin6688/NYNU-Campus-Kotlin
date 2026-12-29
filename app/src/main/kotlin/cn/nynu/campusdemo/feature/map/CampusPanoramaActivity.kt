@@ -41,9 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.nynu.campusdemo.CampusServiceEntrance
-import cn.nynu.campusdemo.CampusWindowTheme
+import cn.nynu.campusdemo.common.CampusWindowTheme
 import cn.nynu.campusdemo.Mark
-import cn.nynu.campusdemo.ServiceTheme
+import cn.nynu.campusdemo.designsystem.ServiceTheme
 import cn.nynu.campusdemo.suppressCampusCloseTransition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine

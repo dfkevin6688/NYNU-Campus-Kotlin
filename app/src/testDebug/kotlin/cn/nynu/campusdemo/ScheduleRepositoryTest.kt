@@ -8,6 +8,21 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import cn.nynu.campusdemo.core.model.AssessmentMeta
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.feature.academic.PlanRow
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.timetable.ScheduleDecoder
+import cn.nynu.campusdemo.feature.timetable.ScheduleRepository
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleCalendar
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParseException
+import cn.nynu.campusdemo.feature.academic.StudyPlan
+import cn.nynu.campusdemo.feature.timetable.SyncReply
+import cn.nynu.campusdemo.feature.timetable.withStudyPlan
+import cn.nynu.campusdemo.feature.timetable.agenda
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.learning.withRules
 
 class ScheduleRepositoryTest {
     private val id = UUID.randomUUID().toString()

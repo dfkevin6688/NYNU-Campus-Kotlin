@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.Manifest
 import android.content.Context

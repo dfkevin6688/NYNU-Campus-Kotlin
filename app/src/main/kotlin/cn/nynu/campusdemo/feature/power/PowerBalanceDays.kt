@@ -1,7 +1,8 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import java.time.Instant
 import java.time.LocalDate
+import cn.nynu.campusdemo.core.model.campusZone
 
 internal data class PowerBalanceDay(val date: LocalDate, val reading: PowerPoint?)
 

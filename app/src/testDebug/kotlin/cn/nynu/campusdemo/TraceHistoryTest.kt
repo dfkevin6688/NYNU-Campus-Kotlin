@@ -5,6 +5,11 @@ import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.trajectory.TraceHistory
+import cn.nynu.campusdemo.feature.trajectory.TracePeriod
+import cn.nynu.campusdemo.feature.trajectory.TracePlaceKind
+import cn.nynu.campusdemo.feature.trajectory.TraceRow
+import cn.nynu.campusdemo.feature.trajectory.tracePlaceKind
 
 class TraceHistoryTest {
     private val today = LocalDate.of(2026, 12, 17)

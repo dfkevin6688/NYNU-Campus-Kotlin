@@ -24,6 +24,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.nynu.campusdemo.feature.timetable.CampusRecovery
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.designsystem.SceneArtImage
+import cn.nynu.campusdemo.core.model.validOwner
 
 @Composable
 internal fun FirstLoginPage(

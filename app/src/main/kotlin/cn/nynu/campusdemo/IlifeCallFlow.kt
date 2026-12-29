@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import android.content.Context
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.LearningVault
 
 /**
  * 慧生活非只读操作的应用侧编排：会话、短信登录、退出、设备授权与打开链接。

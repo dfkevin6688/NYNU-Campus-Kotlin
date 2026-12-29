@@ -25,6 +25,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.format.DateTimeFormatter
 import java.time.Instant
+import cn.nynu.campusdemo.feature.profile.AccountPicker
+import cn.nynu.campusdemo.feature.timetable.CampusRecovery
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.feature.profile.ProfileAction
+import cn.nynu.campusdemo.feature.profile.ProfileInfo
+import cn.nynu.campusdemo.feature.profile.ProfilePage
+import cn.nynu.campusdemo.feature.profile.ProfileSheet
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.designsystem.SceneArtImage
+import cn.nynu.campusdemo.feature.academic.SchoolGateway
+import cn.nynu.campusdemo.common.rememberResumedNow
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.learning.rememberLocalLearningDashboard
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.feature.profile.campusFontPercent
 
 @Composable
 internal fun CampusScreen(state: CampusState, vm: CampusViewModel, gateway: SchoolGateway, dark: Boolean,
@@ -50,7 +66,7 @@ internal fun CampusScreen(state: CampusState, vm: CampusViewModel, gateway: Scho
     if (owner.isEmpty()) {
         FirstLoginPage(state, dark, vm.loginHint, vm.schoolStatus?.let { it and 4 != 0 } ?: true,
             accounts = if (vm.accounts.isEmpty()) null else ({ picker = true }),
-            cats = { context.openService("cats") },
+            cats = { context.openService(ServiceKind.CATS) },
             retry = { vm.retryRecovery(gateway) }
         ) { id, password, remember -> vm.sync(gateway, id, password, remember) }
     } else if (profile) {

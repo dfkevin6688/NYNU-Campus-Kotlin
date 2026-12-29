@@ -4,12 +4,7 @@ import android.app.Activity
 import android.os.SystemClock
 import android.widget.FrameLayout
 import cn.nynu.campusdemo.AccountSync
-import cn.nynu.campusdemo.LearningLoginCredentialGate
-import cn.nynu.campusdemo.LearningVault
 import cn.nynu.campusdemo.CampusWidget
-import cn.nynu.campusdemo.appLearningReads
-import cn.nynu.campusdemo.beginLearningLogin
-import cn.nynu.campusdemo.finishLearningLogin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers

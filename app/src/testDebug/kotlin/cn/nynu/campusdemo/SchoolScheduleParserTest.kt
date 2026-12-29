@@ -5,6 +5,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.timetable.ScheduleDecoder
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleCalendar
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParseException
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParser
+import cn.nynu.campusdemo.feature.timetable.matchNativeTimetableAssessment
 
 class SchoolScheduleParserTest {
     private val now = Instant.parse("2026-09-07T00:00:00Z")

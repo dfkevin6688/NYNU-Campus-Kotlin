@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
+import cn.nynu.campusdemo.R
 
 import android.content.Context
 import java.net.HttpURLConnection
@@ -7,6 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.CampusNetworkContract
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
 
 internal object MimiUploadV2Adapter {
     private val bindingPattern = Regex("bind-[a-f0-9]{64}")

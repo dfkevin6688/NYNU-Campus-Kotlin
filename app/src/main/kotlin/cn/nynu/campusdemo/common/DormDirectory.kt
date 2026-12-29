@@ -1,9 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
 import org.json.JSONObject
+import cn.nynu.campusdemo.parseBundledDirectory
 
 internal data class DormArea(val id: String, val name: String)
 internal data class DormBuilding(val area: DormArea, val id: String, val name: String, val company: String = "")

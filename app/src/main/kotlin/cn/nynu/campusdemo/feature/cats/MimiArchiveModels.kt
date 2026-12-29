@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /** Mimi archive data model and ticket types (extracted from MimiArchiveOwner; single state owner remains there). */
 enum class ReadKind { OPEN, REFRESH, CONTINUATION }

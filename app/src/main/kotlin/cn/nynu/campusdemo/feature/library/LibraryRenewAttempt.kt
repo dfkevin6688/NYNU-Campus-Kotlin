@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.BooleanSupplier

@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo
 
 import android.content.Context
+import cn.nynu.campusdemo.feature.learning.LearningVault
 
 /** Owns only the existing service host vaults; creation order and namespaces are unchanged. */
 internal class ServiceHostVaults(context: Context) {

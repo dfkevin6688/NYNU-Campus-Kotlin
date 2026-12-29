@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
+import cn.nynu.campusdemo.feature.library.CatalogueClient
 
 class CatalogueClientTest {
     private fun ok(data: JSONObject? = null): JSONObject =

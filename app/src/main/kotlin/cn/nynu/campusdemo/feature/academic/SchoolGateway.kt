@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import android.app.Activity
 import android.os.SystemClock
@@ -6,20 +6,46 @@ import androidx.core.content.edit
 import android.webkit.WebView
 import android.widget.FrameLayout
 import org.json.JSONObject
+import cn.nynu.campusdemo.AccountSync
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.timetable.SyncReply
+import cn.nynu.campusdemo.feature.trajectory.TrajectoryReader
+import cn.nynu.campusdemo.services
+
+/** Boundary for the host's school request lifecycle. */
+internal interface SchoolSyncGateway {
+    fun close()
+    fun sync(
+        owner: String,
+        secret: String,
+        remember: Boolean,
+        kind: String = "account",
+        query: String = "",
+        stage: (String) -> Unit,
+        done: (SyncReply) -> Unit,
+    )
+}
 
 // One adapter per Activity. Service readers own their hidden WebView, not the Compose tree.
-internal class SchoolGateway(private val activity: Activity, private val root: FrameLayout) {
+internal class SchoolGateway(private val activity: Activity, private val root: FrameLayout) : SchoolSyncGateway {
     private var running: WebViewSyncBase<*>? = null
     val isSyncing: Boolean get() = running != null
 
-    fun close() {
+    override fun close() {
         val current = running
         running = null
         current?.close()
     }
 
-    fun sync(owner: String, secret: String, remember: Boolean,
-             kind: String = "account", query: String = "", stage: (String) -> Unit, done: (SyncReply) -> Unit) {
+    override fun sync(
+        owner: String,
+        secret: String,
+        remember: Boolean,
+        kind: String,
+        query: String,
+        stage: (String) -> Unit,
+        done: (SyncReply) -> Unit,
+    ) {
         check(running == null)
         val timing = SchoolTiming(kind, SystemClock.elapsedRealtime())
         start(owner, secret, remember, kind, timing, query, { label ->

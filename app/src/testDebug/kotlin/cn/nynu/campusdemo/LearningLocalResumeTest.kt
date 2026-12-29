@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningLocalResume
+import cn.nynu.campusdemo.feature.learning.LearningSnapshotVersion
+import cn.nynu.campusdemo.feature.learning.learningAuthRestored
 
 class LearningLocalResumeTest {
     @Test fun quickReturnBeforeStoppedReaderFinishesDefersRatherThanLosesReload() {

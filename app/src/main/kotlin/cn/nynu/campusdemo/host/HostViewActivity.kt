@@ -20,6 +20,7 @@ import java.util.function.BiPredicate
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 import java.util.function.Supplier
+import cn.nynu.campusdemo.common.CampusWindowTheme
 
 /**
  * Owns the app's Android host view lifecycle in both variants. Variant ServiceBase still provides

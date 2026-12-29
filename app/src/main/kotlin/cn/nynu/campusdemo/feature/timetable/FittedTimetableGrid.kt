@@ -1,4 +1,6 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
+
+import cn.nynu.campusdemo.core.model.CampusClock
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.time.LocalDateTime
 import java.time.LocalTime
+import cn.nynu.campusdemo.show
 
 internal fun timetableWeek(requested: Int, current: Int, weeks: List<Int>): Int =
     requested.takeIf { it in weeks } ?: current

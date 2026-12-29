@@ -1,6 +1,5 @@
 package cn.nynu.campusdemo.feature.library
 
-import cn.nynu.campusdemo.LibraryRenewAttempt
 import cn.nynu.campusdemo.LibrarySync
 import java.util.function.Consumer
 import org.json.JSONObject

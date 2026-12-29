@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import java.net.HttpURLConnection
 import java.security.MessageDigest
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.network.Http
 
 /**
  * 慧生活798 的直饮水接口。

@@ -62,10 +62,9 @@ import cn.nynu.campusdemo.CampusServiceBar
 import cn.nynu.campusdemo.CampusServiceCard
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
-import cn.nynu.campusdemo.UtilityPanel
+import cn.nynu.campusdemo.feature.home.UtilityPanel
 import cn.nynu.campusdemo.feature.laundry.scan.LaundryScanPanel
 import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
-import cn.nynu.campusdemo.washerAddress
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId

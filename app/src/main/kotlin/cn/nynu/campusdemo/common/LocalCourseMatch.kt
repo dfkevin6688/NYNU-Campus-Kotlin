@@ -1,6 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import java.util.Locale
+import cn.nynu.campusdemo.core.model.AssessmentMeta
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
 
 internal class LocalCourseMatch<T, K>(
     items: List<T>,

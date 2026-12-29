@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 // Match the existing ECMAScript text readers, including BOM, excluding NEL.
 internal fun ecmaSchoolWhitespace(it: Char): Boolean =

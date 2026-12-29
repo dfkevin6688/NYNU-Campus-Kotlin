@@ -1,4 +1,6 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.weekRanges
 
 internal fun lessonWeeks(rows: List<Occurrence>, row: Occurrence): String {
     val weeks = mutableSetOf<Int>()

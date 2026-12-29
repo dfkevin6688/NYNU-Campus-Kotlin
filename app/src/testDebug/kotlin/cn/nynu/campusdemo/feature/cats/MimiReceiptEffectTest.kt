@@ -4,6 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
+import cn.nynu.campusdemo.feature.cats.MimiReceiptEffect
+import cn.nynu.campusdemo.feature.cats.MimiUploadCapability
+import cn.nynu.campusdemo.feature.cats.MimiUploadEnqueueResult
+import cn.nynu.campusdemo.feature.cats.mimiReceiptEffectsForLegacyKind
+import cn.nynu.campusdemo.feature.cats.mimiUploadProbeCapability
+import cn.nynu.campusdemo.feature.cats.mimiUploadProbeRetryDelayMs
 
 class MimiReceiptEffectTest {
     @Test fun legacyKindsMapToStructuredEffectsOnlyAtReadBoundary() {

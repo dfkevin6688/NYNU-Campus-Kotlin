@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.catUploadDraft
+import cn.nynu.campusdemo.feature.cats.catUploadPlan
 
 class CatUploadDraftTest {
     private fun make(mode: String, change: String, picks: List<String>, key: Any = "item-1",

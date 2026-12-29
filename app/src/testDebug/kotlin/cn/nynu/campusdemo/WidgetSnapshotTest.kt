@@ -6,6 +6,9 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.core.model.campusZone
 
 class WidgetSnapshotTest {
     @Test fun emptyScheduleIsSchoolOff() {

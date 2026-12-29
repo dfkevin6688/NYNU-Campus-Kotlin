@@ -1,7 +1,7 @@
 package cn.nynu.campusdemo.feature.laundry.scan
 
 import android.content.Context
-import cn.nynu.campusdemo.laundryOrder
+import cn.nynu.campusdemo.feature.laundry.laundryOrder
 import cn.nynu.campusdemo.CampusServiceMessages
 import cn.nynu.campusdemo.feature.laundry.HomeLaundryUsage
 import cn.nynu.campusdemo.feature.laundry.UjingSessionRules

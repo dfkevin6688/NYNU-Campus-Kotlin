@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.DormRoom
-import cn.nynu.campusdemo.PowerReadContract
+import cn.nynu.campusdemo.common.DormRoom
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

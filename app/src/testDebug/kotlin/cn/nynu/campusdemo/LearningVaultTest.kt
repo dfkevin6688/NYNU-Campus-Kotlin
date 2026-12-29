@@ -14,6 +14,10 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LocalVault
+import cn.nynu.campusdemo.feature.learning.VaultFiles
+import cn.nynu.campusdemo.feature.learning.VaultKey
+import cn.nynu.campusdemo.feature.learning.VaultLock
 
 class LearningVaultTest {
     private class Files : VaultFiles {

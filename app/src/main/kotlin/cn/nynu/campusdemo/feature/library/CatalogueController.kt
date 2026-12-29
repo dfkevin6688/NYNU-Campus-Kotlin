@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import android.app.Application
 import androidx.core.content.edit
@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import cn.nynu.campusdemo.core.request.RequestRevision
+import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.core.model.campusZone
 
 internal data class LibraryLocation(val code: String, val name: String)
 internal data class CatalogueState(
@@ -68,14 +71,15 @@ internal class CatalogueController(
         set(value) { mutable.value = value }
     private var searchJob: Job? = null
     private var copiesJob: Job? = null
-    private var revision = 0L
-    private var selection = 0L
+    private val searchRevision = RequestRevision()
+    private val selectionRevision = RequestRevision()
+    private val locationRevision = RequestRevision()
 
     init {
         val cached = current.results
         if (cached != null) scope.launch {
             enrichCovers(cached)?.let { covered ->
-                if (revision == 0L && current.results === cached) withCovers(covered)
+                if (searchRevision.current == 0L && current.results === cached) withCovers(covered)
             }
         }
     }
@@ -121,7 +125,7 @@ internal class CatalogueController(
         val same = current.query == query
         back()
         searchJob?.cancel()
-        revision++
+        searchRevision.invalidate()
         current = current.copy(query = query, locationName = locationName,
             results = if (same) current.results else null, cached = same && current.results != null,
             confirmedStock = emptyMap())
@@ -134,24 +138,24 @@ internal class CatalogueController(
     }
 
     private fun load(previous: CataloguePage?) {
-        val version = revision
+        val ticket = searchRevision.next()
         val query = current.query
         val page = (previous?.page ?: 0) + 1
         current = current.copy(pending = true, problem = "")
         searchJob = scope.launch {
             try {
                 val reply = fetch("search", query.request(page, LocalDate.now(campusZone).year))
-                if (version != revision) return@launch
+                if (!ticket.isActive) return@launch
                 val result = searchPage(reply, page, previous)
                 current = current.copy(results = result, pending = false, cached = previous != null && current.cached)
                 rememberPage(result)
                 enrichCovers(result)?.let { covered ->
-                    if (version == revision) withCovers(covered)
+                    if (ticket.isActive) withCovers(covered)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (version == revision) current = current.copy(pending = false,
+                if (ticket.isActive) current = current.copy(pending = false,
                     problem = if (previous == null) "检索失败，请重试" else "加载失败，请重试这一页")
             }
         }
@@ -159,10 +163,12 @@ internal class CatalogueController(
 
     fun locations() {
         if (current.locations != null || current.loadingLocations) return
+        val ticket = locationRevision.next()
         current = current.copy(loadingLocations = true, locationError = false)
         scope.launch {
             try {
                 val array = fetch("dict", JSONObject()).getJSONArray("locations")
+                if (!ticket.isActive) return@launch
                 val entries = (0 until array.length()).mapNotNull { i ->
                     val row = array.optJSONObject(i) ?: return@mapNotNull null
                     val code = row.optString("code", "").trim()
@@ -173,7 +179,7 @@ internal class CatalogueController(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                current = current.copy(locationError = true, loadingLocations = false)
+                if (ticket.isActive) current = current.copy(locationError = true, loadingLocations = false)
             }
         }
     }
@@ -232,7 +238,7 @@ internal class CatalogueController(
         val book = current.book ?: return
         val previous = current.holdings
         if (current.loadingCopies || previous?.more == false) return
-        val version = selection
+        val ticket = selectionRevision.next()
         val page = (previous?.page ?: 0) + 1
         current = current.copy(loadingCopies = true, copiesError = false)
         copiesJob = scope.launch {
@@ -242,7 +248,7 @@ internal class CatalogueController(
                 val request = JSONObject().put("page", page).put("rows", 50)
                     .put("entrance", JSONObject.NULL).put("recordId", id).put("isUnify", true)
                 val response = fetch("items", request)
-                if (version != selection) return@launch
+                if (!ticket.isActive) return@launch
                 val result = shelfPage(response, page, previous,
                     searchReportsNoCopies = book.opt("physicalCount")?.toString() == "0")
                 val groups = groupShelves(JSONArray(result.rows))
@@ -260,14 +266,14 @@ internal class CatalogueController(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (version == selection) current = current.copy(loadingCopies = false, copiesError = true)
+                if (ticket.isActive) current = current.copy(loadingCopies = false, copiesError = true)
             }
         }
     }
 
     fun back(): Boolean {
         if (current.book == null) return false
-        selection++
+        selectionRevision.invalidate()
         copiesJob?.cancel()
         current = current.copy(book = null, holdings = null, groups = emptyList(),
             loadingCopies = false, copiesError = false)

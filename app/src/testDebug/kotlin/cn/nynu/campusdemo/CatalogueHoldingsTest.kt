@@ -8,6 +8,11 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.SocketTimeoutException
+import cn.nynu.campusdemo.feature.library.BookQuery
+import cn.nynu.campusdemo.feature.library.CatalogueClient
+import cn.nynu.campusdemo.feature.library.CatalogueController
+import cn.nynu.campusdemo.feature.library.CatalogueRoute
+import cn.nynu.campusdemo.core.network.Http
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogueHoldingsTest {

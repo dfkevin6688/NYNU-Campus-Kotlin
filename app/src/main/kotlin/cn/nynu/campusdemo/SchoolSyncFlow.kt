@@ -11,6 +11,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.time.Instant
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleCalendar
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParseException
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParser
+import cn.nynu.campusdemo.common.ShapeGate
+import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
+import cn.nynu.campusdemo.feature.academic.standalonePageReader
 
 /** School sync: campus/portal entry, CAS credentials, session renewal, and academic reads. */
 internal class SchoolSyncFlow(

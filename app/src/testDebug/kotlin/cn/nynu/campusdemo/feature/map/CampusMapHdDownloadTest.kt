@@ -16,6 +16,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
 
 /** P0 1.6 高清扩展包客户端状态机：仅本地模拟响应与测试文件，不联网、不改服务器。 */
 class CampusMapHdDownloadTest {
@@ -737,7 +738,7 @@ class CampusMapHdDownloadTest {
     }
 
     @Test fun g14DeviceTokenFormatAndErrorParsingHelpers() {
-        val binding = cn.nynu.campusdemo.CatInstallationBinding.derive({ "fake1234" }, { "cn.nynu.campus" })
+        val binding = cn.nynu.campusdemo.feature.cats.CatInstallationBinding.derive({ "fake1234" }, { "cn.nynu.campus" })
         assertEquals(binding, HdAuthTokenProvider.deviceToken(binding))
         assertEquals(null, HdAuthTokenProvider.deviceToken(""))
         assertEquals(null, HdAuthTokenProvider.deviceToken("bearer-secret"))

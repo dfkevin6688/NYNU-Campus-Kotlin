@@ -10,6 +10,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.core.network.Http
 
 class HttpTest {
     private val read = "https://mock.invalid/find/homePage/getGroupCode"

@@ -1,6 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.water
 
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.campusZone
 
 private fun waterError(msg: String): JSONObject =
     JSONObject().put("code", -999).put("msg", msg)

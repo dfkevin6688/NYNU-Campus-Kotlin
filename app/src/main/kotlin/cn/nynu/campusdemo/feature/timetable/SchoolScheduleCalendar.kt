@@ -1,9 +1,13 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
+
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.core.model.campusZone
 
 import java.time.Instant
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.termKey
 
 /** Calendar metadata for a single timetable read, using the same instant for its date and week. */
 internal class SchoolScheduleCalendar private constructor(

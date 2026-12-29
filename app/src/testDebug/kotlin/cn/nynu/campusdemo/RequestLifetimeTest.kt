@@ -15,6 +15,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.core.request.CallScope
+import cn.nynu.campusdemo.core.request.OnceClose
+import cn.nynu.campusdemo.core.request.SingleFlight
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RequestLifetimeTest {

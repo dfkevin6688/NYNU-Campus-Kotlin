@@ -8,6 +8,7 @@ import java.util.function.Supplier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.HomeworkReadState
 
 /** Already-read homework pages and local result assembly. The host retains all navigation and authorization. */
 internal object HomeworkSyncReadback {

@@ -3,6 +3,8 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.CatNotesWindow
+import cn.nynu.campusdemo.feature.cats.NativeCatNotes
 
 class NativeCatNotesTest {
     private class Storage {

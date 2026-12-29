@@ -158,7 +158,7 @@ internal data class LaundryStoreState(
     val origin: LaundryStoreOrigin,
     val loading: Boolean = false,
     val loaded: Boolean = false,
-    val display: cn.nynu.campusdemo.LaundryAvailabilityView? = null,
+    val display: cn.nynu.campusdemo.feature.laundry.LaundryAvailabilityView? = null,
     val updatedAt: Long? = null,
     val issue: String? = null,
 )

@@ -9,6 +9,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.HomeworkCourseScope
+import cn.nynu.campusdemo.feature.learning.HomeworkCourseSelection
+import cn.nynu.campusdemo.feature.learning.HomeworkPortalAssignments
+import cn.nynu.campusdemo.feature.learning.HomeworkPortalCourses
+import cn.nynu.campusdemo.feature.learning.HomeworkReadState
 
 /** Chaoxing/learning sync: login state, verification panel, and homework reading. */
 internal class LearningSyncFlow(

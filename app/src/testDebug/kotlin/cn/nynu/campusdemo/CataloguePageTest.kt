@@ -4,6 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.library.EmptyPage
+import cn.nynu.campusdemo.feature.library.searchPage
+import cn.nynu.campusdemo.feature.library.classifyEmptyBatch
+import cn.nynu.campusdemo.feature.library.shelfPage
 
 class CataloguePageTest {
     private fun book(id: Int) = JSONObject().put("id", id).put("name", "book-$id")

@@ -1,11 +1,23 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import android.content.Context
 import androidx.room.withTransaction
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.AcademicCache
+import cn.nynu.campusdemo.BundledCampusDirectories
+import cn.nynu.campusdemo.CampusDb
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.timetable.SyncReply
+import cn.nynu.campusdemo.feature.trajectory.TraceRow
+import cn.nynu.campusdemo.core.model.campusDay
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.feature.trajectory.mergeTrace
+import cn.nynu.campusdemo.feature.trajectory.parseTrace
 
 internal enum class Academic(val title: String, val kind: String, val icon: String) {
     Grades("成绩查询", "grades", Glyph.chart),
@@ -77,13 +89,16 @@ internal fun bundledRoomPage(base: AcademicPage, snapshots: JSONObject): Academi
         building = "", type = "", room = ""), answer = null)
 }
 
-internal class AcademicRepository(private val app: Context) {
+internal class AcademicRepository(
+    private val app: Context,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : AcademicDataSource {
     private val db get() = CampusDb.get(app)
     // Never consult a formerly downloaded directory when opening or switching terms.
     private val roomSnapshots by lazy {
         BundledCampusDirectories.read(app.assets, BundledCampusDirectories.CLASSROOM)
     }
-    suspend fun load(owner: String, page: AcademicPage): AcademicPage = withContext(Dispatchers.IO) {
+    override suspend fun load(owner: String, page: AcademicPage): AcademicPage = withContext(io) {
         if (page.topic == Academic.Rooms) return@withContext bundledRoomPage(page, roomSnapshots)
         val cached = db.withTransaction {
             require(db.campus().session()?.owner == owner)
@@ -92,8 +107,8 @@ internal class AcademicRepository(private val app: Context) {
         if (cached == null) page else decodeAcademic(page, JSONObject(cached.payload)).copy(synced = cached.synced)
     }
 
-    suspend fun accept(owner: String, page: AcademicPage, reply: SyncReply, search: Boolean): AcademicPage =
-        withContext(Dispatchers.IO) {
+    override suspend fun accept(owner: String, page: AcademicPage, reply: SyncReply, search: Boolean): AcademicPage =
+        withContext(io) {
             val data = checkedAcademicData(owner, page.topic, reply)
             if (search) {
                 require(page.topic == Academic.Rooms)

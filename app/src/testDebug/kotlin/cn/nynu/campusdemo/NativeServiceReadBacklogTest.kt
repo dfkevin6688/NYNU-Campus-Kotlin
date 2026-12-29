@@ -7,6 +7,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.NativeServiceReadBacklog
+import cn.nynu.campusdemo.common.scheduledCampusRead
 
 class NativeServiceReadBacklogTest {
     private fun await(latch: CountDownLatch) = latch.await(3, TimeUnit.SECONDS)

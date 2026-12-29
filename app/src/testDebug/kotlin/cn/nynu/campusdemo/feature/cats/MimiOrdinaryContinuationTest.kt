@@ -2,6 +2,11 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.CatAlbumPager
+import cn.nynu.campusdemo.feature.cats.MimiFirstGalleryReply
+import cn.nynu.campusdemo.feature.cats.MimiOrdinaryContinuation
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
 
 class MimiOrdinaryContinuationTest {
     private data class Page(val reused: Int)

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.io.File
 import java.io.FileOutputStream
@@ -21,6 +21,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.common.thumbnailSignals
 
 /** Only the configured unauthenticated public media origin and the existing thumbnail layout. */
 internal class CatThumbnailPolicy(base: String) {

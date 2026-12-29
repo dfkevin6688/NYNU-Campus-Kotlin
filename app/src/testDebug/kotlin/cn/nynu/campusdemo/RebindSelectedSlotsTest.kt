@@ -3,6 +3,8 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import cn.nynu.campusdemo.common.SlotIdentity
+import cn.nynu.campusdemo.common.rebindSelectedSlots
 
 class RebindSelectedSlotsTest {
     private data class Metadata(val display: String, val slot: SlotIdentity)

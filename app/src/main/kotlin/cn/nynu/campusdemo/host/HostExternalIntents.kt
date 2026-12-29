@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import java.util.Locale
+import cn.nynu.campusdemo.feature.laundry.HostExternalAppHandoff
 
 /**
  * Kotlin host helpers extracted from MainActivity (host exit stage A): external-app targets and

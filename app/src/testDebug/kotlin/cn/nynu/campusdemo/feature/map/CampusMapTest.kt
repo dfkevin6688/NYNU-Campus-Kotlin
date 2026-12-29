@@ -1,6 +1,5 @@
 package cn.nynu.campusdemo.feature.map
 
-import cn.nynu.campusdemo.mappableRoomTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

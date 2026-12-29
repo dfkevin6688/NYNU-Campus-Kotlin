@@ -1,8 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
 
 import java.text.Normalizer
 import java.util.Locale
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.AssessmentMeta
+import cn.nynu.campusdemo.feature.academic.ecmaSchoolWhitespace
 
 internal data class TimetableAssessment(
     val code: String,

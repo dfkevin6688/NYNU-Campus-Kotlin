@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningVault
 
 /** Static JVM contract only: no Android, network, vault or WebView instance is invoked. */
 class AccountSyncWholeReplacementTest {

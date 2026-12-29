@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
+import cn.nynu.campusdemo.feature.timetable.Occurrence
 
 internal data class SlotIdentity(
     val week: Int,

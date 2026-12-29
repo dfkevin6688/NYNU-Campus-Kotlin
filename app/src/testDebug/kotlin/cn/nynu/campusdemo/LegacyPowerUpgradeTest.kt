@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.power.MeterCache
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerPoint
 
 /**
  * Synthetic fixture shaped like the three WebView keys written by v0.6.1's power page.

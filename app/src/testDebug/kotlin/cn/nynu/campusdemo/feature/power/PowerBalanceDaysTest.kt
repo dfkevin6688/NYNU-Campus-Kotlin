@@ -3,6 +3,14 @@ package cn.nynu.campusdemo
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
+import cn.nynu.campusdemo.feature.power.POWER_USAGE_WINDOW_MS
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerLedgerView
+import cn.nynu.campusdemo.feature.power.PowerPoint
+import cn.nynu.campusdemo.feature.power.powerBalanceDays
+import cn.nynu.campusdemo.feature.power.dormLightsOn
+import cn.nynu.campusdemo.feature.power.recentPowerUsage
+import cn.nynu.campusdemo.feature.power.powerUsageQueue
 
 class PowerBalanceDaysTest {
     private fun at(time: String) = Instant.parse(time).toEpochMilli()

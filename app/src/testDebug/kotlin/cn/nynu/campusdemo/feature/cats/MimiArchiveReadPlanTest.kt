@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiArchiveReadPlan
+import cn.nynu.campusdemo.feature.cats.catGalleryMerge
 
 class MimiArchiveReadPlanTest {
     private fun row(id: String, key: String = id) = listOf(id,"thumb-$key","browse-$key")

@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.power.PowerReadContract
 
 class PowerOfficialWireTest {
     private val params = PowerReadContract.normalize("read", """{"areaId":"1","buildId":"2","roomId":"123"}""")

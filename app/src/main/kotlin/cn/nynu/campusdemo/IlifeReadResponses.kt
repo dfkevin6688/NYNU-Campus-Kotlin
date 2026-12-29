@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo
 
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.water.WaterReadSnapshot
 
 /** Existing app-owned read result mapping. The caller still owns the session, request and UI thread. */
 internal object IlifeReadResponses {

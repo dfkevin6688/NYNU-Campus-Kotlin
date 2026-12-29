@@ -9,6 +9,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.home.plan
 
 class DailyPlanTest {
 

@@ -11,6 +11,8 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.roundToInt
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.feature.power.powerAmount
 
 internal data class PanelSize(val width: Int, val height: Int) {
     val tall get() = height >= 110

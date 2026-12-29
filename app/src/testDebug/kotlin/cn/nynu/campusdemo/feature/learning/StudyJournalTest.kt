@@ -7,6 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.JournalFilter
+import cn.nynu.campusdemo.feature.learning.JournalGroup
+import cn.nynu.campusdemo.common.renderTaskDashboard
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.learning.studyJournal
+import cn.nynu.campusdemo.feature.home.remaining
+import cn.nynu.campusdemo.feature.home.homeTaskSummary
 
 class StudyJournalTest {
     private fun time(value: String) = LocalDateTime.parse(value).atZone(campusZone).toInstant().toEpochMilli()

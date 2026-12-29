@@ -3,6 +3,12 @@ package cn.nynu.campusdemo
 import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.home.Climate
+import cn.nynu.campusdemo.feature.home.ClimateEditOutcome
+import cn.nynu.campusdemo.feature.home.ClimateFrameQueue
+import cn.nynu.campusdemo.feature.home.ClimateSendOutcome
+import cn.nynu.campusdemo.feature.home.offerClimateEdit
+import cn.nynu.campusdemo.feature.home.sendClimateFrame
 
 class ClimateFrameQueueTest {
     @Test fun openingOrTappingWithoutAnEmitterLeavesNativeSettingsAndQueueUnchanged() {

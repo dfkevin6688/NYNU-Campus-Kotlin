@@ -1,6 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import java.time.Instant
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.timetable.conflicts
 
 internal fun courseCountdown(minutes: Int): String {
     if (minutes <= 0) return "正在上课"

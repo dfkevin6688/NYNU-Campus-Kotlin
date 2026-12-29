@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -15,6 +15,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
 
 /** Same on-disk format and platform-keystore aliases as the Java maintenance variant. */
 internal class LearningVault @JvmOverloads constructor(context: Context, type: String = "learning") {

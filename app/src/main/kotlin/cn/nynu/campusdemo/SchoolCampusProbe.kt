@@ -9,6 +9,7 @@ import android.os.SystemClock
 import java.io.IOException
 import java.net.CookieHandler
 import java.util.concurrent.atomic.AtomicBoolean
+import cn.nynu.campusdemo.core.network.Http
 
 /** Existing physical-network hints and bounded anonymous reachability; does not authenticate. */
 internal class SchoolCampusProbe(private val campusRoot: String) {

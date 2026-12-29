@@ -1,13 +1,42 @@
 package cn.nynu.campusdemo
 
 import android.content.Context
-import cn.nynu.campusdemo.feature.laundry.*
+import cn.nynu.campusdemo.feature.laundry.HOME_LAUNDRY_TTL
+import cn.nynu.campusdemo.feature.laundry.LaundryServiceWindow
+import cn.nynu.campusdemo.feature.laundry.UjingFavoritesStore
+import cn.nynu.campusdemo.feature.laundry.UjingSessionRules
+import cn.nynu.campusdemo.feature.laundry.decodeLaundryLegacyFavorites
+import cn.nynu.campusdemo.feature.laundry.widgetKey
 import cn.nynu.campusdemo.feature.power.displayLabel
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cn.nynu.campusdemo.feature.learning.JournalGroup
+import cn.nynu.campusdemo.feature.learning.LEARNING_CACHE
+import cn.nynu.campusdemo.feature.learning.LEARNING_IDENTITY_LEASE
+import cn.nynu.campusdemo.feature.learning.LEARNING_PRINCIPAL
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.power.MeterCache
+import cn.nynu.campusdemo.feature.power.NativeDormBinding
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerLedgerView
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.learning.studyJournal
+import cn.nynu.campusdemo.feature.home.homeTaskSummary
+import cn.nynu.campusdemo.feature.power.powerTime
+import cn.nynu.campusdemo.feature.home.homeWaterTotals
+import cn.nynu.campusdemo.feature.power.nativeDormScope
+import cn.nynu.campusdemo.feature.power.recentPowerUsage
+import cn.nynu.campusdemo.feature.power.powerAmount
+import cn.nynu.campusdemo.feature.power.powerBalanceDays
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.home.washerCountdown
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.feature.learning.localLearningDashboard
+import cn.nynu.campusdemo.feature.learning.learningLoginPending
+import cn.nynu.campusdemo.feature.learning.activeLearningTerm
 
 internal data class WidgetContent(
     val heading: String, val title: String, val detail: String = "", val note: String = "",

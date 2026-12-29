@@ -5,6 +5,17 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiDetailFit
+import cn.nynu.campusdemo.feature.cats.MimiNativePanelTarget
+import cn.nynu.campusdemo.feature.cats.MimiPanelCat
+import cn.nynu.campusdemo.feature.cats.parseDetailMetadata
+import cn.nynu.campusdemo.feature.cats.formatAlbumCountLabel
+import cn.nynu.campusdemo.feature.cats.classifyDetailControls
+import cn.nynu.campusdemo.feature.cats.mimiDetailVoteLabel
+import cn.nynu.campusdemo.feature.cats.mimiDetailFit
+import cn.nynu.campusdemo.feature.cats.mimiReportedCount
+import cn.nynu.campusdemo.feature.cats.mimiUsesWorkspace
+import cn.nynu.campusdemo.feature.cats.parseTileBadges
 
 class CatServicePageModelTest {
     @Test

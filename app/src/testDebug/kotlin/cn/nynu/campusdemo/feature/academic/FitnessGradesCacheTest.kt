@@ -3,6 +3,10 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.FitnessItem
+import cn.nynu.campusdemo.feature.academic.FitnessResult
+import cn.nynu.campusdemo.feature.academic.decodeFitnessCache
+import cn.nynu.campusdemo.feature.academic.encodeFitnessCache
 
 class FitnessGradesCacheTest {
     private val scores = FitnessResult.Scores(

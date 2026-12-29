@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import java.net.URI
 import java.net.URISyntaxException

@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.laundryOrder
 
 class LaundryOrderTest {
     private fun json(vararg pairs: Pair<String, Any>): JSONObject =

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -31,6 +31,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.RoomStore
+import cn.nynu.campusdemo.feature.home.Scene
 
 internal data class FitnessToolbarAction(
     val label: String,

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.*
@@ -18,6 +18,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.time.format.DateTimeFormatter
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.designsystem.SceneArtImage
 
 @Composable
 internal fun HomeLandscape(scene: Scene, plan: DailyPlan, artHeight: Dp, editing: Boolean,

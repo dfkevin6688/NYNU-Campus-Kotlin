@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.feedback
+import cn.nynu.campusdemo.R
 
 import android.app.Application
 import android.net.Uri
@@ -18,6 +19,9 @@ import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.UUID
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.feature.cats.readFeedbackUploadImage
 
 internal data class FeedbackState(
     val busy: Boolean = false,

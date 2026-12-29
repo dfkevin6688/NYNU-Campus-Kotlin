@@ -6,6 +6,10 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import cn.nynu.campusdemo.feature.home.utilityProjection
+import cn.nynu.campusdemo.feature.laundry.laundryStores
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.water.waterDaily
 
 class UtilityProjectionTest {
     @Test fun onlyReadModelsInTheirOwnModule() {

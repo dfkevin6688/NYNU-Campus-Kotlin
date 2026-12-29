@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.home.Climate
 
 class ClimateRestoreTest {
     @Test

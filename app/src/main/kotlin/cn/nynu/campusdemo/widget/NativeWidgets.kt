@@ -5,6 +5,8 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.home.lessonMinutes
 
 private val SH_OFFSET = ZoneId.of("Asia/Shanghai")
 private val TIME_SEP = Regex("\\s*[–\\-~～至]\\s*")

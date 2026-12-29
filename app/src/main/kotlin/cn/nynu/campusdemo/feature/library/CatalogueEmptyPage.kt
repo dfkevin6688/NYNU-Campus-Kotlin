@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 
 /** An explicit zero-result search is a real snapshot, not a failed or missing cache. */

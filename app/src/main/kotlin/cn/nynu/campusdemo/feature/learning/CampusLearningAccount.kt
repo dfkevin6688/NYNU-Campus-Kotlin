@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.view.View
 import android.widget.FrameLayout
@@ -22,6 +22,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.UUID
+import cn.nynu.campusdemo.CampusActivity
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.core.model.campusDay
 
 /**
  * 「我的 → 学习通账号」底部菜单的宿主控制器。

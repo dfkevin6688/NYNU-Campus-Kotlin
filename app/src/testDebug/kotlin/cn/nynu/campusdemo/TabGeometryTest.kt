@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.designsystem.TabGeometry
 
 class TabGeometryTest {
 

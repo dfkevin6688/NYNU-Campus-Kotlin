@@ -6,6 +6,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.NativeServiceReadBacklog
+import cn.nynu.campusdemo.common.ownsLibraryReadPrincipal
 
 class NativeReadOwnershipTest {
     @Test fun libraryReadRejectsForeignOrMissingSavedPrincipalWithoutChangingEither() {

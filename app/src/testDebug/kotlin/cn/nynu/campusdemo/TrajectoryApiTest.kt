@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.trajectory.TrajectoryReply
+import cn.nynu.campusdemo.feature.trajectory.decodeTrajectoryPayload
 
 class TrajectoryApiTest {
     private fun record(

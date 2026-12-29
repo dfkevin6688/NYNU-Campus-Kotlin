@@ -2,6 +2,8 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiFirstGalleryReply
+import cn.nynu.campusdemo.feature.cats.MimiOrdinaryGalleryCompletion
 
 class MimiOrdinaryGalleryCompletionTest {
     private data class Page(val reused: Int)

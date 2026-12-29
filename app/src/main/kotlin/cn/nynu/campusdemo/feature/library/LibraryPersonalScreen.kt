@@ -54,8 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.nynu.campusdemo.CampusServiceBar
 import cn.nynu.campusdemo.CampusServiceAction
-import cn.nynu.campusdemo.campusZone
-import cn.nynu.campusdemo.rememberResumedNow
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.common.rememberResumedNow
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.delay

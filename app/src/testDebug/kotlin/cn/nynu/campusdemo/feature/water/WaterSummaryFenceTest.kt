@@ -1,6 +1,6 @@
 package cn.nynu.campusdemo.feature.water
 
-import cn.nynu.campusdemo.ExitFence
+import cn.nynu.campusdemo.common.ExitFence
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

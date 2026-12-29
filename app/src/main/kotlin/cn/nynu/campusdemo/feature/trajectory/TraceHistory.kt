@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.trajectory
 
 import java.time.LocalDate
 import java.time.YearMonth

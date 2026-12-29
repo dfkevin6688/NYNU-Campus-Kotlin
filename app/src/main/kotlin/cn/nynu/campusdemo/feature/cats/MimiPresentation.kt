@@ -1,5 +1,5 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -27,6 +27,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import cn.nynu.campusdemo.designsystem.CampusAnchoredOverflow
+import cn.nynu.campusdemo.designsystem.CatImage
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
 
 private const val detailStar = "M12 3L14.8 8.5L21 9.4L16.5 13.8L17.6 20L12 17L6.4 20L7.5 13.8L3 9.4L9.2 8.5Z"
 private const val detailCheck = "M5 12L9 16L19 6"

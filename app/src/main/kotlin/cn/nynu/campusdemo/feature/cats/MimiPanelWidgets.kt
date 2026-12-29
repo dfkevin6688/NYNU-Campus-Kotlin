@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -38,6 +38,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
 
 @Composable
 internal fun PanelEmpty(icon: String, label: String, detail: String) {

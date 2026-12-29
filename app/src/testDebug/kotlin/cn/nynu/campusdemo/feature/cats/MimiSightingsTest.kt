@@ -10,6 +10,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiPublicSighting
+import cn.nynu.campusdemo.feature.cats.MimiSightingsArea
+import cn.nynu.campusdemo.feature.cats.MimiSightingsHistory
+import cn.nynu.campusdemo.feature.cats.MimiSightingsPage
+import cn.nynu.campusdemo.feature.cats.MimiSightingsSummary
+import cn.nynu.campusdemo.feature.cats.mimiDetailSightings
+import cn.nynu.campusdemo.feature.cats.mimiSightingAreaLabel
+import cn.nynu.campusdemo.feature.cats.mimiSightingLatestLabel
+import cn.nynu.campusdemo.feature.cats.mimiSightingsPage
+import cn.nynu.campusdemo.feature.cats.mimiSightingHistoryDays
+import cn.nynu.campusdemo.feature.cats.mimiSightingsRequest
+import cn.nynu.campusdemo.feature.cats.mimiPublicAreaRegion
+import cn.nynu.campusdemo.feature.cats.mimiCapturedAt
+import cn.nynu.campusdemo.feature.cats.mimiCapturedDateBeijing
 
 class MimiSightingsTest {
     private fun row(date: String, area: String) = JSONObject().put("date", date).put("area", area)

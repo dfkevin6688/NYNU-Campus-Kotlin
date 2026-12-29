@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.designsystem
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
@@ -13,6 +13,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withPermit
+import cn.nynu.campusdemo.CampusAppearance
+import cn.nynu.campusdemo.CampusServicePalette
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.common.ImageCacheRegistry
+import cn.nynu.campusdemo.common.ImageMemoryCache
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.campusServiceDarkMode
+import cn.nynu.campusdemo.serviceValue
+import cn.nynu.campusdemo.common.thumbnailSignals
+import cn.nynu.campusdemo.feature.cats.catThumbnailDigest
 
 /** App-layer preference read: keeps [ServiceTheme] free of the raw appearance string mapping. */
 @Composable

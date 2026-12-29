@@ -4,6 +4,8 @@ import org.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.water.waterDaily
 
 class WaterDailyTest {
     private val day = LocalDate.of(2024, 1, 15); private val start = day.atStartOfDay(campusZone).toInstant().toEpochMilli(); private val next = day.plusDays(1).atStartOfDay(campusZone).toInstant().toEpochMilli()

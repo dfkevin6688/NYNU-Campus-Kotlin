@@ -7,6 +7,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.FavoriteKey
+import cn.nynu.campusdemo.feature.laundry.FavoriteKind
+import cn.nynu.campusdemo.feature.laundry.FavoriteLine
+import cn.nynu.campusdemo.feature.laundry.laundryFavoriteShelf
+import cn.nynu.campusdemo.feature.cats.label
+import cn.nynu.campusdemo.feature.laundry.sameLaundryFavoriteSelection
 
 class LaundryFavoriteShelfTest {
     private fun washer(id: String, place: String, storeId: String = "", status: String? = null) = JSONObject()

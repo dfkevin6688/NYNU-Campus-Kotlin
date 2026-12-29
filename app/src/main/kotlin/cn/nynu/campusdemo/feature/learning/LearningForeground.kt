@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -19,6 +19,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.coroutines.resume
+import cn.nynu.campusdemo.AccountSync
+import cn.nynu.campusdemo.CampusActivity
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.CampusViewModel
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.core.model.campusDay
 
 private object AppLearningWindow : DefaultLifecycleObserver {
     val gate = LearningWindow()

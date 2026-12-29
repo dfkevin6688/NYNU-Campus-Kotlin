@@ -5,6 +5,8 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import cn.nynu.campusdemo.feature.water.waterBillDetail
+import cn.nynu.campusdemo.feature.home.utilityProjection
 
 class WaterBillViewTest {
     private fun rows(input: JSONObject): Map<String, String> {

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.net.HttpURLConnection
 import java.net.URL
+import cn.nynu.campusdemo.common.ImageCacheRegistry
+import cn.nynu.campusdemo.common.ImageMemoryCache
 
 /**
  * Public catalogue cover (duxiu cover URL from the existing `covers` op).

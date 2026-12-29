@@ -7,15 +7,64 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.academic.AcademicDataSource
+import cn.nynu.campusdemo.feature.academic.AcademicPage
+import cn.nynu.campusdemo.feature.timetable.CampusRecovery
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.home.Desktop
+import cn.nynu.campusdemo.common.ExitWrites
+import cn.nynu.campusdemo.feature.home.HomePreferences
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.feature.academic.RoomFilter
+import cn.nynu.campusdemo.feature.timetable.ScheduleRepository
+import cn.nynu.campusdemo.feature.academic.SchoolGateway
+import cn.nynu.campusdemo.feature.academic.SchoolSyncGateway
+import cn.nynu.campusdemo.host.AppDependencies
+import cn.nynu.campusdemo.feature.timetable.SyncReply
+import cn.nynu.campusdemo.common.clearNativeIdentity
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.feature.learning.refreshAssessmentRules
+import cn.nynu.campusdemo.core.model.termKey
+import cn.nynu.campusdemo.feature.academic.academicPage
+import cn.nynu.campusdemo.feature.academic.roomQuery
+import cn.nynu.campusdemo.feature.timetable.withStudyPlan
+import cn.nynu.campusdemo.feature.timetable.dispatchCampusRecovery
 
-internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
-    private val repository = ScheduleRepository(RoomStore(app))
-    private val academics = AcademicRepository(app)
+internal class CampusViewModel(
+    app: Application,
+    private val repository: ScheduleRepository,
+    private val academics: AcademicDataSource,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val computation: CoroutineDispatcher = Dispatchers.Default,
+    private val persistAccountHistory: suspend (active: String, remove: String) -> List<String> =
+        { active, remove -> EncryptedAccountHistory.update(app, active, remove) },
+) : AndroidViewModel(app) {
+    companion object {
+        /** Explicit factory: keeps reflection-based AndroidViewModel construction out of the host. */
+        fun factory(deps: AppDependencies): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                CampusViewModel(
+                    deps.application,
+                    deps.scheduleRepository,
+                    deps.academicDataSource,
+                    deps.ioDispatcher,
+                    deps.computationDispatcher,
+                )
+            }
+        }
+    }
     private val mutable = MutableStateFlow(CampusState())
     val state = mutable.asStateFlow()
     private var generation = 0L
@@ -30,7 +79,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val widgets = Dispatchers.IO.limitedParallelism(1)
+    private val widgets = io.limitedParallelism(1)
     private fun publishWidget(state: CampusState) {
         if (state.login == LoginState.ReadFailure || state.login == LoginState.Restoring) return
         val revision = NativeExit.gate.revision
@@ -53,7 +102,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private suspend fun updateHistory(owner: String, remove: String = ""): Boolean = try {
-        accounts = EncryptedAccountHistory.update(getApplication(), owner, remove)
+        accounts = persistAccountHistory(owner, remove)
         true
     } catch (e: CancellationException) { throw e }
       catch (_: Exception) {
@@ -81,7 +130,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         val id = ++generation
         mutable.value = CampusState()
         viewModelScope.launch {
-            if (withContext(Dispatchers.IO) { NativeExit.blocked(getApplication<Application>()) }) {
+            if (withContext(io) { NativeExit.blocked(getApplication<Application>()) }) {
                 if (id == generation) mutable.value = CampusState(LoginState.ReadFailure,
                     message = "退出未完成，请重试清理本机登录信息。", recovery = CampusRecovery.RetryLogout)
                 return@launch
@@ -131,7 +180,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
     var homeDesktop by mutableStateOf<Desktop?>(null)
         private set
 
-    private suspend fun readStatus() = withContext(Dispatchers.IO) {
+    private suspend fun readStatus() = withContext(io) {
         LearningVault(getApplication<Application>(), "school").status()
     }
 
@@ -141,7 +190,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         val id = ++generation
         mutable.value = old.copy(progress = "正在更新本机登录设置", message = "")
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(io) {
                 val vault = LearningVault(getApplication<Application>(), "school")
                 if (enable) vault.enableRemember() else vault.forget()
             }
@@ -153,7 +202,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun sync(gateway: SchoolGateway, owner: String, secret: String, remember: Boolean, sessionOnly: Boolean = false) {
+    fun sync(gateway: SchoolSyncGateway, owner: String, secret: String, remember: Boolean, sessionOnly: Boolean = false) {
         val old = mutable.value
         if (old.busy || NativeExit.blocked(getApplication<Application>()) || !validOwner(owner) ||
             (old.session.owner.isNotEmpty() && !owner.equals(old.session.owner, true))) return
@@ -271,7 +320,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
                 if (pageId != pageGeneration || accountId != generation) return@launchWrite
                 val base = mutable.value.schedule
                 val updated = if (next.plan != null && next.issue.isEmpty() && base != null) {
-                    withContext(Dispatchers.Default) { base.withStudyPlan(next.plan, next.synced) }
+                    withContext(computation) { base.withStudyPlan(next.plan, next.synced) }
                         .takeUnless { it === base }
                 } else null
                 if (pageId == pageGeneration && accountId == generation) {
@@ -303,7 +352,7 @@ internal class CampusViewModel(app: Application) : AndroidViewModel(app) {
         dispatchCampusRecovery(mutable.value, { logout(gateway) }, { restore() })
     }
 
-    fun logout(gateway: SchoolGateway, nextLogin: String = "") {
+    fun logout(gateway: SchoolSyncGateway, nextLogin: String = "") {
         val ticket = NativeExit.gate.begin() ?: return
         pageLoad?.cancel()
         val writes = pendingWrites.snapshot()

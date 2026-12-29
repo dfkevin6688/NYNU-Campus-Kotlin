@@ -9,6 +9,10 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import java.util.function.BooleanSupplier
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.LEARNING_IDENTITY_LEASE
+import cn.nynu.campusdemo.feature.learning.LEARNING_PRINCIPAL
+import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
+import cn.nynu.campusdemo.feature.learning.learningSavedOwnerAllowed
 
 /**
  * Shared configuration and runtime facilities for the one active [SyncFlow].

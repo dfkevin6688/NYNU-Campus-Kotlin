@@ -3,6 +3,12 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.MimiOldViewerFrame
+import cn.nynu.campusdemo.feature.cats.MimiOldViewerPaging
+import cn.nynu.campusdemo.feature.cats.MimiOrdinaryLikeCompletion
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
+import cn.nynu.campusdemo.feature.cats.PublicAlbumPhoto
 
 class MimiOrdinaryLikeCompletionTest {
     private class Page

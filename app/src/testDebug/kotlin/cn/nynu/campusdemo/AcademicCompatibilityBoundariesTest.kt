@@ -6,6 +6,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.timetable.ScheduleDecoder
+import cn.nynu.campusdemo.feature.timetable.SchoolScheduleCalendar
+import cn.nynu.campusdemo.feature.learning.activeLearningTerm
 
 class AcademicCompatibilityBoundariesTest {
     @Test fun schoolReadUsesShanghaiDateAndMatchesThePortalSemesterIndex() {

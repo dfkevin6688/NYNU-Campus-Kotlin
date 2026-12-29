@@ -2,6 +2,8 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.RoomWeekBand
+import cn.nynu.campusdemo.feature.academic.roomWeekBands
 
 class RoomWeekBandsTest {
     @Test fun mergesInEachDaySeparately() {

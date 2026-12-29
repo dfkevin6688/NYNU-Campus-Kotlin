@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -57,6 +57,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import cn.nynu.campusdemo.designsystem.CatImage
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
 
 internal const val PUBLIC_VIEWER_MIN_SCALE = 1f
 internal const val PUBLIC_VIEWER_MAX_SCALE = 4f

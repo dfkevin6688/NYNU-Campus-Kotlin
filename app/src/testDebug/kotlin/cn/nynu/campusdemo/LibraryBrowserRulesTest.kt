@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import java.io.ByteArrayInputStream
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.library.LibraryBrowserAddress
+import cn.nynu.campusdemo.feature.library.LibraryBrowserRules
+import cn.nynu.campusdemo.feature.library.readLibraryResource
 
 class LibraryBrowserRulesTest {
     private val hosts = listOf("authserver.nynu.edu.cn", "mfindnynu.libsp.cn", "findnynu.libsp.cn",

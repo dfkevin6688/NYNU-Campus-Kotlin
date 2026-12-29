@@ -3,6 +3,11 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.home.CampusDirectory
+import cn.nynu.campusdemo.feature.home.Climate
+import cn.nynu.campusdemo.feature.home.Tile
+import cn.nynu.campusdemo.feature.home.campusQuickIds
 
 class CampusDirectoryTest {
     private val pages = mutableListOf<Academic>()

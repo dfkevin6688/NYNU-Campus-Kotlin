@@ -168,7 +168,7 @@ internal fun NavigationPanel(
                 onClick = { showDebug = !showDebug }, modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
-                Mark(if (showDebug) mapChevronUp else mapChevronDown, 15.dp)
+                Mark(if (showDebug) Glyph.chevronUp else Glyph.chevronDown, 15.dp)
                 Spacer(Modifier.width(6.dp))
                 Text(if (showDebug) "收起调试" else "路线调试", style = MaterialTheme.typography.labelMedium)
             }

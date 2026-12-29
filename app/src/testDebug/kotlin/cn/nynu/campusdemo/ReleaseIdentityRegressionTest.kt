@@ -4,6 +4,7 @@ import cn.nynu.campusdemo.feature.laundry.currentLaundryOrder
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.learningIdentityConnected
 
 class ReleaseIdentityRegressionTest {
     @Test fun sameCampusAndTermDoNotProveLearningAccountOwnership() {

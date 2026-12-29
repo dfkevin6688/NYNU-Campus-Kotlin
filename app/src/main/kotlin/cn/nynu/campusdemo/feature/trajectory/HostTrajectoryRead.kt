@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.trajectory
 
 import java.util.function.Consumer
 import org.json.JSONObject

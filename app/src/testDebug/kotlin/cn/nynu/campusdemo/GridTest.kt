@@ -2,6 +2,9 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.gridGroups
+import cn.nynu.campusdemo.feature.timetable.weekBadge
 
 class GridTest {
     private fun occ(week: Int, day: Int, start: Int, length: Int, name: String = "k") =

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.trajectory
 
 import android.os.Handler
 import android.os.Looper
@@ -6,6 +6,7 @@ import java.util.function.BiConsumer
 import java.util.regex.Pattern
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.network.Http
 
 /** Reads the ehall trajectory card over HTTPS using the WebView's session. */
 internal class TrajectoryApi private constructor() {

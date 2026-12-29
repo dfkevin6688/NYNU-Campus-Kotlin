@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.NativeDormBinding
-import cn.nynu.campusdemo.campusZone
+import cn.nynu.campusdemo.core.model.campusZone
 import java.time.LocalDateTime
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

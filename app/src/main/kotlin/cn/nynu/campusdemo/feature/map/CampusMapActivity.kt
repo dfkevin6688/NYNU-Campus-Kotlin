@@ -14,8 +14,8 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import cn.nynu.campusdemo.CampusServiceEntrance
-import cn.nynu.campusdemo.CampusWindowTheme
-import cn.nynu.campusdemo.ServiceTheme
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.designsystem.ServiceTheme
 import cn.nynu.campusdemo.suppressCampusCloseTransition
 
 /**

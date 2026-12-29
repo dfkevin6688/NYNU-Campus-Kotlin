@@ -1,5 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
+import cn.nynu.campusdemo.designsystem.CampusDisclosureMark
+import cn.nynu.campusdemo.designsystem.campusDisclosureTween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -26,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.feature.home.Scene
 
 internal data class GradeRow(
     val term: String,
@@ -222,14 +226,14 @@ private fun GradeItem(row: GradeRow, beforeToggle: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            AcademicDisclosureMark(expanded, 17.dp)
+            CampusDisclosureMark(expanded, 17.dp)
         }
         if (row.grade.length > 5) Text("成绩 ${row.grade}", color = colors.primary,
             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(academicDisclosureTween(), expandFrom = Alignment.Top) + fadeIn(academicDisclosureTween()),
-            exit = shrinkVertically(academicDisclosureTween(), shrinkTowards = Alignment.Top) + fadeOut(academicDisclosureTween()),
+            enter = expandVertically(campusDisclosureTween(), expandFrom = Alignment.Top) + fadeIn(campusDisclosureTween()),
+            exit = shrinkVertically(campusDisclosureTween(), shrinkTowards = Alignment.Top) + fadeOut(campusDisclosureTween()),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HorizontalDivider(color = colors.onSurface.copy(alpha = .09f))

@@ -1,6 +1,6 @@
 package cn.nynu.campusdemo.feature.water
 
-import cn.nynu.campusdemo.Http
+import cn.nynu.campusdemo.core.network.Http
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId

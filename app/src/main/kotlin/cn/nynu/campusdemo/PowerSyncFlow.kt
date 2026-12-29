@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.power.PowerReadContract
 
 /** Electricity sync: official power page, school ticket renewal, and the power reader. */
 internal class PowerSyncFlow(

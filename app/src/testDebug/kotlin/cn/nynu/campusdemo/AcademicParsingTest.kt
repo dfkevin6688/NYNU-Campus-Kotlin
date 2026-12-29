@@ -8,6 +8,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Assert.assertThrows
+import cn.nynu.campusdemo.feature.academic.GradeRow
+import cn.nynu.campusdemo.feature.academic.PlanRow
+import cn.nynu.campusdemo.feature.academic.StudyPlan
+import cn.nynu.campusdemo.feature.academic.parseGrades
+import cn.nynu.campusdemo.feature.academic.gradeMean
+import cn.nynu.campusdemo.feature.academic.parsePlan
+import cn.nynu.campusdemo.feature.academic.normalizePlanDirection
+import cn.nynu.campusdemo.feature.academic.referenceTerms
 
 class AcademicParsingTest {
 

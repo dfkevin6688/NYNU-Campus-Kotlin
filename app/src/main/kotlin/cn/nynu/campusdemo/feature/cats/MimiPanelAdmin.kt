@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.Mark
 
 @Composable
 internal fun PanelTag(target: MimiNativePanelTarget.Tag, cats: List<MimiPanelCat>, state: PanelWork,

@@ -4,6 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiCatalogueBasis
+import cn.nynu.campusdemo.feature.cats.MimiCatalogueUpdates
+import cn.nynu.campusdemo.feature.cats.MimiFullCatalogueAdmission
+import cn.nynu.campusdemo.feature.cats.NativeCatCatalogCache
 
 class MimiCatalogueUpdatesTest {
     private val alpha = "a".repeat(24)

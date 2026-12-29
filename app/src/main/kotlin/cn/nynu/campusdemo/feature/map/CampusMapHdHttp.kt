@@ -2,9 +2,9 @@ package cn.nynu.campusdemo.feature.map
 
 import android.content.Context
 import cn.nynu.campusdemo.CampusNetworkContract
-import cn.nynu.campusdemo.CatInstallationBinding
-import cn.nynu.campusdemo.ClientHeaders
-import cn.nynu.campusdemo.Http
+import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException

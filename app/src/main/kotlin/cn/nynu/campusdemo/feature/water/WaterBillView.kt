@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.water
 
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.campusZone
 
 private val waterBillClock = DateTimeFormatter.ofPattern("yyyy/M/d HH:mm:ss", Locale.ROOT).withZone(campusZone)
 

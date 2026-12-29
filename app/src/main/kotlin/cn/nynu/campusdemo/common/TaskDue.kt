@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import org.json.JSONObject
 import java.text.Normalizer
@@ -11,6 +11,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.core.model.campusZone
 
 internal data class TaskDue(
     val endAt: Long?,

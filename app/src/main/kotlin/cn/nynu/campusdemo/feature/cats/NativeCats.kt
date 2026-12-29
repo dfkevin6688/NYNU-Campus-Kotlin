@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -60,6 +60,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import cn.nynu.campusdemo.designsystem.CampusAnchoredOverflow
+import cn.nynu.campusdemo.designsystem.CampusOverflowAction
+import cn.nynu.campusdemo.CampusServiceAction
+import cn.nynu.campusdemo.CampusServiceBar
+import cn.nynu.campusdemo.CampusServiceCard
+import cn.nynu.campusdemo.designsystem.CatImage
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
 
 private const val mimiSearchGlyph = "M10.5 3.5A7 7 0 1 0 10.5 17.5A7 7 0 1 0 10.5 3.5M16 16L21 21"
 private const val mimiClearGlyph = "M6 6L18 18M18 6L6 18"
@@ -160,16 +168,16 @@ internal fun NativeCats(
                     CampusAnchoredOverflow("更多") { close ->
                         Column(Modifier.widthIn(min = 184.dp).width(IntrinsicSize.Max).padding(horizontal = 6.dp)) {
                             if (onRefreshLocal != null) {
-                                MimiAction(if (refreshing) "刷新中…" else "刷新", mimiRefreshGlyph,
+                                CampusOverflowAction(if (refreshing) "刷新中…" else "刷新", mimiRefreshGlyph,
                                     enabled = !refreshing) { close(); onRefreshLocal() }
                             }
-                            MimiAction("更多说明", Glyph.book, enabled = actionsReady) {
+                            CampusOverflowAction("更多说明", Glyph.book, enabled = actionsReady) {
                                 close(); action("more")
                             }
                             if (onOpenComplete != null) {
                                 HorizontalDivider(Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     color = colors.primary.copy(.12f))
-                                MimiAction("完整功能", Glyph.tasks) {
+                                CampusOverflowAction("完整功能", Glyph.tasks) {
                                     close(); onOpenComplete()
                                 }
                             }
@@ -358,7 +366,7 @@ private fun MimiFilters(active: String, select: (String) -> Unit) {
                     focus.clearFocus()
                     expanded = !expanded
                 }.semantics { stateDescription = if (expanded) "已展开" else "已收起" },
-                arrow = if (expanded) "M6 15L12 9L18 15" else "M6 9L12 15L18 9")
+                arrow = if (expanded) Glyph.chevronUp else Glyph.chevronDown)
         }
         if (expanded) {
             Row(Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(16.dp)).background(colors.surface)) {
@@ -383,31 +391,6 @@ private fun MimiFilterLabel(label: String, selected: Boolean, modifier: Modifier
             if (arrow != null) Mark(arrow, 16.dp, ink)
         }
         if (selected) Spacer(Modifier.align(Alignment.BottomCenter).size(24.dp, 3.dp).background(ink, CircleShape))
-    }
-}
-
-@Composable
-private fun MimiAction(
-    label: String,
-    icon: String,
-    enabled: Boolean = true,
-    action: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val ink = colors.primary.copy(alpha = if (enabled) 1f else .45f)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(15.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = action)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-    ) {
-        Box(Modifier.size(30.dp).background(colors.primary.copy(.09f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center) {
-            Mark(icon, 18.dp, ink)
-        }
-        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-            color = colors.onSurface.copy(alpha = if (enabled) 1f else .45f))
     }
 }
 

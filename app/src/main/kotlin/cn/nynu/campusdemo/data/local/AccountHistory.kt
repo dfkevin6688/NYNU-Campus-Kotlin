@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.core.model.validOwner
 
 internal fun accountHistory(
     active: String,

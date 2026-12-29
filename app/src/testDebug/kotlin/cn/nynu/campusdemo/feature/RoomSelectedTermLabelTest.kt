@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.roomSelectedTermLabel
 
 class RoomSelectedTermLabelTest {
     @Test fun closedSelectorUsesSchoolYearAndOrdinalSemester() {

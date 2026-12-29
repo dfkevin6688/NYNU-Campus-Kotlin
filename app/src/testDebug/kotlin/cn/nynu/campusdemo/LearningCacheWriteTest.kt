@@ -2,6 +2,10 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.ExitFence
+import cn.nynu.campusdemo.feature.learning.LearningCacheLease
+import cn.nynu.campusdemo.feature.learning.writeIfCurrent
+import cn.nynu.campusdemo.feature.learning.acceptLearningHandoff
 
 class LearningCacheWriteTest {
     private class Cache {

@@ -4,6 +4,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.home.lessonMinutes
 
 internal data class WidgetLesson(
     val date: LocalDate, val from: Int, val to: Int, val name: String,

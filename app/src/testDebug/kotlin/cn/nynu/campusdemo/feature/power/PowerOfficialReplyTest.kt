@@ -1,6 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.DormFloor
+import cn.nynu.campusdemo.common.DormFloor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

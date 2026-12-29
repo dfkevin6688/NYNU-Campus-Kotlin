@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +32,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.designsystem.WallClimateIllustration
+import cn.nynu.campusdemo.designsystem.climateLook
 
 internal data class Climate(
     val power: Boolean = true,

@@ -6,6 +6,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.library.LibraryLaunchRoute
+import cn.nynu.campusdemo.feature.library.nativeLibraryLaunch
+import cn.nynu.campusdemo.feature.library.showNativePersonalLibrary
 
 class LibraryLaunchRouteTest {
     @Test fun defaultIsNativeCatalogueAndOnlyExplicitPersonalCanUseCompatibilityHost() {

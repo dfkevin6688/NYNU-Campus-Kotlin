@@ -6,6 +6,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.power.DormPowerBridge
 
 class HostReadFlowIntegrationTest {
     @Test fun mismatchedBusyReplyDoesNotClearTheOwnerAndMatchingReplyDoes() {

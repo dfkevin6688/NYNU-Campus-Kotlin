@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.HostLaundryReadUi
 
 class HostLaundryReadUiTest {
     @Test fun recognizesOnlyTheFourKeptCatalogueOperations() {

@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.library.LibraryLoanContract
 
 class LibraryLoanContractTest {
     private fun page(vararg rows: JSONObject, total: Any = rows.size, size: Any = rows.size) =

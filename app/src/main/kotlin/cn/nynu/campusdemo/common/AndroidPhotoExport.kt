@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import android.content.ContentValues
 import android.content.Context
@@ -11,6 +11,7 @@ import java.io.File
 import java.io.OutputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
 
 internal fun saveGalleryPhoto(
     context: Context,

@@ -1,8 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.laundry
 
 import java.io.InterruptedIOException
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.UjingApi
 
 /** Read-only favorite-store lookup. Keep the token out of projections and error handling. */
 internal object LaundryAvailability {

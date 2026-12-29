@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.laundry
 
 import android.content.Context
 import android.webkit.WebView

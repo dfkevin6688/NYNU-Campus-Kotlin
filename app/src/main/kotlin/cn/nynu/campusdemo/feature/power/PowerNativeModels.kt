@@ -1,15 +1,10 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.DormArea
-import cn.nynu.campusdemo.DormBuilding
-import cn.nynu.campusdemo.DormFloor
-import cn.nynu.campusdemo.DormGroup
-import cn.nynu.campusdemo.DormMeter
-import cn.nynu.campusdemo.DormRoom
-import cn.nynu.campusdemo.MeterCache
-import cn.nynu.campusdemo.NativeDormBinding
-import cn.nynu.campusdemo.PowerLedger
-import cn.nynu.campusdemo.PowerReadContract
+import cn.nynu.campusdemo.common.DormArea
+import cn.nynu.campusdemo.common.DormBuilding
+import cn.nynu.campusdemo.common.DormFloor
+import cn.nynu.campusdemo.common.DormGroup
+import cn.nynu.campusdemo.common.DormRoom
 import org.json.JSONObject
 
 /**

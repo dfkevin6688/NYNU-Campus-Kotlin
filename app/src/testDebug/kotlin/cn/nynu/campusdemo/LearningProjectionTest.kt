@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
+import cn.nynu.campusdemo.feature.learning.projectLearningTasks
 
 class LearningProjectionTest {
     private val fall = LocalDate.parse("2026-09-07")

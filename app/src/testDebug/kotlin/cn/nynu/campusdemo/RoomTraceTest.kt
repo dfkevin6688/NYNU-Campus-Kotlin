@@ -7,6 +7,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Assert.assertThrows
+import cn.nynu.campusdemo.feature.academic.RoomFilter
+import cn.nynu.campusdemo.feature.trajectory.TraceRow
+import cn.nynu.campusdemo.feature.trajectory.parseTrace
+import cn.nynu.campusdemo.feature.trajectory.mergeTrace
+import cn.nynu.campusdemo.feature.academic.roomQuery
+import cn.nynu.campusdemo.feature.academic.parseAnswer
 
 class RoomTraceTest {
 

@@ -28,10 +28,14 @@ class AcademicReadScriptsTest {
         assertFalse(source.contains("__nynuDebug"))
     }
 
-    @Test fun compatibilityMatcherResumesOnceForTheCurrentRawTimetable() {
-        val source = plan("account", native = false)
-        assertTrue(source.contains("('account',timetable," + quoted + ",__nynuAcademicReadContext);"))
-        assertTrue(source.contains("state.result=data;"))
+    @Test fun retiredTimetableDoesNotLoadReadersOrEmitALegacyCall() {
+        val source = plan("account", native = false, scheduleReader = { error("retired timetable read") })
+        assertTrue(source.contains("if(current())state.result={code:'unsupported'"))
+        assertFalse(source.contains("__nynuAcademicReader"))
+        assertFalse(source.contains("resumeTimetable"))
+    }
+
+    @Test fun nativeTimetableResumesOnceForTheCurrentRawTimetable() {
         val document = SchoolDocument(3, "https://vpn.nynu.edu.cn/nysfjw/frame/homes.action")
         val command = AcademicReadScripts.resumeTimetable(document, JSONObject().put("term", "2026-1"))
         assertTrue(command.contains("state?.generation!==3"))

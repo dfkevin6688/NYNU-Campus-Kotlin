@@ -10,6 +10,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.home.lessonMinutes
+import cn.nynu.campusdemo.feature.home.periodLabel
+import cn.nynu.campusdemo.feature.home.plan
+import cn.nynu.campusdemo.feature.home.remaining
 
 /**
  * AND-020：门户生成的“（门户）”精确区间与普通精确区间在首页剩余课程、桌面组件窗口及最终卡片一致；

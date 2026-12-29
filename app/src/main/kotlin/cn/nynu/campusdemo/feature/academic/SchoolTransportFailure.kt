@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 internal data class SchoolTransportFailure(val origin: String?, val http: Int = 0, val timeout: Boolean = false) {
     /** Present coarse phase only. Never echo URLs, query parameters or upstream body. */

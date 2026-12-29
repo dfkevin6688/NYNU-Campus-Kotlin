@@ -15,6 +15,26 @@ import cn.nynu.campusdemo.feature.power.PowerNativePage
 import cn.nynu.campusdemo.feature.water.WaterNativePage
 import kotlinx.coroutines.*
 import org.json.JSONArray
+import cn.nynu.campusdemo.feature.laundry.LaundryServiceHost
+import cn.nynu.campusdemo.feature.library.LibraryServiceHost
+import cn.nynu.campusdemo.designsystem.LocalMimiImages
+import cn.nynu.campusdemo.designsystem.LocalMimiThumbnailRequest
+import cn.nynu.campusdemo.feature.cats.MimiNativeFeaturePanel
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
+import cn.nynu.campusdemo.feature.cats.MimiNativeSession
+import cn.nynu.campusdemo.feature.cats.MimiServiceHost
+import cn.nynu.campusdemo.designsystem.MimiThumbnails
+import cn.nynu.campusdemo.feature.cats.MimiViewerActions
+import cn.nynu.campusdemo.feature.cats.MimiViewerOriginal
+import cn.nynu.campusdemo.feature.cats.NativeCats
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.feature.power.PowerServiceHost
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.common.saveGalleryPhotoBytes
+import cn.nynu.campusdemo.feature.cats.decodeMimiPrivatePhoto
+import cn.nynu.campusdemo.feature.cats.allowsCurrentDerivative
+import cn.nynu.campusdemo.feature.map.openCampusMapRegion
+import cn.nynu.campusdemo.feature.cats.mimiPublicAreaRegion
 
 /**
  * Compose views that belong to a single service family and only read host state / callbacks.
@@ -27,7 +47,7 @@ internal fun ServiceHeader(
 ) {
     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton({ onBack() }) { Text("返回") }
-        Text(serviceNames.getValue(module), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(ServiceRegistry.displayName(module), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -155,8 +175,9 @@ internal interface ServicePanelHost {
 @Composable
 internal fun ServicePanelContent(host: ServicePanelHost) {
     fun finish() = host.finishService()
+    val kind = ServiceRegistry.find(host.module)?.kind
     val nativePower = host.powerHost.powerNativeFlow
-    if (host.module == "power" && nativePower != null) {
+    if (kind == ServiceKind.POWER && nativePower != null) {
         Surface(Modifier.fillMaxSize().background(CampusServiceBackground()),
             color = androidx.compose.ui.graphics.Color.Transparent) {
             PowerNativePage(
@@ -168,7 +189,7 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
         }
         return
     }
-    if (host.module == "power") {
+    if (kind == ServiceKind.POWER) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             CampusServiceBar("宿舍电量", onBack = host::goBack)
             if (host.error) Glass {
@@ -183,13 +204,13 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
         return
     }
     val libraryPage = host.library?.host
-    if (host.module == "library" && libraryPage != null) {
+    if (kind == ServiceKind.LIBRARY && libraryPage != null) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             LibraryPersonalPage(libraryPage, onBack = { finish() })
         }
         return
     }
-    if ((host.module == "water" || host.module == "ujing") && host.utilityPresentation != UtilityPresentation.Ready) {
+    if ((kind == ServiceKind.WATER || kind == ServiceKind.LAUNDRY) && host.utilityPresentation != UtilityPresentation.Ready) {
         Column {
             ServiceHeader(host.module, host::goBack)
             if (host.utilityPresentation == UtilityPresentation.Failed) Glass { Text("服务暂时无法打开，请返回重试。") }
@@ -197,7 +218,7 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
         }
         return
     }
-    if (host.module == "ujing") {
+    if (kind == ServiceKind.LAUNDRY) {
         val slice = host.laundry?.host
         if (slice != null) {
             Surface(
@@ -209,7 +230,7 @@ internal fun ServicePanelContent(host: ServicePanelHost) {
             return
         }
     }
-    if (host.module == "water") {
+    if (kind == ServiceKind.WATER) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             WaterNativePage(onExit = { finish() })
         }

@@ -17,6 +17,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import cn.nynu.campusdemo.common.CampusImageCaches
+import cn.nynu.campusdemo.feature.learning.CampusLearningAccount
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.host.AppDependencies
+import cn.nynu.campusdemo.host.appDependencies
+import cn.nynu.campusdemo.feature.learning.LearningForeground
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.feature.academic.SchoolGateway
+import cn.nynu.campusdemo.designsystem.rememberServiceDarkMode
 
 open class CampusActivity : ComponentActivity() {
     companion object {
@@ -24,7 +33,7 @@ open class CampusActivity : ComponentActivity() {
         internal var lastAppUpdate by mutableStateOf<AppUpdateHost?>(null)
     }
 
-    private val vm: CampusViewModel by viewModels()
+    private val vm: CampusViewModel by viewModels { CampusViewModel.factory(appDependencies) }
     private lateinit var gateway: SchoolGateway
     private lateinit var root: FrameLayout
     private lateinit var overlay: ComposeView

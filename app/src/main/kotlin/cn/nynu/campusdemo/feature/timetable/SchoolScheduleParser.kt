@@ -1,8 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
 
 import java.text.Normalizer
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.academic.ecmaSchoolWhitespace
 
 internal class SchoolScheduleParseException(message: String) : IllegalArgumentException(message)
 

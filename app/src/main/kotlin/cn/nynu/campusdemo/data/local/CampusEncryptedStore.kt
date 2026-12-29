@@ -14,6 +14,7 @@ import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
+import cn.nynu.campusdemo.feature.learning.AndroidVaultKey
 import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherDb
 
 /** Never fall back to a plaintext or empty replacement for an existing database. */

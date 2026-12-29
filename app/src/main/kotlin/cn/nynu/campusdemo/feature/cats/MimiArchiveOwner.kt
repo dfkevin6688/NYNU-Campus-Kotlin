@@ -1,8 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.util.IdentityHashMap
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.Session
 
 /**
  * In-memory owner of the one currently visible Mimi archive ("完整档案").

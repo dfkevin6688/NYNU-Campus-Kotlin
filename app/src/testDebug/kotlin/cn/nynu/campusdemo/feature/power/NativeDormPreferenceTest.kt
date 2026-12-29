@@ -3,6 +3,14 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.DormChoice
+import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.feature.power.LegacyDormSelection
+import cn.nynu.campusdemo.feature.power.MeterCache
+import cn.nynu.campusdemo.feature.power.NativeDormBinding
+import cn.nynu.campusdemo.feature.power.NativeDormPreference
+import cn.nynu.campusdemo.feature.power.nativeDormScope
+import cn.nynu.campusdemo.feature.power.binding
 
 class NativeDormPreferenceTest {
     private fun chosen(at: Long = 1000, room: String = "3"): NativeDormBinding =

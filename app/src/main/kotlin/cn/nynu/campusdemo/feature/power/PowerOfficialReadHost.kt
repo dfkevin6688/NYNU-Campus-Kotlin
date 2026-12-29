@@ -5,7 +5,7 @@ import android.os.SystemClock
 import android.widget.FrameLayout
 import cn.nynu.campusdemo.AccountSync
 import cn.nynu.campusdemo.CampusNetwork
-import cn.nynu.campusdemo.LearningVault
+import cn.nynu.campusdemo.feature.learning.LearningVault
 import org.json.JSONObject
 
 /**

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /**
  * Capacity policy for the public 咪咪 thumbnail disk cache (`filesDir/cat-cache`).

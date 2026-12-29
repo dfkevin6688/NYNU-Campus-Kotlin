@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.designsystem
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import cn.nynu.campusdemo.feature.home.CampusDirectory
+import cn.nynu.campusdemo.Mark
 
 // All scenery is decorative original vector art, not a geographic map or service data.
 @Composable

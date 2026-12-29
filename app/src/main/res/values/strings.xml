@@ -10,6 +10,7 @@
     <string name="shortcut_ac">空调</string>
     <string name="widget_mini">下一节课</string>
     <string name="widget_power">宿舍电量</string>
+    <string name="widget_power_chart_description">近七天余电（度）</string>
     <string name="widget_water">今日饮水</string>
     <string name="widget_laundry">常用洗衣机</string>
     <string name="widget_quick">校园快捷服务</string>

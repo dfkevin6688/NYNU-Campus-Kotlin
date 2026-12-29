@@ -11,6 +11,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueue
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueueGate
+import cn.nynu.campusdemo.feature.cats.MimiUploadScheduler
+import cn.nynu.campusdemo.feature.cats.MimiUploadV2Adapter
+import cn.nynu.campusdemo.feature.cats.MimiUploadWorker
+import cn.nynu.campusdemo.feature.cats.mimiUploadScopeKeys
 
 internal class MimiUploadJobService : JobService() {
     private var serviceScope: CoroutineScope? = null

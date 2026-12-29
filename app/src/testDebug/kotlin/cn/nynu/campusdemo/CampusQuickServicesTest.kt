@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.home.campusQuickIds
 
 class CampusQuickServicesTest {
     private val defaults = listOf("rooms", "grades", "library", "laundry")

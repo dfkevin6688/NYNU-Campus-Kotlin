@@ -6,6 +6,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import java.time.LocalDate
+import cn.nynu.campusdemo.feature.home.lessonMinutes
 
 internal val widgetWeekDays = arrayOf("一", "二", "三", "四", "五")
 internal const val WIDGET_WEEK_SLOTS = 5

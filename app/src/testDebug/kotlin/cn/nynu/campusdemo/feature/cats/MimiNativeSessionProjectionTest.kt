@@ -4,6 +4,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiDirectoryMemo
+import cn.nynu.campusdemo.feature.cats.MimiNativeMedia
+import cn.nynu.campusdemo.feature.cats.readMimiDirectAlbum
+import cn.nynu.campusdemo.feature.cats.asMimiPublicPreview
+import cn.nynu.campusdemo.feature.cats.mimiCachedAlbumCanExtend
+import cn.nynu.campusdemo.feature.cats.readMimiSavedAlbum
+import cn.nynu.campusdemo.feature.cats.mergeMimiDirectDelta
 
 class MimiNativeSessionProjectionTest {
     @Test fun photoOnlyRefreshDoesNotReprojectTheDirectory() {

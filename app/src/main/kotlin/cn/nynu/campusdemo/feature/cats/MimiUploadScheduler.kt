@@ -1,9 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.app.job.JobInfo
 import android.content.ComponentName
 import android.content.Context
 import android.os.PersistableBundle
+import cn.nynu.campusdemo.MimiUploadJobService
 
 internal object MimiUploadScheduler {
     private const val JOB_ID = 0x4D49_4D49

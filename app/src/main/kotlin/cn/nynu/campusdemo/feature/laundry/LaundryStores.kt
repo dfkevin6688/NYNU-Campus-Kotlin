@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.laundry
 
 import org.json.JSONArray
 import org.json.JSONObject

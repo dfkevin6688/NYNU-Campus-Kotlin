@@ -5,6 +5,16 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
+import cn.nynu.campusdemo.feature.home.HomeLayout
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.home.Tile
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.home.courseCountdown
+import cn.nynu.campusdemo.feature.home.plan
+import cn.nynu.campusdemo.feature.home.description
+import cn.nynu.campusdemo.feature.home.strip
 
 class HomeWidgetRegressionTest {
     private val day = LocalDate.of(2026,9,7)

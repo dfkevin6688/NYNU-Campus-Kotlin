@@ -2,6 +2,11 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.CatAlbumPager
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
+import cn.nynu.campusdemo.feature.cats.PublicAlbumPhoto
+import cn.nynu.campusdemo.feature.cats.canRequestPage
 
 class CatAlbumPagerTest {
     private val source = Any()

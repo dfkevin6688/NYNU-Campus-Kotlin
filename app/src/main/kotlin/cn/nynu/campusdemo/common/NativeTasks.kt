@@ -1,5 +1,6 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
+import cn.nynu.campusdemo.designsystem.CampusDisclosureMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,6 +32,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import cn.nynu.campusdemo.designsystem.CampusAnchoredOverflow
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.feature.learning.JournalAssignment
+import cn.nynu.campusdemo.feature.learning.JournalFilter
+import cn.nynu.campusdemo.feature.learning.JournalGroup
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.learning.StudyJournal
+import cn.nynu.campusdemo.feature.learning.StudyJournalCover
+import cn.nynu.campusdemo.feature.learning.studyJournal
+import cn.nynu.campusdemo.feature.academic.academicListMotion
 
 private const val syncMark = "M4 11A8 8 0 0 1 18 7L20 10M20 5V10H15M20 13A8 8 0 0 1 6 17L4 14M4 19V14H9"
 
@@ -139,7 +150,7 @@ internal fun NativeTasks(
                             Text(group.label, color = colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(rows.size.toString(), Modifier.padding(start = 8.dp), color = colors.onSurfaceVariant, fontSize = 14.sp)
                             Spacer(Modifier.weight(1f))
-                            AcademicDisclosureMark(expanded, 18.dp)
+                            CampusDisclosureMark(expanded, 18.dp)
                         }
                     }
                     if (expanded) items(rows, key = { "assignment-${it.index}" }) { row ->

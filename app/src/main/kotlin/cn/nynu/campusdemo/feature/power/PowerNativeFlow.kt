@@ -1,11 +1,8 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.DormArea
-import cn.nynu.campusdemo.DormBuilding
-import cn.nynu.campusdemo.DormFloor
-import cn.nynu.campusdemo.NativeDormBinding
-import cn.nynu.campusdemo.dormBinding
-import cn.nynu.campusdemo.powerSettling
+import cn.nynu.campusdemo.common.DormArea
+import cn.nynu.campusdemo.common.DormBuilding
+import cn.nynu.campusdemo.common.DormFloor
 
 /**
  * 电费原生页状态机（纯 Kotlin，无线程调度、无 Android / Compose / 网络依赖）。
@@ -24,7 +21,7 @@ import cn.nynu.campusdemo.powerSettling
  * 宿主接线见 `PowerNativePage.kt` 文件头；官方读由 [PowerAuthorizedGateway] 注入（生产用 `PowerOfficialReadHost`）。
  */
 internal fun interface PowerLedgerDispatch {
-    fun record(work: () -> cn.nynu.campusdemo.MeterCache.Snapshot?, done: (cn.nynu.campusdemo.MeterCache.Snapshot?) -> Unit)
+    fun record(work: () -> cn.nynu.campusdemo.feature.power.MeterCache.Snapshot?, done: (cn.nynu.campusdemo.feature.power.MeterCache.Snapshot?) -> Unit)
 }
 
 internal class PowerNativeFlow(

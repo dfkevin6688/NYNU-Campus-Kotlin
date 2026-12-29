@@ -7,6 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningLoginCredentialGate
+import cn.nynu.campusdemo.feature.learning.LearningTerm
+import cn.nynu.campusdemo.feature.learning.learningPrincipal
+import cn.nynu.campusdemo.feature.learning.learningCredentialOwnedBy
+import cn.nynu.campusdemo.feature.learning.learningSavedOwnerAllowed
+import cn.nynu.campusdemo.feature.learning.settleLearningLoginCredential
+import cn.nynu.campusdemo.feature.learning.localLearningDashboard
 
 /**
  * AND-004 synthetic regression: learning credential ownership across account switches.

@@ -1,9 +1,7 @@
 package cn.nynu.campusdemo
 
-import android.content.SharedPreferences
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.lang.reflect.Proxy
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -16,6 +14,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_PROBE_MAX_RETRIES
+import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_QUEUE_MAX
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
+import cn.nynu.campusdemo.feature.cats.MimiQueuedUpload
+import cn.nynu.campusdemo.feature.cats.MimiUploadCapability
+import cn.nynu.campusdemo.feature.cats.MimiUploadCapture
+import cn.nynu.campusdemo.feature.cats.MimiUploadEnqueueResult
+import cn.nynu.campusdemo.feature.cats.MimiUploadIssue
+import cn.nynu.campusdemo.feature.cats.MimiUploadOutcome
+import cn.nynu.campusdemo.feature.cats.MimiUploadPhotoDraft
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueue
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueueCodec
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueueNotifier
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueuePlatform
+import cn.nynu.campusdemo.feature.cats.MimiUploadReceipt
+import cn.nynu.campusdemo.feature.cats.MimiUploadStatus
+import cn.nynu.campusdemo.feature.cats.MimiUploadWorker
+import cn.nynu.campusdemo.feature.cats.mimiUploadKeyValid
+import cn.nynu.campusdemo.feature.cats.mimiUploadBackoff
+import cn.nynu.campusdemo.feature.cats.mimiUploadProbeRetryDelayMs
+import cn.nynu.campusdemo.feature.cats.mimiUploadProbeCapability
+import cn.nynu.campusdemo.feature.cats.mimiUploadQueueKey
 
 /** Synthetic JVM regressions for the split upload queue, scheduler seam, worker and persistence codec. */
 class MimiUploadQueueSplitTest {
@@ -535,80 +555,5 @@ class MimiUploadQueueSplitTest {
                 schedule = { at -> scheduleCalls.add(at); scheduleResult(at) },
             ),
         )
-    }
-
-    private class FakePrefs(initial: Map<String, Any?> = emptyMap()) {
-        private val removed = Any()
-        val values = HashMap<String, Any?>(initial)
-        val prefs: SharedPreferences = prefsProxy()
-
-        private fun prefsProxy(): SharedPreferences {
-            lateinit var proxy: SharedPreferences
-            proxy = Proxy.newProxyInstance(
-                SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java),
-            ) { _, method, args ->
-                when (method.name) {
-                    "getString" -> (values[args[0] as String] as? String) ?: (args.getOrNull(1) as? String)
-                    "getInt" -> (values[args[0] as String] as? Int) ?: (args.getOrNull(1) as? Int ?: 0)
-                    "getBoolean" -> (values[args[0] as String] as? Boolean) ?: (args.getOrNull(1) as? Boolean ?: false)
-                    "getLong" -> (values[args[0] as String] as? Long) ?: (args.getOrNull(1) as? Long ?: 0L)
-                    "getFloat" -> (values[args[0] as String] as? Float) ?: (args.getOrNull(1) as? Float ?: 0f)
-                    "getStringSet" -> values[args[0] as String] ?: args.getOrNull(1)
-                    "contains" -> values.containsKey(args[0] as String)
-                    "getAll" -> HashMap(values)
-                    "edit" -> editor()
-                    "registerOnSharedPreferenceChangeListener",
-                    "unregisterOnSharedPreferenceChangeListener" -> Unit
-                    "toString" -> "FakeSharedPreferences"
-                    "hashCode" -> System.identityHashCode(proxy)
-                    "equals" -> args?.getOrNull(0) === proxy
-                    else -> throw UnsupportedOperationException("SharedPreferences.${method.name}")
-                }
-            } as SharedPreferences
-            return proxy
-        }
-
-        private fun editor(): SharedPreferences.Editor {
-            val pending = HashMap<String, Any?>()
-            var clear = false
-            lateinit var editor: SharedPreferences.Editor
-            fun applyPending() {
-                if (clear) values.clear()
-                pending.forEach { (key, value) ->
-                    if (value === removed) values.remove(key) else values[key] = value
-                }
-            }
-            editor = Proxy.newProxyInstance(
-                SharedPreferences.Editor::class.java.classLoader, arrayOf(SharedPreferences.Editor::class.java),
-            ) { _, method, args ->
-                when (method.name) {
-                    "putString", "putInt", "putBoolean", "putLong", "putFloat", "putStringSet" -> {
-                        pending[args[0] as String] = args[1]
-                        editor
-                    }
-                    "remove" -> {
-                        pending[args[0] as String] = removed
-                        editor
-                    }
-                    "clear" -> {
-                        clear = true
-                        editor
-                    }
-                    "commit" -> {
-                        applyPending()
-                        true
-                    }
-                    "apply" -> {
-                        applyPending()
-                        Unit
-                    }
-                    "toString" -> "FakeSharedPreferences.Editor"
-                    "hashCode" -> System.identityHashCode(editor)
-                    "equals" -> args?.getOrNull(0) === editor
-                    else -> throw UnsupportedOperationException("SharedPreferences.Editor.${method.name}")
-                }
-            } as SharedPreferences.Editor
-            return editor
-        }
     }
 }

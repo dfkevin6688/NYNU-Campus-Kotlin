@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.content.Context
 import android.annotation.SuppressLint
@@ -6,6 +6,10 @@ import androidx.core.content.edit
 import java.util.UUID
 import org.json.JSONObject
 import cn.nynu.campusdemo.feature.learning.learningAccountConnectedState
+import cn.nynu.campusdemo.common.ExitFence
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.services
 
 /** A lease belongs to a local cache generation, not just to an account. */
 internal const val LEARNING_IDENTITY_LEASE = "learning.identity.lease"

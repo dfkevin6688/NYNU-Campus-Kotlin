@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.parseAnswer
 
 class RoomTimeResultTest {
     private fun raw(vararg rows: Pair<String,String>, empty: Boolean = false) = JSONObject()

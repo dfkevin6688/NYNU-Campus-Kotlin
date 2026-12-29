@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.timetable.LoginState
 
 class CampusShortcutTest {
     @Test fun strictActionAndPageAllowlistSeparatesWidgetAndLauncher() {

@@ -15,6 +15,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import org.json.JSONObject
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
 
 /**
  * Coordinator for one approved hidden-WebView sync. It owns the WebView, its generation and the

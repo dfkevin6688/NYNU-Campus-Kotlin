@@ -4,6 +4,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.academic.AcademicPage
+import cn.nynu.campusdemo.feature.academic.parseGrades
+import cn.nynu.campusdemo.feature.academic.decodeAcademic
+import cn.nynu.campusdemo.feature.academic.encodeGrades
+import cn.nynu.campusdemo.feature.academic.gradeMean
+import cn.nynu.campusdemo.feature.academic.parseAnswer
 
 class AcademicNormalizedReadbackTest {
     private fun grade(name: String, term: String = "2026-2", grade: String = "", credits: String = "") =

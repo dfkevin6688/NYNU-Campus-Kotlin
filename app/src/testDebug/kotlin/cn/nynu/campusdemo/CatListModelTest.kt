@@ -5,6 +5,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.CatSummary
+import cn.nynu.campusdemo.feature.cats.mimiDirectoryNickname
+import cn.nynu.campusdemo.feature.cats.readCatList
+import cn.nynu.campusdemo.feature.cats.selectCats
+import cn.nynu.campusdemo.feature.cats.label
 
 class CatListModelTest {
     @Test fun directoryCaptionOnlyUsesNamesAndConfirmedCounts() {

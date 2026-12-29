@@ -4,6 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.FavoriteKind
+import cn.nynu.campusdemo.feature.laundry.laundryNearbyShelf
+import cn.nynu.campusdemo.feature.laundry.nearbyAvailability
+import cn.nynu.campusdemo.feature.cats.label
+import cn.nynu.campusdemo.feature.laundry.nearbyFloorAllowed
 
 class LaundryNearbyShelfTest {
     private fun row(id: String, floor: String, point: String, kind: String = "store") = JSONObject()

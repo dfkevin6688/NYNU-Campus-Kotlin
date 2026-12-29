@@ -13,6 +13,40 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_PROBE_MAX_RETRIES
+import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_PROBE_RETRY_BASE_MS
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
+import cn.nynu.campusdemo.feature.cats.MimiQueuedUpload
+import cn.nynu.campusdemo.feature.cats.MimiUploadArea
+import cn.nynu.campusdemo.feature.cats.MimiUploadAreaChoice
+import cn.nynu.campusdemo.feature.cats.MimiUploadCapability
+import cn.nynu.campusdemo.feature.cats.MimiUploadCapture
+import cn.nynu.campusdemo.feature.cats.MimiUploadGps
+import cn.nynu.campusdemo.feature.cats.MimiUploadIssue
+import cn.nynu.campusdemo.feature.cats.MimiUploadLocationSource
+import cn.nynu.campusdemo.feature.cats.MimiUploadOutcome
+import cn.nynu.campusdemo.feature.cats.MimiUploadPhotoDraft
+import cn.nynu.campusdemo.feature.cats.MimiUploadReceipt
+import cn.nynu.campusdemo.feature.cats.MimiUploadV2Adapter
+import cn.nynu.campusdemo.feature.cats.mimiUploadQueuedUploads
+import cn.nynu.campusdemo.feature.cats.mimiUploadIncludeExactLocation
+import cn.nynu.campusdemo.feature.cats.mimiUploadCaptureWithBatchSettings
+import cn.nynu.campusdemo.feature.cats.mimiParseExifLocalDateTime
+import cn.nynu.campusdemo.feature.cats.mimiUploadCapturedAt
+import cn.nynu.campusdemo.feature.cats.mimiUploadDerivedOffset
+import cn.nynu.campusdemo.feature.cats.mimiUploadParseGpsDegrees
+import cn.nynu.campusdemo.feature.cats.mimiUploadParseRational
+import cn.nynu.campusdemo.feature.cats.mimiUploadGpsFromExifText
+import cn.nynu.campusdemo.feature.cats.mimiExifGpsHpError
+import cn.nynu.campusdemo.feature.cats.mimiUploadSighting
+import cn.nynu.campusdemo.feature.cats.mimiUploadSuggestArea
+import cn.nynu.campusdemo.feature.cats.mimiUploadDeviceOffset
+import cn.nynu.campusdemo.feature.cats.mimiUploadBatchesForDisplay
+import cn.nynu.campusdemo.feature.cats.mimiUploadProbeRetryDelayMs
+import cn.nynu.campusdemo.feature.cats.mimiUploadProbeCapability
+import cn.nynu.campusdemo.feature.cats.mimiUploadOutcome
+import cn.nynu.campusdemo.feature.cats.mimiUploadRetryAfter
+import cn.nynu.campusdemo.feature.cats.mimiUploadBackoff
 
 /** Synthetic regressions for the split batch-upload model: EXIF, area/consent, queue pagination and retry policy. */
 class MimiUploadModelSplitTest {

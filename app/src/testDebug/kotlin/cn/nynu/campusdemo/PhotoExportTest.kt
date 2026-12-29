@@ -7,6 +7,10 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.Base64
 import java.util.concurrent.CancellationException
+import cn.nynu.campusdemo.common.PendingPhotoExport
+import cn.nynu.campusdemo.common.decodePhotoExport
+import cn.nynu.campusdemo.common.photoExportName
+import cn.nynu.campusdemo.common.writePhotoExport
 
 class PhotoExportTest {
     private val jpeg = byteArrayOf(-1, -40, -1, 1, 2, 3)

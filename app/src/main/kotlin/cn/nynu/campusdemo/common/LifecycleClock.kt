@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState

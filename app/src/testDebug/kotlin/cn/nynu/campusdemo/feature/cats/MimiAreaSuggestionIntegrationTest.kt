@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiUploadArea
+import cn.nynu.campusdemo.feature.cats.MimiUploadGps
+import cn.nynu.campusdemo.feature.cats.mimiUploadSuggestArea
 
 /** Verifies the provisional three-district classifier is wired as the upload suggestion source. */
 class MimiAreaSuggestionIntegrationTest {

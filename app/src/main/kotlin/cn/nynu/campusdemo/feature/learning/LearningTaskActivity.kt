@@ -29,6 +29,47 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.coroutines.resume
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.feature.learning.LEARNING_CACHE
+import cn.nynu.campusdemo.feature.learning.LEARNING_IDENTITY_LEASE
+import cn.nynu.campusdemo.feature.learning.LEARNING_PRINCIPAL
+import cn.nynu.campusdemo.feature.learning.LearningCacheLease
+import cn.nynu.campusdemo.feature.learning.LearningLocalResume
+import cn.nynu.campusdemo.feature.learning.LearningManualMode
+import cn.nynu.campusdemo.feature.learning.LearningManualRead
+import cn.nynu.campusdemo.feature.learning.LearningManualReply
+import cn.nynu.campusdemo.feature.learning.LearningPicker
+import cn.nynu.campusdemo.feature.learning.LearningSnapshotVersion
+import cn.nynu.campusdemo.feature.learning.LearningTerm
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.feature.learning.NativeLearningLinks
+import cn.nynu.campusdemo.common.NativeTasks
+import cn.nynu.campusdemo.designsystem.ServiceTheme
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.common.renderTasks
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.feature.learning.activeLearningTerm
+import cn.nynu.campusdemo.core.model.campusDay
+import cn.nynu.campusdemo.feature.learning.learningLoginPending
+import cn.nynu.campusdemo.feature.learning.scopedLearningState
+import cn.nynu.campusdemo.feature.learning.learningCachePrincipalMatches
+import cn.nynu.campusdemo.feature.learning.learningAuthRestored
+import cn.nynu.campusdemo.feature.learning.launchLearningRefresh
+import cn.nynu.campusdemo.feature.learning.checkLearningSession
+import cn.nynu.campusdemo.feature.learning.markManualLearningLoginRequired
+import cn.nynu.campusdemo.feature.learning.publishLearningCache
+import cn.nynu.campusdemo.feature.learning.appLearningReads
+import cn.nynu.campusdemo.feature.learning.fetchManualLearning
+import cn.nynu.campusdemo.feature.learning.manualLearningNeedsLogin
+import cn.nynu.campusdemo.feature.learning.learningChoices
+import cn.nynu.campusdemo.feature.learning.learningPick
+import cn.nynu.campusdemo.feature.learning.checkedLearningSelection
+import cn.nynu.campusdemo.feature.learning.manualLearningResult
+import cn.nynu.campusdemo.feature.learning.nativeLearningPick
+import cn.nynu.campusdemo.feature.learning.commitLearningPick
+import cn.nynu.campusdemo.feature.learning.nativeLearningDashboard
 
 internal const val LEARNING_ACCOUNT_DESTINATION = "account"
 

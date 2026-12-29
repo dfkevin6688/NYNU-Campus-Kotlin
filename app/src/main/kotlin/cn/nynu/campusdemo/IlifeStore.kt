@@ -4,6 +4,9 @@ package cn.nynu.campusdemo
 
 import android.content.Context
 import android.content.SharedPreferences
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
 
 /**
  * 慧生活自己的会话持久化（仅短信会话；不再保存任何积分任务状态）。

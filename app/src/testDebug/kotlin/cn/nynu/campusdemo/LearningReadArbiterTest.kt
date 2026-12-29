@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningReadArbiter
 
 class LearningReadArbiterTest {
     @Test fun manualWaitsForCancelledReaderCleanupAndSkipsBackgroundWhileVisible() = runBlocking {

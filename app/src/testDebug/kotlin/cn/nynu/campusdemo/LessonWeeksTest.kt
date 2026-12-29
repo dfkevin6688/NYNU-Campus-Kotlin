@@ -2,6 +2,8 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.learning.lessonWeeks
 
 class LessonWeeksTest {
     @Test

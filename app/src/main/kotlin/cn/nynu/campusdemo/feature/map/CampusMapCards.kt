@@ -144,7 +144,7 @@ internal fun BuildingCard(
                         }
                         Text(label, style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.width(4.dp))
-                        Mark(if (showMore) mapChevronUp else mapChevronDown, 15.dp)
+                        Mark(if (showMore) Glyph.chevronUp else Glyph.chevronDown, 15.dp)
                     }
                 }
                 Spacer(Modifier.weight(1f))

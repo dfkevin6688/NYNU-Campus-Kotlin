@@ -9,6 +9,11 @@ import java.net.URL
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.AnonymousReadPlan
+import cn.nynu.campusdemo.feature.library.CatalogueHttp
+import cn.nynu.campusdemo.feature.library.CatalogueRoute
+import cn.nynu.campusdemo.common.planAnonymousRead
+import cn.nynu.campusdemo.feature.library.validPublicCachePage
 
 class AnonymousCatalogueTest {
     private class FakeConnection : HttpURLConnection(URL("https://synthetic.example.invalid/fixture")) {

@@ -18,6 +18,9 @@ import cn.nynu.campusdemo.feature.laundry.WasherScene
 import cn.nynu.campusdemo.feature.laundry.machine
 import cn.nynu.campusdemo.feature.water.dispenser
 import kotlin.math.min
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.feature.power.dormCourtyard
+import cn.nynu.campusdemo.feature.power.dormLightsOn
 
 internal object WidgetArt {
     private fun draw(px: Int, units: Float, block: DrawScope.() -> Unit): Bitmap {

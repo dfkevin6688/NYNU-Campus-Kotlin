@@ -10,6 +10,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiNativeDevice
+import cn.nynu.campusdemo.feature.cats.MimiNativeHttp
+import cn.nynu.campusdemo.feature.cats.MimiNativeLike
+import cn.nynu.campusdemo.feature.cats.MimiNativeOperation
+import cn.nynu.campusdemo.feature.cats.MimiNativeProtocol
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
 
 class MimiNativeHttpTest {
     private val binding = "bind-" + "a".repeat(64)

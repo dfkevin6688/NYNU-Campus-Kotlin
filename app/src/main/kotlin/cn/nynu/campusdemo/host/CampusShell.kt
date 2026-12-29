@@ -25,6 +25,28 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.academic.AcademicScreen
+import cn.nynu.campusdemo.feature.home.CampusDirectoryPage
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.home.Climate
+import cn.nynu.campusdemo.feature.home.Desktop
+import cn.nynu.campusdemo.feature.academic.FitnessResult
+import cn.nynu.campusdemo.designsystem.GlassNavigation
+import cn.nynu.campusdemo.feature.home.HomePreferences
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.feature.home.NativeHome
+import cn.nynu.campusdemo.common.NativeStats
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.academic.SchoolGateway
+import cn.nynu.campusdemo.feature.home.Tile
+import cn.nynu.campusdemo.feature.timetable.TimetablePage
+import cn.nynu.campusdemo.common.rememberResumedNow
+import cn.nynu.campusdemo.feature.academic.fitnessCampusReadBlock
+import cn.nynu.campusdemo.feature.map.openCampusMap
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.learning.rememberLocalLearningDashboard
 
 internal enum class Destination(val title: String, val path: String) {
     Home("首页", Glyph.home), Schedule("课表", Glyph.grid), Campus("校园", Glyph.book),
@@ -128,13 +150,13 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
             Tile.Agenda -> go(Destination.Schedule)
             Tile.Grades -> vm.open(Academic.Grades)
             Tile.More -> go(Destination.Campus)
-            Tile.Power -> context.openService("power")
-            Tile.Laundry -> context.openService("ujing")
-            Tile.Water -> context.openService("water")
-            Tile.Cats -> context.openService("cats")
+            Tile.Power -> context.openService(ServiceKind.POWER)
+            Tile.Laundry -> context.openService(ServiceKind.LAUNDRY)
+            Tile.Water -> context.openService(ServiceKind.WATER)
+            Tile.Cats -> context.openService(ServiceKind.CATS)
             Tile.Tasks -> go(Destination.Tasks)
             Tile.Library -> context.openService("library")
-            Tile.Climate -> context.openService("ac")
+            Tile.Climate -> context.openService(ServiceKind.CLIMATE)
             Tile.Dryer -> {
                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW,
                     "alipays://platformapi/startapp?appId=10000007".toUri())
@@ -200,8 +222,8 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
                         allowHomeEdit = closeTimetable == null, showSchoolAccount = showSchoolAccount,
                         onSchoolAccountShown = { showSchoolAccount = false })
                     Destination.Tasks -> CachedTasks(state, now)
-                    Destination.Campus -> CampusDirectoryPage(vm::open, service, { context.openService("tasks") },
-                        openMap = { context.openCampusMap() }, openHot = { context.openService("hot") })
+                    Destination.Campus -> CampusDirectoryPage(vm::open, service, { context.openService(ServiceKind.LEARNING) },
+                        openMap = { context.openCampusMap() }, openHot = { context.openService(ServiceKind.HOT) })
                 }
             }
         }

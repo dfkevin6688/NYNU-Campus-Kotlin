@@ -18,6 +18,26 @@ import androidx.lifecycle.lifecycleScope
 import java.util.UUID
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import cn.nynu.campusdemo.common.CampusImageCaches
+import cn.nynu.campusdemo.host.appDependencies
+import cn.nynu.campusdemo.feature.hot.HotNativePanel
+import cn.nynu.campusdemo.feature.laundry.LaundryServiceHost
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.library.LibraryLaunchRoute
+import cn.nynu.campusdemo.feature.library.LibraryServiceHost
+import cn.nynu.campusdemo.feature.cats.MimiNativeSession
+import cn.nynu.campusdemo.feature.cats.MimiServiceHost
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.NativeServiceReadBacklog
+import cn.nynu.campusdemo.feature.power.PowerServiceHost
+import cn.nynu.campusdemo.designsystem.ServiceTheme
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.common.ownsLibraryReadPrincipal
+import cn.nynu.campusdemo.common.scheduledCampusRead
+import cn.nynu.campusdemo.feature.water.waterDaily
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.library.nativeLibraryLaunch
+import cn.nynu.campusdemo.core.model.validOwner
 
 private const val SERVICE_ENTRY_URL = "file:///android_asset/index.html"
 
@@ -43,6 +63,7 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     }
 
     private val module by lazy { intent.getStringExtra("module").orEmpty() }
+    private val descriptor get() = ServiceRegistry.find(module)
     private var web = false
     private var verifying = false
     private var error by mutableStateOf(false)
@@ -132,11 +153,12 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     }
 
     override fun onDestroy() {
-        if (module == "water" || module == "ujing") {
+        val kind = descriptor?.kind
+        if (kind == ServiceKind.WATER || kind == ServiceKind.LAUNDRY) {
             identityPrefs().unregisterOnSharedPreferenceChangeListener(utilityExit)
             services().unregisterOnSharedPreferenceChangeListener(utilityExit)
         }
-        if (module == "power") powerHost.unregisterExitListener()
+        if (kind == ServiceKind.POWER) powerHost.unregisterExitListener()
         library?.onDestroy()
         library = null
         laundry?.onDestroy()
@@ -149,7 +171,7 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     }
 
     override fun allowsServiceCallback() =
-        (module != "library" || libraryBootRevision == NativeExit.gate.revision) &&
+        (descriptor?.kind != ServiceKind.LIBRARY || libraryBootRevision == NativeExit.gate.revision) &&
             ownsServiceEpoch(epoch, services().getString(scopeKey, null), NativeExit.blocked(this))
 
     override fun readDailyWaterSpend(session: String): JSONObject =
@@ -158,7 +180,10 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (campusServiceSurface(module) != CampusServiceSurface.FEATURE) { finish(); return }
-        if (module == "library" && nativeLibraryLaunch(intent.getStringExtra("command")) != LibraryLaunchRoute.PERSONAL) {
+        val service = descriptor ?: run { finish(); return }
+        val command = intent.getStringExtra("command").orEmpty()
+        if (!service.allowsCommand(command)) { finish(); return }
+        if (service.kind == ServiceKind.LIBRARY && nativeLibraryLaunch(command) != LibraryLaunchRoute.PERSONAL) {
             finish(); return
         }
         onBackPressedDispatcher.addCallback(this) { goBack() }
@@ -171,7 +196,7 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
             setContent { ServiceTheme { Surface { ServiceHeader(module, ::goBack) } } }
         }
         attachNativeServiceLayers(overlay, webBack, headerHeight())
-        if (module == "power") powerHost.registerExitListener()
+        if (service.kind == ServiceKind.POWER) powerHost.registerExitListener()
         lifecycleScope.launch {
             try {
                 val revision = NativeExit.gate.revision
@@ -179,7 +204,7 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
                     check(!NativeExit.blocked(this@ServiceActivity))
                     val store = RoomStore(applicationContext)
                     val owner = store.restore().owner
-                    require(validOwner(owner) || owner.isEmpty() && module == "cats")
+                    require(validOwner(owner) || owner.isEmpty() && service.guestAllowed)
                     scopeKey = if (owner.isEmpty()) "guest_scope" else "scope"
                     serviceOwner = owner
                     val prefs = services()
@@ -192,10 +217,11 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
                             }
                         }
                     })
-                    if (module == "power") powerHost.loadDirectory()
+                    if (service.kind == ServiceKind.POWER) powerHost.loadDirectory()
                 }
                 check(revision == NativeExit.gate.revision && !NativeExit.blocked(this@ServiceActivity))
-                if (module == "cats") {
+                when (service.init) {
+                ServiceInit.MIMI -> {
                     val host = MimiServiceHost(
                         appContext = applicationContext,
                         scope = lifecycleScope,
@@ -225,11 +251,12 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
                     )
                     mimi = host
                     host.start(revision)
-                } else {
-                    if (module == "power") {
-                        powerBootRevision = revision
-                        setupNativePower()
-                    } else if (module == "library") {
+                }
+                ServiceInit.POWER -> {
+                    powerBootRevision = revision
+                    setupNativePower()
+                }
+                ServiceInit.LIBRARY -> {
                         libraryBootRevision = revision
                         val host = LibraryServiceHost(
                             activity = this@ServiceActivity,
@@ -244,7 +271,8 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
                         )
                         library = host
                         host.start()
-                    } else if (module == "water" || module == "ujing") {
+                }
+                ServiceInit.UTILITY -> {
                         check(!isFinishing && !isDestroyed && allowsServiceCallback())
                         val host = LaundryServiceHost(
                             applicationContext,
@@ -260,11 +288,12 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
                             },
                         )
                         laundry = host
-                        host.start(ujing = module == "ujing")
+                        host.start(ujing = service.kind == ServiceKind.LAUNDRY)
                         identityPrefs().registerOnSharedPreferenceChangeListener(utilityExit)
                         services().registerOnSharedPreferenceChangeListener(utilityExit)
                         if (!allowsServiceCallback()) finish()
-                    }
+                }
+                ServiceInit.HOT, ServiceInit.NONE -> Unit
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = true }
@@ -282,19 +311,21 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
         presentNativeServiceVerification(visible, { web }) { verifying = it }
 
     private fun goBack() {
-        if (module == "cats") {
-            if (mimi?.back() != true) finish()
-            return
-        }
-        val nativePower = powerHost.powerNativeFlow
-        if (module == "power") {
-            if (nativePower?.back() != true) finish()
-            return
-        }
-        if (module == "ujing") {
-            if (laundry?.onBack() == true) return
-            finish()
-            return
+        when (descriptor?.kind) {
+            ServiceKind.CATS -> {
+                if (mimi?.back() != true) finish()
+                return
+            }
+            ServiceKind.POWER -> {
+                if (powerHost.powerNativeFlow?.back() != true) finish()
+                return
+            }
+            ServiceKind.LAUNDRY -> {
+                if (laundry?.onBack() == true) return
+                finish()
+                return
+            }
+            else -> Unit
         }
         if (cancelServiceVerification()) return
         finish()
@@ -308,12 +339,10 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     @Composable
     private fun Panel() {
         CampusServiceEntrance {
-            if (module == "hot") {
-                HotNativePanel(onExit = ::finish)
-            } else if (module == "cats") {
-                NativeMimiPanel(mimi?.nativeMimi)
-            } else {
-                ServicePanelContent(panelHost)
+            when (descriptor?.init) {
+                ServiceInit.HOT -> HotNativePanel(onExit = ::finish, environment = appDependencies.hotEnvironment())
+                ServiceInit.MIMI -> NativeMimiPanel(mimi?.nativeMimi)
+                else -> ServicePanelContent(panelHost)
             }
         }
     }

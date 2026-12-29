@@ -92,6 +92,12 @@ android {
             resValue 'bool', 'campus_map_dev_assets', 'true'
         }
     }
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+        }
+    }
     sourceSets {
         // Q2: 生产业务统一位于 src/main；src/debug 只保留开发专属覆盖
         // 公开仓库仅使用主源码与共享兼容桩源码。
@@ -123,6 +129,10 @@ dependencies {
     implementation project(':native-shared')
     implementation project(':map-core')
     implementation project(':core:designsystem')
+    implementation project(':core:model')
+    implementation project(':core:network')
+    implementation project(':feature:hot')
+    testDebugImplementation project(':core:testing')
     debugImplementation platform('androidx.compose:compose-bom:2026.09.00')
     debugImplementation 'androidx.activity:activity-compose:1.9.3'
     debugImplementation 'androidx.compose.material3:material3:1.5.0'
@@ -143,6 +153,10 @@ dependencies {
     testDebugImplementation 'junit:junit:4.13.2'
     testDebugImplementation 'org.json:json:20240303'
     testDebugImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'
+    testDebugImplementation 'org.robolectric:robolectric:4.16.1'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+    testDebugImplementation platform('androidx.compose:compose-bom:2026.09.00')
+    testDebugImplementation 'androidx.compose.ui:ui-test-junit4'
 }
 
 

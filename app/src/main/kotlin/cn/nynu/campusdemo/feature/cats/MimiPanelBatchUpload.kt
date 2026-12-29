@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.Manifest
 import android.app.Activity
@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,15 +41,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.nynu.campusdemo.feature.map.CampusMapActivity
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cn.nynu.campusdemo.designsystem.CampusAnchoredOverflow
+import cn.nynu.campusdemo.show
 
 /** 地图手选点视为约 10 米的点位精度，仅用于客户端分区建议。 */
 private const val MAP_PICK_ACCURACY_METERS = 10.0
@@ -108,8 +107,10 @@ internal fun PanelBatchUpload(
     var locationLoading by remember(queue) { mutableStateOf(false) }
     var locationMessage by remember(queue) { mutableStateOf("") }
     var pickedOnMap by remember(queue) { mutableStateOf(false) }
-    var submitting by remember(queue) { mutableStateOf(false) }
     val submitScope = rememberCoroutineScope()
+    val submitController = remember(queue) { MimiBatchSubmitController(submitScope) }
+    DisposableEffect(submitController) { onDispose { submitController.close() } }
+    val submitting by submitController.submitting.collectAsState()
     val supported = queue.idempotencySupported
     val photosHaveExifLocation = remember(photos) { photos.any { it.capture.gps != null } }
     // 带 EXIF 位置的照片只允许用照片位置或地图选点；切走/清除设备当前位置，避免覆盖照片 EXIF。
@@ -173,30 +174,12 @@ internal fun PanelBatchUpload(
     }
 
     fun submit(includeLocation: Boolean) {
-        if (submitting) return
         val drafts = configuredPhotos()
         val selectedNow = selected
         val names = known.associate { it.id to it.name }
         val unknownNow = unknown
         val areaNow = effectiveBatchArea
-        submitting = true
-        submitScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                val deferred = CompletableDeferred<MimiUploadEnqueueResult>()
-                try {
-                    queue.enqueue(drafts, selectedNow, names, unknownNow, areaNow, includeLocation) {
-                        deferred.complete(it)
-                    }
-                } catch (failure: Exception) {
-                    deferred.complete(
-                        MimiUploadEnqueueResult.Rejected(
-                            failure.message?.take(120)?.takeIf(String::isNotBlank) ?: "无法读取照片队列。",
-                        ),
-                    )
-                }
-                deferred.await()
-            }
-            submitting = false
+        submitController.submit(queue, drafts, selectedNow, names, unknownNow, areaNow, includeLocation) { result ->
             state.message = result.message
             if (result is MimiUploadEnqueueResult.Enqueued) {
                 photos = emptyList()

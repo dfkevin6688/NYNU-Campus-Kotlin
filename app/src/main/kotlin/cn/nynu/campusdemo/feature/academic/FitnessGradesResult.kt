@@ -1,8 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.core.model.validOwner
 
 internal data class FitnessItem(
     val name: String,

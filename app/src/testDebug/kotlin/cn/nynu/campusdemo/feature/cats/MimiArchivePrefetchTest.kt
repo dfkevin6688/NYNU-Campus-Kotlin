@@ -4,6 +4,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.CatBrowseUrl
+import cn.nynu.campusdemo.feature.cats.CatThumbnailPolicy
+import cn.nynu.campusdemo.feature.cats.MimiArchiveOwner
+import cn.nynu.campusdemo.feature.cats.MimiArchivePrefetch
+import cn.nynu.campusdemo.feature.cats.MimiArchiveRefreshHint
+import cn.nynu.campusdemo.feature.cats.NativeCatAlbumCache
 
 class MimiArchivePrefetchTest {
     private val base = "https://synthetic.example.invalid/campus"

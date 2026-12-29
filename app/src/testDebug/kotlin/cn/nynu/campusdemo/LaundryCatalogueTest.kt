@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.LaundryCatalogue
 
 class LaundryCatalogueTest {
     @Test fun nearbyQueryPreservesBranchRadiusAndBuildingKeyword() {

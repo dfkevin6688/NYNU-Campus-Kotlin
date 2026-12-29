@@ -20,6 +20,14 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.request.CallScope
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.feature.cats.MimiNativeHttp
+import cn.nynu.campusdemo.feature.cats.MimiNativeOperation
+import cn.nynu.campusdemo.feature.cats.MimiNativeProtocol
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
+import cn.nynu.campusdemo.core.network.RequestFailures
 
 /** Existing app-service transport; does not own consent, publication, or Android install policy. */
 @Suppress("DEPRECATION")

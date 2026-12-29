@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable

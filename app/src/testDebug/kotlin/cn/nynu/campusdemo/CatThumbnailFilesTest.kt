@@ -12,6 +12,9 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import cn.nynu.campusdemo.feature.cats.CatThumbnailFiles
+import cn.nynu.campusdemo.feature.cats.CatThumbnailPolicy
+import cn.nynu.campusdemo.feature.cats.ThumbnailAdmission
 
 class CatThumbnailFilesTest {
     @get:Rule val temporary = TemporaryFolder()

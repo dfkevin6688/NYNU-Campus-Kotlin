@@ -1,5 +1,6 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
+import cn.nynu.campusdemo.designsystem.CampusDisclosureMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
 import org.json.JSONObject
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.home.Scene
 
 internal data class PlanRow(
     val term: String,
@@ -192,7 +196,7 @@ private fun PlanReferenceHeading(subtitle: String, expanded: Boolean, onClick: (
                     fontWeight = FontWeight.SemiBold)
                 Text(subtitle, color = academicMuted(), style = MaterialTheme.typography.bodySmall)
             }
-            AcademicDisclosureMark(expanded, 18.dp)
+            CampusDisclosureMark(expanded, 18.dp)
         }
     }
 }

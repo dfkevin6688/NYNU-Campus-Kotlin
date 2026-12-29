@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /**
  * Completion only for an already dispatched ordinary first-page-shaped read.

@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
+import cn.nynu.campusdemo.show
 
 /**
  * Single Compose paging entry for grid and viewer. The established authorized reader owns

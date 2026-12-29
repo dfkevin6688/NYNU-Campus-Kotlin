@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.feedback
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking

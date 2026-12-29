@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.show
 
 internal const val mapSearchLimit = 24
 

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /** Bounded most-recently-opened preview cache (max 12 albums) owned by [MimiNativeSession]. */
 internal class MimiPreviewCache(private val capacity: Int = 12) {

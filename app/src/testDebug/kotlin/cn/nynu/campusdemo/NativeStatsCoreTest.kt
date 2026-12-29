@@ -1,7 +1,5 @@
 package cn.nynu.campusdemo
 
-import android.content.SharedPreferences
-import java.lang.reflect.Proxy
 import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -13,83 +11,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.common.NativeStatsCore
 
 /** AND-012 / AND-013：统计关闭撤回与增量确认结算。 */
 class NativeStatsCoreTest {
     private val install = "bind-" + "a".repeat(64)
     private val version = "9.9"
     private val day = "2026-12-26"
-
-    private class FakePrefs(initial: Map<String, Any?> = emptyMap()) {
-        private val removed = Any()
-        val values = HashMap<String, Any?>(initial)
-        val prefs: SharedPreferences = prefsProxy()
-
-        private fun prefsProxy(): SharedPreferences {
-            lateinit var proxy: SharedPreferences
-            proxy = Proxy.newProxyInstance(
-                SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java),
-            ) { _, method, args ->
-                when (method.name) {
-                    "getString" -> (values[args[0] as String] as? String) ?: (args.getOrNull(1) as? String)
-                    "getInt" -> (values[args[0] as String] as? Int) ?: (args.getOrNull(1) as? Int ?: 0)
-                    "getBoolean" -> (values[args[0] as String] as? Boolean) ?: (args.getOrNull(1) as? Boolean ?: false)
-                    "getLong" -> (values[args[0] as String] as? Long) ?: (args.getOrNull(1) as? Long ?: 0L)
-                    "getFloat" -> (values[args[0] as String] as? Float) ?: (args.getOrNull(1) as? Float ?: 0f)
-                    "getStringSet" -> values[args[0] as String] ?: args.getOrNull(1)
-                    "contains" -> values.containsKey(args[0] as String)
-                    "getAll" -> HashMap(values)
-                    "edit" -> editor()
-                    "registerOnSharedPreferenceChangeListener",
-                    "unregisterOnSharedPreferenceChangeListener" -> Unit
-                    "toString" -> "FakeSharedPreferences"
-                    "hashCode" -> System.identityHashCode(proxy)
-                    "equals" -> args?.getOrNull(0) === proxy
-                    else -> throw UnsupportedOperationException("SharedPreferences.${method.name}")
-                }
-            } as SharedPreferences
-            return proxy
-        }
-
-        private fun editor(): SharedPreferences.Editor {
-            val pending = HashMap<String, Any?>()
-            var clear = false
-            lateinit var editor: SharedPreferences.Editor
-            fun applyPending() {
-                if (clear) values.clear()
-                pending.forEach { (key, value) ->
-                    if (value === removed) values.remove(key) else values[key] = value
-                }
-            }
-            editor = Proxy.newProxyInstance(
-                SharedPreferences.Editor::class.java.classLoader, arrayOf(SharedPreferences.Editor::class.java),
-            ) { _, method, args ->
-                when (method.name) {
-                    "putString", "putInt", "putBoolean", "putLong", "putFloat", "putStringSet" -> {
-                        pending[args[0] as String] = args[1]
-                        editor
-                    }
-                    "remove" -> {
-                        pending[args[0] as String] = removed
-                        editor
-                    }
-                    "clear" -> {
-                        clear = true
-                        editor
-                    }
-                    "commit", "apply" -> {
-                        applyPending()
-                        if (method.name == "commit") true else Unit
-                    }
-                    "toString" -> "FakeSharedPreferences.Editor"
-                    "hashCode" -> System.identityHashCode(editor)
-                    "equals" -> args?.getOrNull(0) === editor
-                    else -> throw UnsupportedOperationException("SharedPreferences.Editor.${method.name}")
-                }
-            } as SharedPreferences.Editor
-            return editor
-        }
-    }
 
     private class Harness(initial: Map<String, Any?> = emptyMap()) {
         val prefs = FakePrefs(initial)

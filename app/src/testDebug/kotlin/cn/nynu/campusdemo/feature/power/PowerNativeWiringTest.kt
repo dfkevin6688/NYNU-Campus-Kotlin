@@ -1,8 +1,5 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.PowerLedger
-import cn.nynu.campusdemo.PowerPoint
-import cn.nynu.campusdemo.nativeDormScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

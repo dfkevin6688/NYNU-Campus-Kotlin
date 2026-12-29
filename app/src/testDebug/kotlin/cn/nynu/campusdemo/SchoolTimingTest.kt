@@ -3,6 +3,8 @@ package cn.nynu.campusdemo
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.SchoolTiming
+import cn.nynu.campusdemo.feature.academic.combinedTimings
 
 class SchoolTimingTest {
     @Test fun timingUsesLocalLabelsAndMonotonicDurations() {

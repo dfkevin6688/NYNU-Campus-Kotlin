@@ -38,8 +38,8 @@ import cn.nynu.campusdemo.CampusServiceCard
 import cn.nynu.campusdemo.CampusServicePalette
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
-import cn.nynu.campusdemo.Scene
-import cn.nynu.campusdemo.SceneArtImage
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.designsystem.SceneArtImage
 
 /** 图书馆与其他校园二级页共享底色，气氛只保留在插画和书衣上。 */
 @Composable

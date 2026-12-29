@@ -2,6 +2,8 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.SchoolTransportFailure
+import cn.nynu.campusdemo.feature.academic.schoolSyncMessage
 
 class SchoolTransportFailureTest {
     @Test fun forbiddenUsesActualStageWithoutGuessingCredentialFailure() {

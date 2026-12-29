@@ -3,6 +3,13 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.home.Desktop
+import cn.nynu.campusdemo.feature.home.HomeItem
+import cn.nynu.campusdemo.feature.home.HomeLayout
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.feature.home.Tile
+import cn.nynu.campusdemo.feature.home.homeArtReserve
+import cn.nynu.campusdemo.feature.home.maxHomeArtReserve
 
 class HomeSceneTest {
     @Test fun persistedSceneNamesStayCompatible() {

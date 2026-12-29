@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import android.app.Application
 import android.content.Context
@@ -10,6 +10,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import cn.nynu.campusdemo.CampusWidget
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueue
+import cn.nynu.campusdemo.feature.learning.NativeLearningLinks
+import cn.nynu.campusdemo.services
 
 internal fun Context.identityPrefs() = getSharedPreferences("native_accounts", 0)
 

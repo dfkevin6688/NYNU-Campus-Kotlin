@@ -4,6 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.core.model.validOwner
 
 private const val OWNER = "compatibilityTimetableOwner"
 private const val SCOPE = "compatibilityTimetableScope"

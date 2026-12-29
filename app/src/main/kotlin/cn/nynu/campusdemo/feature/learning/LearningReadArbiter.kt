@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope

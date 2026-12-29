@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.trajectory
 
 import org.json.JSONArray
 import java.time.LocalDateTime

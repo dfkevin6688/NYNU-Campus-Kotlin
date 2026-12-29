@@ -1,10 +1,11 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.water
 
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.campusZone
 
 private val waterPreviewTime = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.ROOT).withZone(campusZone)
 

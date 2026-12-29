@@ -3,6 +3,16 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.academic.AcademicPage
+import cn.nynu.campusdemo.feature.academic.RoomAnswer
+import cn.nynu.campusdemo.feature.academic.RoomFilter
+import cn.nynu.campusdemo.feature.timetable.SyncReply
+import cn.nynu.campusdemo.feature.academic.checkedAcademicData
+import cn.nynu.campusdemo.feature.academic.decodeAcademic
+import cn.nynu.campusdemo.feature.academic.parseAnswer
+import cn.nynu.campusdemo.feature.trajectory.parseTrace
+import cn.nynu.campusdemo.feature.academic.bundledRoomPage
 
 class AcademicIsolationTest {
     @Test fun bothIdentityChecksMustMatch() {

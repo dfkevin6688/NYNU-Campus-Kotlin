@@ -3,6 +3,8 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiSightingsArea
+import cn.nynu.campusdemo.feature.cats.mimiSuggestedArea
 
 class MimiCampusDistrictClassifierTest {
     @Test fun recommendsEachInteriorDistrictFromSyntheticWgs84Coordinates() {

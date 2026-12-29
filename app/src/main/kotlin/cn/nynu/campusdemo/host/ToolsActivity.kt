@@ -26,8 +26,27 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
-
-internal val toolModules = setOf("ac", "settings", "feedback", "catalogue", "guestCatalogue")
+import cn.nynu.campusdemo.common.CampusImageCaches
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.feature.library.CatalogueAccess
+import cn.nynu.campusdemo.feature.library.CatalogueScreen
+import cn.nynu.campusdemo.feature.library.CatalogueViewModel
+import cn.nynu.campusdemo.feature.home.Climate
+import cn.nynu.campusdemo.feature.home.ClimateEditOutcome
+import cn.nynu.campusdemo.feature.home.ClimateFrameQueue
+import cn.nynu.campusdemo.feature.home.ClimatePanel
+import cn.nynu.campusdemo.feature.home.ClimateSendOutcome
+import cn.nynu.campusdemo.feature.feedback.FeedbackViewModel
+import cn.nynu.campusdemo.common.GreeEncoder
+import cn.nynu.campusdemo.feature.feedback.NativeFeedback
+import cn.nynu.campusdemo.common.NativeStats
+import cn.nynu.campusdemo.designsystem.ServiceTheme
+import cn.nynu.campusdemo.designsystem.rememberServiceDarkMode
+import cn.nynu.campusdemo.feature.library.openCataloguePersonal
+import cn.nynu.campusdemo.feature.home.sendClimateFrame
+import cn.nynu.campusdemo.feature.home.offerClimateEdit
+import cn.nynu.campusdemo.feature.academic.combinedTimings
+import cn.nynu.campusdemo.core.model.campusZone
 
 class ToolsActivity : ComponentActivity() {
     private val catalogue: CatalogueViewModel by viewModels()
@@ -55,10 +74,11 @@ class ToolsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val module = intent.getStringExtra("module").orEmpty()
-        if (module !in toolModules) { finish(); return }
-        val access = when (module) {
-            "catalogue" -> CatalogueAccess.Member
-            "guestCatalogue" -> CatalogueAccess.Guest
+        val descriptor = ServiceRegistry.find(module)
+        if (descriptor == null || descriptor.surface != CampusServiceSurface.TOOL) { finish(); return }
+        val access = when (descriptor.kind) {
+            ServiceKind.CATALOGUE -> CatalogueAccess.Member
+            ServiceKind.GUEST_CATALOGUE -> CatalogueAccess.Guest
             else -> null
         }
         val books = access?.let { catalogue.controller(it) }
@@ -74,21 +94,22 @@ class ToolsActivity : ComponentActivity() {
                         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             CampusServiceBar(
-                                title = if (books != null) "馆藏查询" else serviceNames.getValue(module),
+                                title = if (books != null) "馆藏查询" else descriptor.displayName,
                                 onBack = { if (books?.back() != true) finish() },
                             ) {
                                 if (access == CatalogueAccess.Member) {
                                     CampusServiceAction("我的借阅", { openCataloguePersonal(this@ToolsActivity) })
                                 }
                             }
-                            when (module) {
-                                "catalogue", "guestCatalogue" -> CatalogueScreen(checkNotNull(books))
+                            when (descriptor.kind) {
+                                ServiceKind.CATALOGUE, ServiceKind.GUEST_CATALOGUE -> CatalogueScreen(checkNotNull(books))
                                 // 空调页占满剩余一屏，不上下滑动。
-                                "ac" -> Box(Modifier.fillMaxWidth().weight(1f)) { ClimateRemote() }
-                                "settings" -> ServiceSettings()
-                                "feedback" -> Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)) {
+                                ServiceKind.CLIMATE -> Box(Modifier.fillMaxWidth().weight(1f)) { ClimateRemote() }
+                                ServiceKind.SETTINGS -> ServiceSettings()
+                                ServiceKind.FEEDBACK -> Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)) {
                                     NativeFeedback(feedback)
                                 }
+                                else -> Unit
                             }
                         }
                     }
@@ -193,7 +214,7 @@ internal fun ServiceDataSettings() {
     Glass {
         ServiceSwitch("auto", "学习通自动同步", true)
         Text("首次同步后，回到首页或打开待办时按需检查收件箱和课程。", style = MaterialTheme.typography.bodySmall)
-        TextButton({ context.openService("tasks", "manage") }) { Text("学习通登录与会话") }
+        TextButton({ context.openService(ServiceKind.LEARNING, "manage") }) { Text("学习通登录与会话") }
     }
     Glass {
         ServiceSwitch("stats", "共享使用统计", false)

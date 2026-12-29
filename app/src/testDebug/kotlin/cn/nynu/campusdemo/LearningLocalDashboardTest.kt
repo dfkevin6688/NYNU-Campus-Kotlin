@@ -7,6 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningTerm
+import cn.nynu.campusdemo.feature.learning.localLearningDashboard
 
 class LearningLocalDashboardTest {
     private val start = LocalDate.parse("2026-09-07")

@@ -8,6 +8,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiPublicSighting
+import cn.nynu.campusdemo.feature.cats.MimiSightingsArea
+import cn.nynu.campusdemo.feature.cats.mimiSightingsRequest
+import cn.nynu.campusdemo.feature.cats.mimiSightingsPage
+import cn.nynu.campusdemo.feature.cats.mimiSightingsMerge
 
 /**
  * P1 分页回归（大于 20 条记录）。全部驱动真实生产函数：

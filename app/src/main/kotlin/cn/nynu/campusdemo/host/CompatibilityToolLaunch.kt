@@ -1,4 +1,5 @@
 package cn.nynu.campusdemo
+import cn.nynu.campusdemo.feature.library.LibraryLaunchRoute
 
 internal enum class CompatibilityToolTarget(val module: String) {
     PUBLIC_CATALOGUE(LibraryLaunchRoute.PUBLIC_CATALOGUE.module), CLIMATE("ac"), TIMETABLE("grid"),

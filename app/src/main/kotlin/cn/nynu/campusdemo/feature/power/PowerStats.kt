@@ -1,9 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalTime
+import cn.nynu.campusdemo.core.model.campusZone
 
 internal data class PowerPoint(val at: Long, val power: Double)
 internal data class PowerStats(

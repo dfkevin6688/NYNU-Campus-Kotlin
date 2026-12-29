@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -10,6 +10,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.common.ImageCacheRegistry
+import cn.nynu.campusdemo.common.ImageMemoryCache
 
 /** Loads only the displayed public image, with a bounded in-memory cache; no private headers or redirects. */
 internal class CatPublicBrowseImages(private val policy: CatBrowseUrl) : ImageMemoryCache {

@@ -8,6 +8,10 @@ import androidx.room.*
 import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDate
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.core.model.validOwner
 
 @Entity(tableName = "session")
 internal data class Session(

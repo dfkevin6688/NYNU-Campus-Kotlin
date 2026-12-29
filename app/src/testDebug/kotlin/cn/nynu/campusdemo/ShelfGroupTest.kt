@@ -4,6 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.Assert.*
+import cn.nynu.campusdemo.feature.library.ShelfCopy
+import cn.nynu.campusdemo.feature.library.ShelfGroup
+import cn.nynu.campusdemo.feature.library.groupShelves
 
 class ShelfGroupTest {
     private fun row(location: String? = null, curLocation: String? = null, callNo: Any? = null, processType: String? = null): JSONObject {

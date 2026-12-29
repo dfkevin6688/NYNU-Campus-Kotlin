@@ -4,6 +4,11 @@ import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiCatalogueBasis
+import cn.nynu.campusdemo.feature.cats.MimiColdDirectory
+import cn.nynu.campusdemo.feature.cats.MimiColdRows
+import cn.nynu.campusdemo.feature.cats.NativeCatCatalogCache
+import cn.nynu.campusdemo.feature.cats.selectCats
 
 class MimiColdDirectoryTest {
     private val rev = "a".repeat(24)

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /** Result of normalizing one wire row against the live row instance (same ID) at request start. */
 internal class ArchiveNormalizedRow(val row: ArchiveRow, val keptLocalLike: Long?)

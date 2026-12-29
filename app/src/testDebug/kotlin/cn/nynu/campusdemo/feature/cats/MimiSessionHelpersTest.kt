@@ -5,6 +5,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.MimiActionTokens
+import cn.nynu.campusdemo.feature.cats.MimiDirectAlbum
+import cn.nynu.campusdemo.feature.cats.MimiFollowRules
+import cn.nynu.campusdemo.feature.cats.MimiPreviewCache
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
+import cn.nynu.campusdemo.feature.cats.decideViewerLike
 
 /** Synthetic JVM tests for the extracted Mimi session/viewer helper rules. */
 class MimiSessionHelpersTest {

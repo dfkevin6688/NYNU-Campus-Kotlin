@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
@@ -23,10 +23,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import cn.nynu.campusdemo.feature.laundry.*
+import cn.nynu.campusdemo.feature.laundry.HomeLaundryRow
+import cn.nynu.campusdemo.feature.laundry.HomeLaundrySnapshot
+import cn.nynu.campusdemo.feature.laundry.HomeLaundrySource
+import cn.nynu.campusdemo.feature.laundry.LaundryServiceWindow
+import cn.nynu.campusdemo.feature.laundry.UjingSessionRules
+import cn.nynu.campusdemo.feature.laundry.WasherArt
+import cn.nynu.campusdemo.feature.laundry.WasherScene
+import cn.nynu.campusdemo.feature.laundry.demoWasherUntil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.simulatorFlowsVisible
+import cn.nynu.campusdemo.feature.power.powerTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

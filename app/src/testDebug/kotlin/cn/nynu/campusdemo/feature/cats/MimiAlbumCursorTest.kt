@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiAlbumCursor
+import cn.nynu.campusdemo.feature.cats.MimiFullCatalogueAdmission
+import cn.nynu.campusdemo.feature.cats.MimiSelectedAlbumAdmission
 
 class MimiAlbumCursorTest {
     private val binding = "synthetic-installation"

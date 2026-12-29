@@ -4,6 +4,7 @@ import java.io.IOException
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.trajectory.HostTrajectoryRead
 
 class HostTrajectoryReadTest {
     private data class Reply(val page: String, val id: String, val rows: String?, val error: String?)

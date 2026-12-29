@@ -10,6 +10,9 @@ import org.junit.Test
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import cn.nynu.campusdemo.feature.library.BookQuery
+import cn.nynu.campusdemo.feature.library.CatalogueAccess
+import cn.nynu.campusdemo.feature.library.CatalogueController
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogueControllerTest {

@@ -11,6 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import cn.nynu.campusdemo.feature.cats.CatCacheLimits
+import cn.nynu.campusdemo.feature.cats.CatCachePruner
+import cn.nynu.campusdemo.feature.cats.CatThumbnailFiles
+import cn.nynu.campusdemo.feature.cats.catThumbnailDigest
 
 class CatThumbnailCachePolicyTest {
     @get:Rule val temporary = TemporaryFolder()

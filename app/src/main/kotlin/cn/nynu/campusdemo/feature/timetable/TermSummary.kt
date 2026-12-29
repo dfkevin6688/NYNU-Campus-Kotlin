@@ -1,4 +1,6 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
+
+import cn.nynu.campusdemo.core.model.CampusClock
 
 import java.time.LocalDate
 

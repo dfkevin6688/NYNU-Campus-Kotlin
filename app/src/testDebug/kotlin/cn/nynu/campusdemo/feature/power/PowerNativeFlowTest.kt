@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.DormRoom
-import cn.nynu.campusdemo.powerAmount
+import cn.nynu.campusdemo.common.DormRoom
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit

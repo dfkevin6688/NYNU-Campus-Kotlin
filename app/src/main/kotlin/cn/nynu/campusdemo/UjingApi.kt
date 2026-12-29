@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import java.net.URLEncoder
 import org.json.JSONException
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.feature.laundry.LaundryAvailability
+import cn.nynu.campusdemo.feature.laundry.LaundryCatalogue
 
 /** Existing laundry-service client. Credentials, user consent and payment handoff stay with callers. */
 internal object UjingApi {

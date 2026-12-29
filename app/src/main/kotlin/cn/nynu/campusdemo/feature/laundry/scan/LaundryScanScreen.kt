@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cn.nynu.campusdemo.feature.laundry.UjingVaultSessionBackend
 
 /**
  * Native U净 scan → device/program → order → Alipay handoff panel.

@@ -1,7 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import cn.nynu.campusdemo.CampusServicePalette
+import cn.nynu.campusdemo.feature.trajectory.TraceServiceScreen
 
 @Composable
 internal fun AcademicScreen(

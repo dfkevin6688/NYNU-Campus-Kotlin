@@ -1,5 +1,5 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +22,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.CampusServiceAction
+import cn.nynu.campusdemo.CampusServiceBackground
+import cn.nynu.campusdemo.CampusServiceBar
+import cn.nynu.campusdemo.CampusServiceCard
+import cn.nynu.campusdemo.designsystem.CatImage
 
 internal data class DetailMetadata(
     val status: String,

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /** Public district identifiers used by the temporary client-side GPS suggestion. */
 internal enum class MimiSightingsArea(val wire: String, val label: String) {

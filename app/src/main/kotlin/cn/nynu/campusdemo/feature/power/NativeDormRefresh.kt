@@ -1,6 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import org.json.JSONObject
+import cn.nynu.campusdemo.show
 
 /** Compose electricity state. Binding and the authorized read remain in the existing host. */
 internal class NativeDormRefresh<Source : Any>(

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -8,6 +8,10 @@ import java.util.Base64
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.request.CallScope
+import cn.nynu.campusdemo.CampusNetworkContract
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.core.network.RequestFailures
 
 internal enum class MimiNativeProtocol { LegacyV1, StagedV2 }
 

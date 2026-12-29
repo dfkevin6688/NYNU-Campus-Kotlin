@@ -2,6 +2,8 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.PlanRow
+import cn.nynu.campusdemo.feature.academic.planTermMetrics
 
 class AcademicPlanMetricsTest {
     private val row = PlanRow("2026-1", "A", "课程", "2.5", "考试", "必修", "40")

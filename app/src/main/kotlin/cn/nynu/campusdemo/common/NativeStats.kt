@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
+import cn.nynu.campusdemo.R
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -10,6 +11,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.Executors
+import cn.nynu.campusdemo.CampusNetworkContract
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
+import cn.nynu.campusdemo.services
 
 /**
  * 可选使用统计的核心状态机（与 Android 依赖分离，可用假偏好/假传输测试）。

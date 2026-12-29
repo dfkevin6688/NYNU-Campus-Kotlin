@@ -29,6 +29,10 @@ import java.io.IOException
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import kotlin.math.roundToInt
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.feature.library.LibraryBrowserAddress
+import cn.nynu.campusdemo.feature.library.LibraryBrowserRules
+import cn.nynu.campusdemo.feature.library.readLibraryResource
 
 /** Manual school verification only. The existing dedicated controller owns loan sync and renew. */
 internal class LibraryLoginActivity : Activity() {

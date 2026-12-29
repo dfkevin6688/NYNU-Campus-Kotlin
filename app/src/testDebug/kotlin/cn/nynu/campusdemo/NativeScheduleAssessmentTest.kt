@@ -7,6 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.core.model.AssessmentMeta
+import cn.nynu.campusdemo.feature.timetable.matchNativeTimetableAssessment
+import cn.nynu.campusdemo.feature.timetable.assessmentNameKey
 
 class NativeScheduleAssessmentTest {
     private fun lesson(code: String, name: String) = JSONObject().put("code",code).put("name",name)

@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.launchLearningRefresh
 
 /** AND-008：学习通核验任务先登记句柄再启动，即使首次挂起前结束也能正确收尾与重试。 */
 class LearningRefreshLaunchTest {

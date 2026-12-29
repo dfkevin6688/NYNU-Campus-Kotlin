@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import cn.nynu.campusdemo.designsystem.GlassOptics
 
 /**
  * Draws a single 1dp blurred gradient for one frame after the first frame has been presented.

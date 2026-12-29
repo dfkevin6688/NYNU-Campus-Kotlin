@@ -3,6 +3,9 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.CatBrowseUrl
+import cn.nynu.campusdemo.feature.cats.CatThumbnailPolicy
+import cn.nynu.campusdemo.feature.cats.NativeCatAlbumCache
 
 class NativeCatAlbumCacheTest {
     private class Memory : NativeCatAlbumCache.AlbumRecords {

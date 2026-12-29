@@ -7,6 +7,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.power.MeterCache
+import cn.nynu.campusdemo.feature.power.NativeDormCompatibility
+import cn.nynu.campusdemo.feature.power.NativeDormRefresh
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerPoint
+import cn.nynu.campusdemo.feature.power.presentNativeDormOverview
 
 class NativeDormOverviewTest {
     private val reading = PowerPoint(100L, 12.5)

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +18,10 @@ import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.luminance
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.campusServiceScheme
+import cn.nynu.campusdemo.feature.map.mappableRoomTarget
+import cn.nynu.campusdemo.feature.map.openCampusMap
 
 @Composable
 internal fun TimetableDialog(

@@ -18,6 +18,13 @@ import java.util.function.Supplier
 import java.util.function.Predicate
 import java.util.concurrent.Executors
 import org.json.JSONObject
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.feature.trajectory.HostTrajectoryRead
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.trajectory.TrajectorySync
 
 /** The services that start before the local view is mounted. No official request policy here. */
 internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivity<Bridge>(), AccountSync.Host {

@@ -1,8 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.feature.timetable.Schedule
 
 internal enum class LearningManualMode { Sync, Full, Courses }
 

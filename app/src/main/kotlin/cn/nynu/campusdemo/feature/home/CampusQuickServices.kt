@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 internal const val campusQuickServicesKey = "campusQuickServices.v1"
 internal const val campusQuickServiceCount = 4

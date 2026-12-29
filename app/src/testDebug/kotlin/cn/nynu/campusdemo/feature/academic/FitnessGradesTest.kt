@@ -2,6 +2,21 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.academic.FitnessBrowserRules
+import cn.nynu.campusdemo.feature.academic.FitnessGradesHost
+import cn.nynu.campusdemo.feature.academic.FitnessItem
+import cn.nynu.campusdemo.feature.academic.FitnessRequestFence
+import cn.nynu.campusdemo.feature.academic.FitnessResult
+import cn.nynu.campusdemo.feature.academic.FitnessWindowResult
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.feature.academic.fitnessCampusReadBlock
+import cn.nynu.campusdemo.feature.academic.parseFitnessScores
+import cn.nynu.campusdemo.feature.academic.fitnessGradeYearTitle
+import cn.nynu.campusdemo.feature.academic.fitnessQueryYears
+import cn.nynu.campusdemo.feature.academic.fitnessSummaryMetrics
+import cn.nynu.campusdemo.feature.academic.fitnessTotalScoreColor
+import cn.nynu.campusdemo.feature.academic.fitnessVisibleItemDetail
+import cn.nynu.campusdemo.feature.academic.fitnessAdmissionYearFromCachedPlan
 
 class FitnessGradesTest {
     private val owner = "DEMO-123"

@@ -1,6 +1,8 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.StudyJournal
+import cn.nynu.campusdemo.feature.learning.studyJournal
 
 private const val MILLIS_PER_MINUTE = 60_000
 private const val MILLIS_PER_DAY = 24 * 60 * 60 * 1000

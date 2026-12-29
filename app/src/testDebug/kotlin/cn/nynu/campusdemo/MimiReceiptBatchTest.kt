@@ -18,6 +18,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import cn.nynu.campusdemo.feature.cats.MimiQueuedUpload
+import cn.nynu.campusdemo.feature.cats.MimiUploadCleanupIo
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueue
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueueCodec
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueueGate
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueueNotifier
+import cn.nynu.campusdemo.feature.cats.MimiUploadQueuePlatform
+import cn.nynu.campusdemo.feature.cats.MimiUploadReceipt
+import cn.nynu.campusdemo.feature.cats.MimiUploadStatus
+import cn.nynu.campusdemo.feature.cats.mimiUploadQueueKey
+import cn.nynu.campusdemo.feature.cats.clearMimiUploadStateExclusive
 
 /** AND-014：回执处理移到后台小批次提交，主线程无同步磁盘写且中断后可恢复。 */
 class MimiReceiptBatchTest {

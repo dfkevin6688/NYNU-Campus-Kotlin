@@ -242,27 +242,6 @@ async function readAcademicData(kind, timetable, expectedAccount = "", readConte
     return {schoolAccount: account, schoolName: name || college, college, major, klass};
   }
 
-  function matchCourses(timetable, plan) {
-    const digits = {一:"1", 二:"2", 三:"3", 四:"4", 五:"5", 六:"6"};
-    const nameKey = (name) => clean(name)
-      .replace(/^(大学英语|大学日语)\(?([一二三四五六1-6])\)?$/, (_, language, n) => language + (digits[n] || n));
-    const classes = new Map();
-    for (const row of timetable.courses) {
-      const code = row.code?.toLowerCase() || "";
-      const key = code || nameKey(row.name);
-      classes.set(key, {code, name: row.name});
-    }
-    const exams = new Map(), matchesByCourse = [], pending = new Set();
-    for (const row of classes.values()) {
-      const list = plan.filter(item => row.code ? item.code === row.code : nameKey(item.name) === nameKey(row.name));
-      const matches = new Map(list.map(item => [item.code + "/" + item.method, item]));
-      const item = matches.size === 1 ? matches.values().next().value : null;
-      if (item) matchesByCourse.push({...item, timetableName: row.name});
-      if (item?.method === "考试") exams.set(item.code, item);
-      else if (!["考查", "考察"].includes(item?.method)) pending.add(row.name);
-    }
-    return {exams: [...exams.values()], matches: matchesByCourse, pending: [...pending]};
-  }
   async function curriculumTable(page, allowEmpty = false) {
     return waitFor(() => frames(page).map(w => w.document.querySelector("table#keywords"))
       .find(t => t && t.rows.length >= (allowEmpty ? 1 : 2) && t.ownerDocument.readyState === "complete"),
@@ -666,11 +645,11 @@ async function readAcademicData(kind, timetable, expectedAccount = "", readConte
       console.log("nynu-reader grades=" + ((report.grades || []).length) + " term=" + currentTerm);
       return {...identity, currentTerm, synced: Date.now(), ...report, ...fixtureOut("grades")};
     }
+    if (kind !== "account-native") return {code:"unsupported", error:"旧课表同步入口已停用，请从课表页同步。"};
     const term = timetable.term;
     try {
       const plan = await readPlan(term);
-      if (kind === "account-native") return {...identity, assessmentSource:{term,plan}};
-      return {...identity, assessment: {term, ...matchCourses(timetable, plan)}, ...fixtureOut("timetable", window.__nynuTimetableHtml)};
+      return {...identity, assessmentSource:{term,plan}};
     } catch (error) {
       return {...identity, assessmentError: error.message || "暂时无法读取培养方案"};
     }

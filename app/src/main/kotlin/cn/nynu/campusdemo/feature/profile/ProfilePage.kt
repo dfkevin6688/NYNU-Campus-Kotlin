@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.profile
 
 import android.content.Intent
 import android.net.Uri
@@ -29,6 +29,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import cn.nynu.campusdemo.feature.learning.LearningAccountBody
 import kotlin.math.roundToInt
+import cn.nynu.campusdemo.CampusActivity
+import cn.nynu.campusdemo.common.CampusSyncActions
+import cn.nynu.campusdemo.Destination
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.feature.home.HomePreferences
+import cn.nynu.campusdemo.LEARNING_ACCOUNT_DESTINATION
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.common.NativeStats
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.designsystem.SceneArtImage
+import cn.nynu.campusdemo.ServiceSyncRecords
+import cn.nynu.campusdemo.WidgetGallery
+import cn.nynu.campusdemo.openService
+import cn.nynu.campusdemo.rememberFirstFramePassed
+import cn.nynu.campusdemo.serviceValue
+import cn.nynu.campusdemo.services
 
 internal data class ProfileInfo(
     val name: String,

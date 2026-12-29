@@ -1,4 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
+
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.core.model.campusZone
 
 import androidx.core.content.edit
 
@@ -9,7 +12,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +26,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import cn.nynu.campusdemo.designsystem.CampusAnchoredOverflow
+import cn.nynu.campusdemo.designsystem.CampusOverflowAction
+import cn.nynu.campusdemo.CampusServicePalette
+import cn.nynu.campusdemo.feature.learning.ExamDialog
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.feature.learning.LessonDialog
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.common.SlotIdentity
+import cn.nynu.campusdemo.feature.learning.TimetableDialog
+import cn.nynu.campusdemo.common.detailIdentity
+import cn.nynu.campusdemo.common.rebindSelectedSlots
+import cn.nynu.campusdemo.rememberFirstFrameStage
+import cn.nynu.campusdemo.serviceRefreshIcon
+import cn.nynu.campusdemo.serviceValue
+import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.show
+import cn.nynu.campusdemo.core.model.termKey
+import cn.nynu.campusdemo.feature.learning.cachedAssessmentRules
+import cn.nynu.campusdemo.feature.learning.withRules
 
 internal fun weekBadge(weeks: Set<Int>) = when {
     weeks.isEmpty() -> ""
@@ -111,7 +132,7 @@ internal fun TimetablePage(state: CampusState, now: LocalDateTime, weekly: (Bool
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("第${week}周", fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(3.dp))
-                        Mark(weekChevron, 14.dp, palette.primary)
+                        Mark(Glyph.chevronDown, 14.dp, palette.primary)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Legend("考试", timetableExam)
@@ -260,8 +281,6 @@ private fun TimetableViewSwitch(weekly: Boolean, change: (Boolean) -> Unit) {
     }
 }
 
-private const val weekChevron = "M6 9L12 15L18 9"
-
 @Composable
 private fun TimetableWeekPicker(
     weeks: List<Int>, current: Int, selected: Int, choose: (Int) -> Unit, dismiss: () -> Unit
@@ -304,33 +323,13 @@ internal fun TimetableActions(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.widthIn(min = 184.dp).width(IntrinsicSize.Max).padding(horizontal = 6.dp)) {
-        TimetableAction("考试课", Glyph.tasks, showExams)
-        TimetableAction("课表设置", timetableSliders, showSettings)
-        TimetableAction("学期信息", Glyph.grid, showTerm)
+        CampusOverflowAction("考试课", Glyph.tasks, action = showExams)
+        CampusOverflowAction("课表设置", timetableSliders, action = showSettings)
+        CampusOverflowAction("学期信息", Glyph.grid, action = showTerm)
         HorizontalDivider(Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             color = colors.primary.copy(.12f))
-        TimetableAction("同步课表", serviceRefreshIcon, onSync, enabled = !busy)
+        CampusOverflowAction("同步课表", serviceRefreshIcon, enabled = !busy, action = onSync)
         Text("上次同步  $stamp", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
             color = colors.onSurface.copy(.72f), style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun TimetableAction(label: String, icon: String, action: () -> Unit, enabled: Boolean = true) {
-    val colors = MaterialTheme.colorScheme
-    val ink = colors.primary.copy(alpha = if (enabled) 1f else .45f)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(15.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = action)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-    ) {
-        Box(Modifier.size(30.dp).background(colors.primary.copy(.09f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center) {
-            Mark(icon, 18.dp, ink)
-        }
-        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-            color = colors.onSurface.copy(alpha = if (enabled) 1f else .45f))
     }
 }

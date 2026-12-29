@@ -3,6 +3,12 @@ package cn.nynu.campusdemo
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerLedgerView
+import cn.nynu.campusdemo.feature.power.PowerPoint
+import cn.nynu.campusdemo.feature.power.powerAmount
+import cn.nynu.campusdemo.feature.power.powerTime
+import cn.nynu.campusdemo.feature.power.powerStats
 
 class PowerLedgerViewTest {
     @Test fun emptyCurrentNeverGuessesFromHistoricalData() {

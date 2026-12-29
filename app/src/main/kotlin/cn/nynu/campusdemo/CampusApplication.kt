@@ -3,12 +3,20 @@ package cn.nynu.campusdemo
 import android.app.Application
 import android.content.SharedPreferences
 import cn.nynu.campusdemo.feature.power.PowerDailyRefreshScheduler
+import cn.nynu.campusdemo.host.AppDependencies
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.feature.learning.LEARNING_CACHE
+import cn.nynu.campusdemo.feature.learning.LEARNING_IDENTITY_LEASE
+import cn.nynu.campusdemo.common.identityPrefs
 
 /**
  * Keeps Android's per-app night mode (API 31+) in sync with the stored appearance preference so
  * the system starting window/splash and Activity resources match the in-app theme.
  */
 class CampusApplication : Application() {
+    /** Process-wide application graph; repositories are created lazily on first use. */
+    internal val dependencies: AppDependencies by lazy { AppDependencies(this) }
+
     private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == CampusWindowTheme.APPEARANCE_KEY) CampusWindowTheme.syncSystemNightMode(this)
     }

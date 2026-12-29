@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.designsystem
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -27,6 +27,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.math.roundToInt
+import cn.nynu.campusdemo.common.ImageCacheRegistry
+import cn.nynu.campusdemo.common.ImageMemoryCache
+import cn.nynu.campusdemo.feature.home.Scene
 
 /**
  * Shared cache for the raster campus-scene illustrations (1260×1170 source PNGs).

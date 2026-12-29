@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.app.Activity
 import android.os.SystemClock
@@ -7,6 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 import kotlin.coroutines.resume
+import cn.nynu.campusdemo.AccountSync
+import cn.nynu.campusdemo.services
 
 internal data class LearningSessionCheckResult(
     val connected: Boolean,

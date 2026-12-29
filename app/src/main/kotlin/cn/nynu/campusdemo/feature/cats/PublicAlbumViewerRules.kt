@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /** Outcome of a viewer like gesture before any coroutine is launched. */
 internal class ViewerLikeDecision(val animateBurst: Boolean, val startRequest: Boolean)

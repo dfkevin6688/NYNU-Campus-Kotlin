@@ -17,6 +17,16 @@ import android.widget.RemoteViews
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicLong
+import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.feature.home.HomePreferences
+import cn.nynu.campusdemo.feature.learning.LEARNING_IDENTITY_LEASE
+import cn.nynu.campusdemo.feature.learning.LEARNING_PRINCIPAL
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.home.plan
 
 /** AppWidgetManager can throw for one id; still hide the other installed views. */
 internal fun revokeWidgetViews(ids: List<Int>, update: (Int) -> Unit): Boolean {

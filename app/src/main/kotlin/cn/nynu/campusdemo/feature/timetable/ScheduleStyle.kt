@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
 
 internal data class ScheduleStyle(
     val percent: Int = DEFAULT_PERCENT,

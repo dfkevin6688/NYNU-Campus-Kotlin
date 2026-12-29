@@ -6,6 +6,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningManualMode
+import cn.nynu.campusdemo.feature.learning.LearningManualRead
+import cn.nynu.campusdemo.feature.learning.LearningManualReply
+import cn.nynu.campusdemo.feature.learning.LearningTerm
+import cn.nynu.campusdemo.feature.learning.nativeLearningPick
+import cn.nynu.campusdemo.feature.learning.commitLearningPick
+import cn.nynu.campusdemo.feature.learning.needsAssignmentRead
+import cn.nynu.campusdemo.feature.learning.manualLearningResult
+import cn.nynu.campusdemo.feature.learning.nativeLearningDashboard
+import cn.nynu.campusdemo.feature.learning.scopedLearningState
+import cn.nynu.campusdemo.feature.learning.fetchManualLearning
+import cn.nynu.campusdemo.feature.learning.checkedLearningSelection
+import cn.nynu.campusdemo.feature.learning.manualLearningNeedsLogin
+import cn.nynu.campusdemo.feature.learning.markManualLearningLoginRequired
+import cn.nynu.campusdemo.feature.learning.activeLearningTerm
 
 class LearningTaskModuleTest {
     private val term = LearningTerm(LocalDate.of(2026, 9, 7), listOf("A", "B"))

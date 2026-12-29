@@ -7,6 +7,33 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.CatSummary
+import cn.nynu.campusdemo.feature.cats.MimiCatalogueBasis
+import cn.nynu.campusdemo.feature.cats.MimiDirectAlbum
+import cn.nynu.campusdemo.feature.cats.MimiNativeMedia
+import cn.nynu.campusdemo.feature.cats.MimiNativeOperation
+import cn.nynu.campusdemo.feature.cats.MimiNativePanelTarget
+import cn.nynu.campusdemo.feature.cats.MimiNativeReply
+import cn.nynu.campusdemo.feature.cats.MimiNativeSession
+import cn.nynu.campusdemo.feature.cats.MimiNativeSessionStore
+import cn.nynu.campusdemo.feature.cats.MimiPanelCat
+import cn.nynu.campusdemo.feature.cats.MimiPanelReceipt
+import cn.nynu.campusdemo.feature.cats.MimiPublicSighting
+import cn.nynu.campusdemo.feature.cats.MimiReceiptEffect
+import cn.nynu.campusdemo.feature.cats.MimiSightingsArea
+import cn.nynu.campusdemo.feature.cats.MimiSightingsProjection
+import cn.nynu.campusdemo.feature.cats.MimiTapAction
+import cn.nynu.campusdemo.feature.cats.MimiViewerFeature
+import cn.nynu.campusdemo.feature.cats.MimiViewerLike
+import cn.nynu.campusdemo.feature.cats.PublicAlbumPhoto
+import cn.nynu.campusdemo.feature.cats.PublicAlbumSelection
+import cn.nynu.campusdemo.feature.cats.mimiSessionListData
+import cn.nynu.campusdemo.feature.cats.mimiSessionDetailPage
+import cn.nynu.campusdemo.feature.cats.mimiPanelCat
+import cn.nynu.campusdemo.feature.cats.mimiSessionWithSightings
+import cn.nynu.campusdemo.feature.cats.mimiTapAction
+import cn.nynu.campusdemo.feature.cats.mimiViewerFeatureTarget
+import cn.nynu.campusdemo.feature.cats.mimiPanelTargetAllowed
 
 private suspend fun await(message: String, condition: () -> Boolean) {
     try {

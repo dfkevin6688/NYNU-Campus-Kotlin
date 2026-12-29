@@ -3,6 +3,8 @@ package cn.nynu.campusdemo
 import org.junit.Assert.*
 import org.junit.Test
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.HomeworkPortalAssignments
+import cn.nynu.campusdemo.feature.learning.HomeworkReadState
 
 class HomeworkPortalAssignmentsTest {
     @Test fun projectionFeedsTheExistingPageCursorAndKeepsOnlyRealPendingWork() {

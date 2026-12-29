@@ -17,6 +17,9 @@ import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 import org.json.JSONObject
 import org.json.JSONTokener
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.library.LibraryLoanReadLoop
+import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
 
 /** Reads loans and retains the existing one-shot renewal handoff in the official WebView. */
 internal class LibrarySync @Throws(Exception::class) constructor(

@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.library.nativeLibraryLaunch
 
 class CampusServiceSurfaceTest {
     @Test fun routedUserEntrancesDoNotMountLocalWebUiForLearningToolsOrLibrary() {

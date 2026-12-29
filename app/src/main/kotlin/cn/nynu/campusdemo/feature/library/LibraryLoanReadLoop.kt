@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
+import cn.nynu.campusdemo.LibrarySync
 
 /** The read-only lending poller. The Java host alone retains official page and login handling. */
 internal class LibraryLoanReadLoop(reader: String) : LibrarySync.LoanReadLoop {

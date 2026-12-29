@@ -1,6 +1,6 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.clickable

@@ -9,6 +9,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.ArchiveOverlay
+import cn.nynu.campusdemo.feature.cats.CatBrowseUrl
+import cn.nynu.campusdemo.feature.cats.CatThumbnailPolicy
+import cn.nynu.campusdemo.feature.cats.MimiArchiveOwner
+import cn.nynu.campusdemo.feature.cats.NativeCatAlbumCache
+import cn.nynu.campusdemo.feature.cats.PublicAlbumPhoto
+import cn.nynu.campusdemo.feature.cats.ReadKind
+import cn.nynu.campusdemo.feature.cats.ReadTicket
 
 /**
  * Synthetic JVM coverage for [MimiArchiveOwner]. Only fixture strings, fake media URLs and fake

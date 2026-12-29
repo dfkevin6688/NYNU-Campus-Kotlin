@@ -1,9 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import org.json.JSONObject
+import cn.nynu.campusdemo.CampusNetworkContract
 
 internal const val MIMI_BATCH_MAX_PHOTOS = 9
 internal const val MIMI_BATCH_MAX_ATTEMPTS = 5

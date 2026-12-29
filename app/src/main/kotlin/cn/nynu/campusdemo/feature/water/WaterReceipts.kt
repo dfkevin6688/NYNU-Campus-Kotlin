@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo.feature.water
 
+import cn.nynu.campusdemo.designsystem.CampusDisclosureMark
+import cn.nynu.campusdemo.designsystem.campusDisclosureTween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -33,11 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
-import cn.nynu.campusdemo.AcademicDisclosureMark
 import cn.nynu.campusdemo.CampusServiceBackground
 import cn.nynu.campusdemo.CampusServiceBar
 import cn.nynu.campusdemo.CampusServiceCard
-import cn.nynu.campusdemo.academicDisclosureTween
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
 import java.time.Instant
@@ -146,12 +146,12 @@ internal fun WaterReceipts(state: WaterNativeState, standalone: Boolean = false,
                 Text("今日 ¥" + String.format(Locale.ROOT, "%.2f", it / 100.0), color = colors.primary,
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
-            if (!standalone) AcademicDisclosureMark(expanded, 18.dp)
+            if (!standalone) CampusDisclosureMark(expanded, 18.dp)
         }
         AnimatedVisibility(
             visible = standalone || expanded,
-            enter = expandVertically(animationSpec = academicDisclosureTween()) + fadeIn(academicDisclosureTween()),
-            exit = shrinkVertically(animationSpec = academicDisclosureTween()) + fadeOut(academicDisclosureTween()),
+            enter = expandVertically(animationSpec = campusDisclosureTween()) + fadeIn(campusDisclosureTween()),
+            exit = shrinkVertically(animationSpec = campusDisclosureTween()) + fadeOut(campusDisclosureTween()),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.billsIssue.isNotBlank()) {

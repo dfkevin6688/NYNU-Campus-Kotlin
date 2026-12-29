@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import android.app.UiModeManager
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.common.CampusWindowTheme
 
 class CampusWindowThemeTest {
     @Test fun storedAppearanceMapsToTheMatchingPerAppNightMode() {

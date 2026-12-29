@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -24,6 +24,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.designsystem.SceneArtImage
 
 @Composable
 internal fun EditorControls(value: Desktop, update: (Desktop) -> Unit, add: () -> Unit,

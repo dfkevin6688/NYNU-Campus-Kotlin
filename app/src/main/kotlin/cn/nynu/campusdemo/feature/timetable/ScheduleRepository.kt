@@ -1,10 +1,19 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
+
+import cn.nynu.campusdemo.core.model.validOwner
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.feature.academic.AcademicPage
+import cn.nynu.campusdemo.ScheduleStore
+import cn.nynu.campusdemo.Session
+import cn.nynu.campusdemo.common.keepKnownLessonDetails
+import cn.nynu.campusdemo.feature.academic.parsePlan
 
 internal enum class LoginState { Restoring, SignedOut, SignedIn, ReadFailure, Expired }
 internal enum class CampusRecovery { None, RetryLogout, RetryRestore }
@@ -44,7 +53,10 @@ internal data class SyncReply(
 )
 
 internal class ScheduleRepository(
-    private val store: ScheduleStore, private val clock: () -> Instant = Instant::now
+    private val store: ScheduleStore,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val computation: CoroutineDispatcher = Dispatchers.Default,
+    private val clock: () -> Instant = Instant::now,
 ) {
     // A missing or unreadable optional plan must never make the offline timetable unavailable.
     private suspend fun attachPlan(schedule: Schedule): Schedule {
@@ -61,7 +73,7 @@ internal class ScheduleRepository(
     /** First-frame restore: skips the optional study-plan parse; [withCachedPlan] attaches it later. */
     suspend fun restoreFast(): CampusState = restore(includePlan = false)
 
-    private suspend fun restore(includePlan: Boolean): CampusState = withContext(Dispatchers.IO) {
+    private suspend fun restore(includePlan: Boolean): CampusState = withContext(io) {
         val session = try { store.restore() } catch (e: Exception) {
             if (e is CancellationException) throw e
             return@withContext CampusState(LoginState.ReadFailure, message = "无法读取校园账号，请重试。", recovery = CampusRecovery.RetryRestore)
@@ -82,10 +94,10 @@ internal class ScheduleRepository(
 
     /** Parse/attach the cached study plan off the first-frame path. */
     suspend fun withCachedPlan(schedule: Schedule): Schedule =
-        withContext(Dispatchers.Default) { attachPlan(schedule) }
+        withContext(computation) { attachPlan(schedule) }
 
     suspend fun finish(previous: CampusState, requested: String, reply: SyncReply): CampusState =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val owner = requested.lowercase()
             val old = previous.session
             val base = previous.copy(progress = "", message = reply.issue)

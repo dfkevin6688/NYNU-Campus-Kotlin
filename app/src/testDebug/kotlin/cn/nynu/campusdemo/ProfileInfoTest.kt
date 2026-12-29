@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.profile.ProfileInfo
+import cn.nynu.campusdemo.feature.profile.maskedProfileId
 
 class ProfileInfoTest {
     private val signedIn = ProfileInfo("示例", "00123456789", "已登录", connected = true)

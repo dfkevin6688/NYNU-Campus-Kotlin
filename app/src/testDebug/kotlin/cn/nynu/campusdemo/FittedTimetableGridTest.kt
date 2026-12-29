@@ -7,6 +7,18 @@ import org.junit.Assert.assertNull
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Test
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.TimetableHeaderFonts
+import cn.nynu.campusdemo.feature.timetable.timetableEdges
+import cn.nynu.campusdemo.feature.timetable.timetableDays
+import cn.nynu.campusdemo.feature.timetable.timetablePeriods
+import cn.nynu.campusdemo.feature.timetable.timetableWeek
+import cn.nynu.campusdemo.feature.timetable.timetablePosition
+import cn.nynu.campusdemo.feature.timetable.inProgress
+import cn.nynu.campusdemo.feature.timetable.roomLabel
+import cn.nynu.campusdemo.feature.timetable.timetableMaxDayColumns
+import cn.nynu.campusdemo.feature.timetable.timetableHeaderFonts
 
 class FittedTimetableGridTest {
     private fun row(day: Int, first: Int = 1, length: Int = 1) =

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import android.app.Activity
 import android.content.Context
@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import java.io.IOException
 import java.io.Reader
+import cn.nynu.campusdemo.common.CampusWindowTheme
 
 /** Owns the hidden reader WebView, script assembly, and navigation cleanup. */
 internal abstract class WebViewSyncBase<H : Activity>(

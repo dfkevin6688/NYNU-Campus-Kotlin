@@ -6,6 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.IOException
 import java.util.function.BiConsumer
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.trajectory.TrajectoryReader
+import cn.nynu.campusdemo.feature.trajectory.TrajectorySync
 
 class TrajectoryReaderLinkageTest {
     @Test fun nativeReaderCanBeConstructedFromActivityWithoutALegacyHostType() {

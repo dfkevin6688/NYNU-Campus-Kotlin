@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.designsystem
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
+import cn.nynu.campusdemo.Destination
+import cn.nynu.campusdemo.Mark
 
 internal object TabGeometry {
     fun lens(width: Float, padding: Float, anchor: Float, trail: Float, rtl: Boolean): Pair<Float, Float> {

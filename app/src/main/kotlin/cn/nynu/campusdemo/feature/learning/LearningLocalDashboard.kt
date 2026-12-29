@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
@@ -13,6 +13,14 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.common.renderTaskDashboard
+import cn.nynu.campusdemo.serviceValue
+import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.core.model.validOwner
 
 internal fun localLearningDashboard(
     raw: String?, scope: String, owner: String, verified: Boolean, term: LearningTerm?, day: LocalDate,

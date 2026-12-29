@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
+import cn.nynu.campusdemo.R
 
 import android.content.Context
 import android.content.SharedPreferences

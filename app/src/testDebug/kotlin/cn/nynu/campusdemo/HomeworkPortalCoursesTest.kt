@@ -6,6 +6,9 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.HomeworkCourseScope
+import cn.nynu.campusdemo.feature.learning.HomeworkCourseSelection
+import cn.nynu.campusdemo.feature.learning.HomeworkPortalCourses
 
 class HomeworkPortalCoursesTest {
     @Test fun `course results preserve order duplicate entries and legacy date values`() {

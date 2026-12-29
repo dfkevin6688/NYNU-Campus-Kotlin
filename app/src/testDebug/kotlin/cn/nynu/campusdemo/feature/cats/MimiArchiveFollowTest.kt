@@ -3,6 +3,10 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.MimiArchiveFollow
+import cn.nynu.campusdemo.feature.cats.MimiArchiveFollowClaims
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
 
 class MimiArchiveFollowTest {
     private val nonce = "3".repeat(32)

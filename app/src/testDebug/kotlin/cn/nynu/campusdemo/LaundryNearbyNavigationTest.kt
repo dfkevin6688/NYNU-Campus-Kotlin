@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.laundryNearbyNavigation
+import cn.nynu.campusdemo.feature.laundry.nearbyControlAllowed
 
 class LaundryNearbyNavigationTest {
     private fun options(stamp: String, vararg keys: String): JSONObject = JSONObject().put("stamp", stamp)

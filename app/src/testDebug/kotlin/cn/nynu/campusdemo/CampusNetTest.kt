@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.CampusNet
 
 class CampusNetTest {
     private val campus = listOf("211.84.0.1")

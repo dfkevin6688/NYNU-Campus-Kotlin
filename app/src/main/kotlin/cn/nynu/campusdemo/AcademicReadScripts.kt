@@ -35,6 +35,10 @@ internal object AcademicReadScripts {
     fun build(academicReader: String, scheduleReader: () -> String, requestedAccount: String,
               kind: String, nativeSchedule: Boolean, sessionOnly: Boolean, grades: Boolean,
               curriculum: Boolean, classroomQuery: JSONObject?, debugLogging: Boolean): String {
+        if (kind == "account" && !nativeSchedule) {
+            return "((state,current)=>{if(current())state.result={code:'unsupported'," +
+                "error:'旧课表同步入口已停用，请从课表页同步。'};})"
+        }
         val args = JSONObject.quote(requestedAccount)
         val academic = "__nynuAcademicReader"
         val shared = ",__nynuAcademicReadContext"
@@ -52,10 +56,8 @@ internal object AcademicReadScripts {
             grades || curriculum -> academic + "(" + JSONObject.quote(kind) + ",null," + args + shared + ")"
             else -> scheduleReader() + ".then(raw=>{if(!current()||raw.error)return raw;" +
                 "state.resumeTimetable=async timetable=>{try{" +
-                "const data=await " + academic +
-                (if (nativeSchedule) "('account-native',timetable," else "('account',timetable,") + args + shared + ");" +
-                (if (nativeSchedule) "state.result=data.error?data:{...data,...identity};"
-                 else "state.result=data;") +
+                "const data=await " + academic + "('account-native',timetable," + args + shared + ");" +
+                "state.result=data.error?data:{...data,...identity};" +
                 "}catch{state.result={error:'读取教务数据失败'};}};return raw;})"
         }
         val identity = academic + "(" + JSONObject.quote(identityKind) + ",null," + args + shared + ")"

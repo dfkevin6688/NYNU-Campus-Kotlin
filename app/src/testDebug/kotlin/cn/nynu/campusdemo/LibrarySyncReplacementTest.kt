@@ -9,6 +9,7 @@ import java.util.function.Consumer
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningVault
 
 class LibrarySyncReplacementTest {
     @Test fun onlyTheNativeSessionConstructorAcceptsAnOwnedReadAndDirectResultCallback() {

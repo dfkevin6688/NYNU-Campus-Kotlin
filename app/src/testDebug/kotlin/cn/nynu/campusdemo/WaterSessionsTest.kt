@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.water.waterSessions
 
 class WaterSessionsTest {
     private fun s(at: Long, did: String?, l: Double) = JSONObject().apply { put("at", at); if (did != null) put("did", did); put("liters", l) }

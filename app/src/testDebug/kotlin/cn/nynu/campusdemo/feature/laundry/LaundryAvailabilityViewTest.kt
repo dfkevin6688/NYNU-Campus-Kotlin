@@ -6,6 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.laundry.LaundryAvailabilityView
+import cn.nynu.campusdemo.feature.laundry.laundryAvailabilityView
 
 class LaundryAvailabilityViewTest {
     private val shanghai = ZoneId.of("Asia/Shanghai")

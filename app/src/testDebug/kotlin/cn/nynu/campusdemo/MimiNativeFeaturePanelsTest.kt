@@ -6,6 +6,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiPanelCache
+import cn.nynu.campusdemo.feature.cats.MimiPanelCat
+import cn.nynu.campusdemo.feature.cats.mimiUploadHint
+import cn.nynu.campusdemo.feature.cats.mimiUploadCandidates
+import cn.nynu.campusdemo.feature.cats.mimiPanelUploadBody
+import cn.nynu.campusdemo.feature.cats.mimiPanelIsImageData
+import cn.nynu.campusdemo.feature.cats.mimiPublicRankingPreview
+import cn.nynu.campusdemo.feature.cats.mimiReviewCountPreview
+import cn.nynu.campusdemo.feature.cats.mimiPanelReviewRequest
 
 class MimiNativeFeaturePanelsTest {
     private val first = MimiPanelCat("demo-cat", "示例猫", "campus")

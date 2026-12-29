@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import cn.nynu.campusdemo.feature.water.HostIlifeBridge
 
 class HostIlifeBridgeTest {
     @Test fun nativeUtilityRoutesAreNotExposedToTheOldPage() {

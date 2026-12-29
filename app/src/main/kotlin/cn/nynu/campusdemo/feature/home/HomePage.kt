@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
@@ -21,6 +21,13 @@ import androidx.compose.ui.unit.*
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.timetable.LoginState
+import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.rememberFirstFrameStage
+import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.feature.timetable.agenda
 
 internal data class DailyPlan(
     val date: LocalDate, val week: Int?, val today: List<Occurrence>,

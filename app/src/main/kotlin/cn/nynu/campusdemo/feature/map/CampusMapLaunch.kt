@@ -1,10 +1,11 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.map
 
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import cn.nynu.campusdemo.feature.map.CampusMapActivity
 import cn.nynu.campusdemo.feature.map.CampusMapRegion
+import cn.nynu.campusdemo.openCampusModule
 
 /** 打开校园地图：target 为 null 表示浏览；否则是地点原文 / 楼名+房号（课程详情、空教室共用）。 */
 internal fun Context.openCampusMap(target: String? = null) {

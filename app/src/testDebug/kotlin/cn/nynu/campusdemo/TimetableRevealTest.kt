@@ -2,6 +2,8 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.feature.timetable.TimetableRevealStage
+import cn.nynu.campusdemo.feature.timetable.timetableRevealCount
 
 class TimetableRevealTest {
     @Test

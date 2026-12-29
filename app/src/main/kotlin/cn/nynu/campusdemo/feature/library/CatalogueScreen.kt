@@ -1,5 +1,5 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -31,6 +31,9 @@ import cn.nynu.campusdemo.feature.library.ReadingHero
 import cn.nynu.campusdemo.feature.library.ReadingCard
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.openService
+import cn.nynu.campusdemo.show
 
 internal fun openCataloguePersonal(context: Context) {
     context.openService("library","personal")

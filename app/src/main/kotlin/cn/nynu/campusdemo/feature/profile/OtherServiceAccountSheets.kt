@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.profile
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
@@ -15,6 +15,10 @@ import cn.nynu.campusdemo.feature.laundry.UjingVaultSessionBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cn.nynu.campusdemo.IlifePrefsStore
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.ServiceKind
+import cn.nynu.campusdemo.openService
 
 /** 「我的 → 其他服务账号」里可管理账号的服务。 */
 internal enum class OtherServiceAccount { Ujing, Water }
@@ -104,7 +108,7 @@ private fun UjingAccountSheet(dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val openService = {
         dismiss()
-        context.openService("ujing")
+        context.openService(ServiceKind.LAUNDRY)
     }
     fun signOutThen(then: () -> Unit) {
         if (working) return
@@ -205,7 +209,7 @@ private fun WaterAccountSheet(dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val openService = {
         dismiss()
-        context.openService("water")
+        context.openService(ServiceKind.WATER)
     }
     fun clearThen(then: () -> Unit) {
         if (working) return

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap

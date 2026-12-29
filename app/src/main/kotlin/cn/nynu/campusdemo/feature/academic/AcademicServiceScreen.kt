@@ -1,8 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import cn.nynu.campusdemo.designsystem.CampusDisclosureMark
+import cn.nynu.campusdemo.designsystem.campusDisclosureTween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -40,12 +38,20 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import cn.nynu.campusdemo.CampusServiceAction
+import cn.nynu.campusdemo.CampusServiceBackground
+import cn.nynu.campusdemo.CampusServiceBar
+import cn.nynu.campusdemo.CampusServiceCard
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.designsystem.SceneArtImage
+import cn.nynu.campusdemo.core.model.campusDay
+import cn.nynu.campusdemo.core.model.campusZone
 
-internal const val academicDown = "M6 9L12 15L18 9"
 internal const val academicSearch = "M4 10A6 6 0 1 0 16 10A6 6 0 1 0 4 10M14.5 14.5L20 20"
 
 private enum class GradeTab(val label: String) {
@@ -338,11 +344,6 @@ internal fun AcademicPanel(
     CampusServiceCard(modifier, content)
 }
 
-// Keep courses lazy: animate only mounted rows, not a column containing the whole term.
-internal const val academicDisclosureMillis = 280
-
-internal fun <T> academicDisclosureTween() = tween<T>(academicDisclosureMillis, easing = LinearEasing)
-
 internal fun LazyListState.retainAcademicViewport() {
     // The tapped row/header stays in the list. Keep its viewport, using the same
     // measured first-row index and pixel offset for the pending disclosure remeasure.
@@ -351,21 +352,12 @@ internal fun LazyListState.retainAcademicViewport() {
     }
 }
 
+// Animate only mounted rows so the list can stay lazy.
 internal fun LazyItemScope.academicListMotion(placeRows: Boolean = true): Modifier = Modifier.animateItem(
-    fadeInSpec = academicDisclosureTween(),
-    placementSpec = if (placeRows) academicDisclosureTween() else null,
-    fadeOutSpec = academicDisclosureTween(),
+    fadeInSpec = campusDisclosureTween(),
+    placementSpec = if (placeRows) campusDisclosureTween() else null,
+    fadeOutSpec = campusDisclosureTween(),
 )
-
-@Composable
-internal fun AcademicDisclosureMark(expanded: Boolean, size: Dp) {
-    val angle by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = academicDisclosureTween(),
-        label = "AcademicDisclosure",
-    )
-    Box(Modifier.rotate(angle)) { Mark(academicDown, size, academicMuted()) }
-}
 
 @Composable
 internal fun AcademicTermSummary(
@@ -412,7 +404,7 @@ internal fun AcademicTermSummary(
                 }
             }
             if (expanded != null) {
-                AcademicDisclosureMark(expanded, 18.dp)
+                CampusDisclosureMark(expanded, 18.dp)
             }
         }
         if (metrics.isNotEmpty()) {

@@ -1,10 +1,11 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import org.json.JSONObject
 import java.text.Normalizer
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cn.nynu.campusdemo.core.model.campusZone
 
 // Only an explicit completion state hides a row. "已截止"/"已过期" describe the clock, not
 // the student's work, so an unfinished overdue assignment must stay visible.

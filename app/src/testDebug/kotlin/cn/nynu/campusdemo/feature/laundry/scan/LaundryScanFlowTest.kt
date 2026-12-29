@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import cn.nynu.campusdemo.laundryOrder
+import cn.nynu.campusdemo.feature.laundry.laundryOrder
 
 /**
  * AND-016 / AND-017：付款确认按“同会话 + 同订单”绑定；仅明确待付且无确认时允许获取付款参数；

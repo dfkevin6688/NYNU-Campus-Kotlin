@@ -1,9 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cn.nynu.campusdemo.core.model.campusZone
 
 private val powerTimestamp = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.CHINA)
 private const val SEVEN_DAYS = 7L * 24L * 60L * 60L * 1000L

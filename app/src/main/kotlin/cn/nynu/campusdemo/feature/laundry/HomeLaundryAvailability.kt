@@ -1,11 +1,9 @@
 package cn.nynu.campusdemo.feature.laundry
 
 import android.content.Context
-import cn.nynu.campusdemo.NativeExit
+import cn.nynu.campusdemo.common.NativeExit
 import cn.nynu.campusdemo.services
 import android.os.SystemClock
-import cn.nynu.campusdemo.FavoriteKind
-import cn.nynu.campusdemo.LaundryWasherSnapshot
 import cn.nynu.campusdemo.UjingApi
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -15,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.io.InterruptedIOException
+import cn.nynu.campusdemo.simulatorFlowsVisible
 
 internal const val HOME_LAUNDRY_TTL = 120_000L
 internal const val HOME_LAUNDRY_COOLDOWN = 20_000L

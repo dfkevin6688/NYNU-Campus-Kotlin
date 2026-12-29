@@ -1,6 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.campusZone
+import cn.nynu.campusdemo.core.model.campusZone
 import java.time.Instant
 import java.time.LocalTime
 

@@ -4,6 +4,21 @@ import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.DormChoice
+import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.common.DormFloor
+import cn.nynu.campusdemo.common.DormGroup
+import cn.nynu.campusdemo.feature.power.DormMeter
+import cn.nynu.campusdemo.common.DormRoom
+import cn.nynu.campusdemo.common.DormStep
+import cn.nynu.campusdemo.common.dormFloor
+import cn.nynu.campusdemo.common.findDormRooms
+import cn.nynu.campusdemo.common.groupDormRooms
+import cn.nynu.campusdemo.common.pickArea
+import cn.nynu.campusdemo.common.pickBuilding
+import cn.nynu.campusdemo.common.pickDormFloor
+import cn.nynu.campusdemo.common.pickRoom
+import cn.nynu.campusdemo.common.previousDormStep
 
 class DormDirectoryTest {
     private val asset = """

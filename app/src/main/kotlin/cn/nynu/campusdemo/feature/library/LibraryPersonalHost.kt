@@ -9,10 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import cn.nynu.campusdemo.LibraryLoginActivity
-import cn.nynu.campusdemo.LibraryRenewAttempt
 import cn.nynu.campusdemo.LibrarySync
 import java.util.function.BooleanSupplier
 import org.json.JSONObject
+import cn.nynu.campusdemo.Session
 
 /**
  * 将 [LibraryPersonalMachine] 接到 [LibrarySync] 的官方会话。普通读取使用借阅轮询器，

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
@@ -26,6 +26,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.nynu.campusdemo.feature.academic.Academic
+import cn.nynu.campusdemo.CampusServiceBackground
+import cn.nynu.campusdemo.CampusServicePalette
+import cn.nynu.campusdemo.Destination
+import cn.nynu.campusdemo.designsystem.DirectoryCampusArt
+import cn.nynu.campusdemo.designsystem.DirectoryHotArt
+import cn.nynu.campusdemo.designsystem.DirectoryHotDusk
+import cn.nynu.campusdemo.designsystem.DirectoryLandscape
+import cn.nynu.campusdemo.designsystem.DirectoryMeadow
+import cn.nynu.campusdemo.designsystem.DirectoryMimiArt
+import cn.nynu.campusdemo.designsystem.DirectoryQuickArt
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.rememberFirstFramePassed
+import cn.nynu.campusdemo.services
 
 private const val roomsIcon = "M5 3H8Q10 3 10 5V8Q10 10 8 10H5Q3 10 3 8V5Q3 3 5 3Z" +
     "M16 3H19Q21 3 21 5V8Q21 10 19 10H16Q14 10 14 8V5Q14 3 16 3Z" +

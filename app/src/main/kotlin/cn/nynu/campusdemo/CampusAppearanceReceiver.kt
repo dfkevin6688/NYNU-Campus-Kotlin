@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import cn.nynu.campusdemo.common.CampusWindowTheme
 
 /**
  * Seeds Android's persisted per-app night mode as soon as the app is replaced, so a user who

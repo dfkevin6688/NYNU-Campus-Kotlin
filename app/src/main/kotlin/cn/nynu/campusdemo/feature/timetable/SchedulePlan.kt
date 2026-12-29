@@ -1,4 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.timetable
+import cn.nynu.campusdemo.core.model.AssessmentMeta
+import cn.nynu.campusdemo.feature.academic.StudyPlan
+import cn.nynu.campusdemo.core.model.termKey
 
 internal fun Schedule.withStudyPlan(plan: StudyPlan, planSynced: Long): Schedule {
     val current = termKey(termStart)

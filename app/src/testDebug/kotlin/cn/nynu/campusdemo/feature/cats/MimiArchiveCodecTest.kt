@@ -9,6 +9,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.ArchiveIdentity
+import cn.nynu.campusdemo.feature.cats.ArchiveJsonRules
+import cn.nynu.campusdemo.feature.cats.ArchiveOverlay
+import cn.nynu.campusdemo.feature.cats.ArchiveRow
+import cn.nynu.campusdemo.feature.cats.CatBrowseUrl
+import cn.nynu.campusdemo.feature.cats.CatThumbnailPolicy
+import cn.nynu.campusdemo.feature.cats.MimiArchiveCodec
+import cn.nynu.campusdemo.feature.cats.MimiArchiveJson
 
 /** Synthetic JVM tests for the extracted pure archive codec / merge / JSON components. */
 class MimiArchiveCodecTest {

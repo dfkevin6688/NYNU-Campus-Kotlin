@@ -7,6 +7,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.CatBrowseUrl
+import cn.nynu.campusdemo.feature.cats.NativePhotoGesture
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
+import cn.nynu.campusdemo.feature.cats.PublicAlbumPhoto
+import cn.nynu.campusdemo.feature.cats.PublicAlbumSelection
+import cn.nynu.campusdemo.feature.cats.rebindPhoto
+import cn.nynu.campusdemo.feature.cats.fullViewerAction
+import cn.nynu.campusdemo.feature.cats.allowsCurrentDerivative
+import cn.nynu.campusdemo.feature.cats.matchesPage
+import cn.nynu.campusdemo.feature.cats.canRequestAnotherPage
+import cn.nynu.campusdemo.feature.cats.readPublicAlbum
+import cn.nynu.campusdemo.feature.cats.selectCurrentPhoto
+import cn.nynu.campusdemo.feature.cats.selectCurrentCover
+import cn.nynu.campusdemo.feature.cats.selectNativeCover
+import cn.nynu.campusdemo.feature.cats.readBoundedBrowse
+import cn.nynu.campusdemo.feature.cats.isCompletePublicWebp
+import cn.nynu.campusdemo.feature.cats.canRequestPage
 
 class CatPublicAlbumTest {
     private val album = "synthetic-album"

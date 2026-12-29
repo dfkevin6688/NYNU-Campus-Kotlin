@@ -1,7 +1,6 @@
 package cn.nynu.campusdemo.feature.laundry
 
 import androidx.compose.ui.unit.Dp
-import cn.nynu.campusdemo.washerAddress
 
 /** One visual unit/floor section of the nearby washer list. */
 internal data class LaundrySection(

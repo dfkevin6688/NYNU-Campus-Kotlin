@@ -8,17 +8,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import cn.nynu.campusdemo.CampusWidget
-import cn.nynu.campusdemo.DormMeter
-import cn.nynu.campusdemo.Http
-import cn.nynu.campusdemo.MeterCache
-import cn.nynu.campusdemo.NativeDormPreference
-import cn.nynu.campusdemo.NativeExit
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.common.NativeExit
 import cn.nynu.campusdemo.RoomStore
 import cn.nynu.campusdemo.SyncContext
-import cn.nynu.campusdemo.nativeDormScope
 import cn.nynu.campusdemo.services
-import cn.nynu.campusdemo.validOwner
-import cn.nynu.campusdemo.identityPrefs
+import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.common.identityPrefs
 import java.net.URLEncoder
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +30,7 @@ import org.json.JSONObject
 internal object PowerDailyRefreshKeys {
     private val automaticAttemptLocks = Array(32) { Any() }
 
-    fun forBinding(owner: String, epoch: String, binding: cn.nynu.campusdemo.NativeDormBinding): String? {
+    fun forBinding(owner: String, epoch: String, binding: cn.nynu.campusdemo.feature.power.NativeDormBinding): String? {
         val ownerScope = nativeDormScope(owner, epoch) ?: return null
         val meter = runCatching { DormMeter.from(JSONObject(binding.raw)) }.getOrNull() ?: return null
         val room = sha256("${meter.area}:${meter.building}:${meter.room}:${meter.company}")
@@ -94,7 +90,7 @@ internal object PowerBackgroundRead {
     private const val ROOMS = "$ENTRY/rooms"
     private const val MAX_BODY_CHARS = 240_000
 
-    fun read(binding: cn.nynu.campusdemo.NativeDormBinding, at: Long): JSONObject? = try {
+    fun read(binding: cn.nynu.campusdemo.feature.power.NativeDormBinding, at: Long): JSONObject? = try {
         val room = JSONObject(binding.raw)
         val body = listOf("schoolId" to "4", "areaId" to room.getString("areaId"),
             "buildId" to room.getString("buildId"), "compCode" to room.optString("compCode"))

@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
+import cn.nynu.campusdemo.R
 
 import androidx.core.content.edit
 
@@ -8,9 +9,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.time.LocalDate
-
-internal fun termKey(start: LocalDate): String =
-    if (start.monthValue >= 8) "${start.year}-1" else "${start.year - 1}-2"
+import cn.nynu.campusdemo.core.network.ClientHeaders
+import cn.nynu.campusdemo.core.network.Http
+import cn.nynu.campusdemo.core.model.AssessmentMeta
+import cn.nynu.campusdemo.core.model.termKey
+import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.feature.feedback.feedbackEndpoint
 
 internal fun Schedule.withRules(rules: Map<String, String>): Schedule {
     if (rules.isEmpty()) return this

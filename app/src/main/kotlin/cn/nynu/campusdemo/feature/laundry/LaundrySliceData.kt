@@ -1,14 +1,6 @@
 package cn.nynu.campusdemo.feature.laundry
 
-import cn.nynu.campusdemo.LaundryAvailabilityView
-import cn.nynu.campusdemo.LaundryWasherSnapshot
-import cn.nynu.campusdemo.campusZone
-import cn.nynu.campusdemo.laundryAvailabilityView
-import cn.nynu.campusdemo.laundryModels
-import cn.nynu.campusdemo.laundrySaved
-import cn.nynu.campusdemo.laundryStores
-import cn.nynu.campusdemo.nearbyAvailability
-import cn.nynu.campusdemo.washerAddress
+import cn.nynu.campusdemo.core.model.campusZone
 import java.text.Collator
 import java.time.Instant
 import java.time.ZoneId
@@ -141,7 +133,7 @@ internal fun laundryNearbyRows(
     val projected = laundryStores(
         JSONObject().put("building", buildingLabel).put("other", other).put("stores", storeList)
     ).optJSONArray("rows") ?: JSONArray()
-    val mapped = ArrayList<Pair<LaundryNearbyRow, cn.nynu.campusdemo.WasherAddress>>(projected.length())
+    val mapped = ArrayList<Pair<LaundryNearbyRow, cn.nynu.campusdemo.feature.laundry.WasherAddress>>(projected.length())
     for (index in 0 until projected.length()) {
         val row = projected.optJSONObject(index) ?: continue
         val id = row.optString("id")

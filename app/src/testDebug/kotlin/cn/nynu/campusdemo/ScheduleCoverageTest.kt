@@ -3,6 +3,8 @@ package cn.nynu.campusdemo
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import cn.nynu.campusdemo.core.model.CampusClock
+import cn.nynu.campusdemo.feature.timetable.termSummary
 
 class ScheduleCoverageTest {
     @Test fun summaryAndTimetableAgreeAcrossCalendarBoundaries() {

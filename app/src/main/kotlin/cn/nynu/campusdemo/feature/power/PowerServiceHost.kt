@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import android.app.Activity
 import android.content.Context
@@ -19,6 +19,14 @@ import cn.nynu.campusdemo.feature.power.PowerNativeState
 import cn.nynu.campusdemo.feature.power.PowerOfficialReadHost
 import cn.nynu.campusdemo.feature.power.powerHomeSummary
 import kotlinx.coroutines.*
+import cn.nynu.campusdemo.BundledCampusDirectories
+import cn.nynu.campusdemo.CampusActivity
+import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.services
+import cn.nynu.campusdemo.show
 
 /** Native electricity page, official reads and scoped binding/ledger storage. */
 internal class PowerServiceHost(private val bridge: Bridge) {

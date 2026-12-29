@@ -11,6 +11,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.CallbackCleanup
+import cn.nynu.campusdemo.common.ExitFence
+import cn.nynu.campusdemo.common.ExitWrites
+import cn.nynu.campusdemo.feature.cats.MimiUploadCleanupIo
+import cn.nynu.campusdemo.common.clearIdentity
+import cn.nynu.campusdemo.feature.cats.clearMimiUploadState
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScheduleLogoutTest {

@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.ThumbnailSignals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ThumbnailSignalsTest {

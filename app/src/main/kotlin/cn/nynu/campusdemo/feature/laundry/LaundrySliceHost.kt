@@ -4,16 +4,16 @@ package cn.nynu.campusdemo.feature.laundry
 import android.content.Context
 import android.content.SharedPreferences
 import android.annotation.SuppressLint
-import cn.nynu.campusdemo.NativeExit
-import cn.nynu.campusdemo.activeWasherUntil
-import cn.nynu.campusdemo.identityPrefs
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.feature.home.activeWasherUntil
+import cn.nynu.campusdemo.common.identityPrefs
 import java.security.MessageDigest
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import cn.nynu.campusdemo.LearningVault
+import cn.nynu.campusdemo.feature.learning.LearningVault
 import java.time.ZoneId
 import java.util.Arrays
 import java.util.concurrent.ExecutorService
@@ -255,7 +255,7 @@ internal class LaundrySliceHost private constructor(
             val legacy = WebViewLaundryLegacyControl(tracked)
             val session = UjingVaultSessionBackend(app, checkoutEnabled)
             val port = UjingHostPort(session, legacy)
-            val revision = cn.nynu.campusdemo.NativeExit.gate.revision
+            val revision = cn.nynu.campusdemo.common.NativeExit.gate.revision
             val reads = UjingReadGateway(session, UjingApiReader, legacy, scheduler, PrefsLaundryFavoritesBackend(app)) {
                 storeId, type, reply -> observeFavoriteRoom(app, revision, storeId, type, reply, session.session())
             }

@@ -1,9 +1,11 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import cn.nynu.campusdemo.IlifeReadBridge
+import cn.nynu.campusdemo.core.model.validOwner
 
 private val LAUNDRY_READS = setOf("washerStatus", "buildingStores", "eastNearbyStores", "storeAvailability", "programs")
 

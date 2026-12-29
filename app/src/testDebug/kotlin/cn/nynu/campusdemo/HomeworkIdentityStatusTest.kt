@@ -7,6 +7,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.HomeworkPortalAssignments
+import cn.nynu.campusdemo.feature.learning.HomeworkReadState
+import cn.nynu.campusdemo.feature.learning.JournalGroup
+import cn.nynu.campusdemo.feature.learning.StudyJournal
+import cn.nynu.campusdemo.feature.learning.mergeHomework
+import cn.nynu.campusdemo.feature.learning.studyJournal
 
 /**
  * AND-018 无编号同名异期作业不再互相覆盖；AND-019 显式“未交”的逾期组合保留，已交仍过滤。

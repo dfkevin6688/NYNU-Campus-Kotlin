@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
@@ -7,6 +7,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.RoomStore
+import cn.nynu.campusdemo.services
 
 internal object MimiUploadWorker {
     suspend fun identityCurrent(context: Context, owner: String, scopeKey: String, epoch: String): Boolean =

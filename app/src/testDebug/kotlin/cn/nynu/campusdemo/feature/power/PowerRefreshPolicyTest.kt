@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo.feature.power
 
+import cn.nynu.campusdemo.core.model.campusZone
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,7 +12,7 @@ import org.junit.Test
 class PowerRefreshPolicyTest {
     @Test fun entryRefreshDueAllowsFailureRetryAndSkipsSuccessfulReadForTheLocalDay() {
         val now = java.time.LocalDateTime.parse("2026-01-10T12:00")
-            .atZone(cn.nynu.campusdemo.campusZone).toInstant().toEpochMilli()
+            .atZone(cn.nynu.campusdemo.core.model.campusZone).toInstant().toEpochMilli()
         val yesterday = now - 24 * 60 * 60 * 1000L
         val hour = 60 * 60 * 1000L
         assertTrue(PowerRefreshPolicy.entryRefreshDue(null, yesterday, now))

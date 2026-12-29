@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.water.waterFlow
 
 class WaterFlowTest {
     private fun input(

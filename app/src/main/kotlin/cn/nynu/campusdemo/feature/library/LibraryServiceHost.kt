@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import android.app.Activity
 import android.content.SharedPreferences
@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cn.nynu.campusdemo.feature.library.LibraryPersonalHost
+import cn.nynu.campusdemo.LibrarySync
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.services
 
 /**
  * Owns the 图书馆 native host and its logout/epoch exit listener. The Activity supplies only

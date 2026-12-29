@@ -1,7 +1,11 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import android.content.Context
 import android.os.SystemClock
+import cn.nynu.campusdemo.AccountSync
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
+import cn.nynu.campusdemo.services
 
 /** Native URL hints are memory-only, scoped, and invalidated during sign-out. */
 internal class LearningLinks(

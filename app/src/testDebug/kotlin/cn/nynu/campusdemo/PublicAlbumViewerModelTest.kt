@@ -4,6 +4,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.AlbumPageInfo
+import cn.nynu.campusdemo.feature.cats.PublicAlbum
+import cn.nynu.campusdemo.feature.cats.PublicAlbumPhoto
+import cn.nynu.campusdemo.feature.cats.clampViewerScale
+import cn.nynu.campusdemo.feature.cats.clampPanOffset
+import cn.nynu.campusdemo.feature.cats.doubleTapZoomTarget
+import cn.nynu.campusdemo.feature.cats.doubleTapPanOffset
+import cn.nynu.campusdemo.feature.cats.formatViewerPageIndicator
+import cn.nynu.campusdemo.feature.cats.shouldAutoRequestNextPage
+import cn.nynu.campusdemo.feature.cats.adjacentPrefetchIndices
+import cn.nynu.campusdemo.feature.cats.shouldSwipeDownToClose
+import cn.nynu.campusdemo.feature.cats.formatZoomBadge
 
 class PublicAlbumViewerModelTest {
     private fun photo(id: String) = PublicAlbumPhoto(id, "thumb-$id", "browse-$id", "", "cat-ui-1")

@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
+import cn.nynu.campusdemo.core.model.CampusClock
 
 class CampusClockTest {
     private val start = LocalDate.of(2024, 9, 2)

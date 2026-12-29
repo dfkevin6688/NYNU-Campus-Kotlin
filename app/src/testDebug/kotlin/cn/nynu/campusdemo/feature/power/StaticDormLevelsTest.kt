@@ -4,6 +4,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.common.DormChoice
+import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.common.DormFloor
+import cn.nynu.campusdemo.feature.power.DormFloorRooms
+import cn.nynu.campusdemo.common.DormGroup
+import cn.nynu.campusdemo.common.DormRoom
+import cn.nynu.campusdemo.common.DormStep
+import cn.nynu.campusdemo.feature.power.StaticDormLevels
+import cn.nynu.campusdemo.common.pickRoom
+import cn.nynu.campusdemo.common.previousDormStep
 
 class StaticDormLevelsTest {
     private val directory = requireNotNull(DormDirectory.parse(

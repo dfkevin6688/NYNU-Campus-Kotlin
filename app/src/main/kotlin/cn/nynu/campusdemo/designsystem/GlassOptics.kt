@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.designsystem
 
 import android.graphics.RenderEffect as PlatformEffect
 import android.graphics.RuntimeShader

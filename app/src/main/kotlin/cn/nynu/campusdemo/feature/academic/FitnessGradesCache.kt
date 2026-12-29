@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import android.content.Context
 import androidx.room.withTransaction
@@ -6,6 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import cn.nynu.campusdemo.AcademicCache
+import cn.nynu.campusdemo.CampusDb
+import cn.nynu.campusdemo.core.model.validOwner
 
 /**
  * Persistent fitness-score cache, stored per owner in the encrypted `academics` table under

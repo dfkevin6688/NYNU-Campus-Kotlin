@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,6 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.util.Locale
+import cn.nynu.campusdemo.CampusServiceCard
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.common.rememberResumedNow
+import cn.nynu.campusdemo.serviceRefreshIcon
 
 @Composable
 internal fun NativePower(
@@ -133,7 +138,7 @@ internal fun NativePower(
                     if (!empty) {
                         Text(if (expanded) "收起" else "展开", color = colors.primary,
                             style = MaterialTheme.typography.labelLarge)
-                        Mark(if (expanded) "M6 15L12 9L18 15" else "M6 9L12 15L18 9", 16.dp, colors.primary)
+                        Mark(if (expanded) Glyph.chevronUp else Glyph.chevronDown, 16.dp, colors.primary)
                     }
                 }
             }

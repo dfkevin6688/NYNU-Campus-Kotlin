@@ -8,6 +8,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
+import cn.nynu.campusdemo.common.renderTasks
+import cn.nynu.campusdemo.feature.home.homeTaskSummary
+import cn.nynu.campusdemo.feature.learning.studyJournal
 
 class TaskDigestTest {
     private val zone = ZoneId.of("Asia/Shanghai")

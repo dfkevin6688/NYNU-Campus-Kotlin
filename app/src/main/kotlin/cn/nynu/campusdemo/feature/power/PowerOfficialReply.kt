@@ -1,13 +1,10 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.DormArea
-import cn.nynu.campusdemo.DormBuilding
-import cn.nynu.campusdemo.DormFloor
-import cn.nynu.campusdemo.DormFloorRooms
-import cn.nynu.campusdemo.DormGroup
-import cn.nynu.campusdemo.PowerReadContract
-import cn.nynu.campusdemo.dormRoomRows
-import cn.nynu.campusdemo.groupDormRooms
+import cn.nynu.campusdemo.common.DormArea
+import cn.nynu.campusdemo.common.DormBuilding
+import cn.nynu.campusdemo.common.DormFloor
+import cn.nynu.campusdemo.common.DormGroup
+import cn.nynu.campusdemo.common.groupDormRooms
 import org.json.JSONObject
 
 /** 原生电费页的用户可见文案；刷新/读取错误保持旧原生与旧页的既有措辞。 */

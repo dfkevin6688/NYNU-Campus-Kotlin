@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.trajectory
 
 import android.app.Activity
 import android.graphics.Bitmap
@@ -16,6 +16,8 @@ import java.io.IOException
 import java.util.function.BiConsumer
 import org.json.JSONException
 import org.json.JSONObject
+import cn.nynu.campusdemo.feature.learning.LearningVault
+import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
 
 // The service host passes the existing Activity and school vault separately.
 internal class TrajectorySync @Throws(IOException::class) constructor(

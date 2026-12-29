@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
 
 import java.util.concurrent.CopyOnWriteArrayList
 

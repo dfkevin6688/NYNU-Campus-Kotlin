@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.water
 
 import org.json.JSONArray
 import org.json.JSONObject

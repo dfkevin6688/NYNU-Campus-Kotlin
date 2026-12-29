@@ -1,9 +1,9 @@
 package cn.nynu.campusdemo.feature.water
 
 import cn.nynu.campusdemo.services
-import cn.nynu.campusdemo.ExitFence
-import cn.nynu.campusdemo.NativeExit
-import cn.nynu.campusdemo.identityPrefs
+import cn.nynu.campusdemo.common.ExitFence
+import cn.nynu.campusdemo.common.NativeExit
+import cn.nynu.campusdemo.common.identityPrefs
 import android.content.Context
 import android.content.SharedPreferences
 import cn.nynu.campusdemo.CampusServiceMessages
@@ -11,7 +11,7 @@ import cn.nynu.campusdemo.IlifeCallFlow
 import cn.nynu.campusdemo.IlifeReadApi
 import cn.nynu.campusdemo.IlifeReadResponses
 import cn.nynu.campusdemo.IlifeUrlOpener
-import cn.nynu.campusdemo.LearningVault
+import cn.nynu.campusdemo.feature.learning.LearningVault
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder

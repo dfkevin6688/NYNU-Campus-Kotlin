@@ -1,6 +1,5 @@
 package cn.nynu.campusdemo.feature.library
 
-import cn.nynu.campusdemo.LibraryRenewAttempt
 import org.json.JSONObject
 
 /**

@@ -9,6 +9,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.learning.LearningPlan
+import cn.nynu.campusdemo.feature.learning.LearningReader
+import cn.nynu.campusdemo.feature.learning.LearningWindow
+import cn.nynu.campusdemo.common.renderTasks
+import cn.nynu.campusdemo.feature.learning.learningPlan
+import cn.nynu.campusdemo.feature.learning.runLearningRefresh
+import cn.nynu.campusdemo.feature.learning.projectLearningTasks
+import cn.nynu.campusdemo.feature.learning.acceptLearningHandoff
+import cn.nynu.campusdemo.feature.learning.mergeHomework
 
 class LearningRefreshTest {
     private val start = LocalDate.of(2026, 9, 7)

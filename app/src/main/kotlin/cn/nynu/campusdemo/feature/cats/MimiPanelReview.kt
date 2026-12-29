@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
+import cn.nynu.campusdemo.Mark
 
 private data class PanelReviewReferences(val rows: List<JSONObject>, val offset: Int, val total: Int)
 

@@ -1,4 +1,5 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.common
+import cn.nynu.campusdemo.feature.home.Climate
 
 internal object GreeEncoder {
     private const val TURBO = 1

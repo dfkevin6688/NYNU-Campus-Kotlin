@@ -8,7 +8,7 @@ import cn.nynu.campusdemo.IlifeCallFlow
 import cn.nynu.campusdemo.IlifeReadApi
 import cn.nynu.campusdemo.IlifeReadResponses
 import cn.nynu.campusdemo.IlifeUrlOpener
-import cn.nynu.campusdemo.LearningVault
+import cn.nynu.campusdemo.feature.learning.LearningVault
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder

@@ -7,6 +7,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.ArchiveIdentity
+import cn.nynu.campusdemo.feature.cats.ArchiveRow
+import cn.nynu.campusdemo.feature.cats.ArchiveWirePhoto
+import cn.nynu.campusdemo.feature.cats.MimiArchiveLimits
+import cn.nynu.campusdemo.feature.cats.MimiArchiveMerge
+import cn.nynu.campusdemo.feature.cats.ReadKind
 
 /** Synthetic JVM tests for the extracted pure archive merge / normalization rules. */
 class MimiArchiveMergeTest {

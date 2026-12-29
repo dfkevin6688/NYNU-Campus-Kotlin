@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.home
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.text.BasicText
@@ -25,6 +25,24 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import cn.nynu.campusdemo.feature.timetable.CampusState
+import cn.nynu.campusdemo.feature.power.DormPowerScene
+import cn.nynu.campusdemo.feature.learning.JournalGroup
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.power.MeterCache
+import cn.nynu.campusdemo.feature.power.NativeDormBinding
+import cn.nynu.campusdemo.feature.power.PowerLedger
+import cn.nynu.campusdemo.feature.power.PowerLedgerView
+import cn.nynu.campusdemo.common.rememberStudyJournal
+import cn.nynu.campusdemo.serviceValue
+import cn.nynu.campusdemo.simulatorFlowsVisible
+import cn.nynu.campusdemo.feature.learning.rememberLocalLearningDashboard
+import cn.nynu.campusdemo.feature.power.dormLightsOn
+import cn.nynu.campusdemo.feature.power.nativeDormScope
+import cn.nynu.campusdemo.feature.power.powerAmount
+import cn.nynu.campusdemo.feature.power.recentPowerUsage
+import cn.nynu.campusdemo.feature.power.powerTime
+import cn.nynu.campusdemo.feature.power.powerBalanceDays
 
 internal fun HomeItem.description(): String = when {
     width == 1 -> if (tile == Tile.Tasks) "入口和待办数" else "快捷入口"

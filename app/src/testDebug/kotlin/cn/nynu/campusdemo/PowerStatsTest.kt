@@ -4,6 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import cn.nynu.campusdemo.feature.power.PowerPoint
+import cn.nynu.campusdemo.feature.power.powerStats
+import cn.nynu.campusdemo.feature.power.addReading
+import cn.nynu.campusdemo.feature.power.powerSettling
 
 private const val HOUR_MS = 3_600_000L
 private const val DAY_MS = 24 * HOUR_MS

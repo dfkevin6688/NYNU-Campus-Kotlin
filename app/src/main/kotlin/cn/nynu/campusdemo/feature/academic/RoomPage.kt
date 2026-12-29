@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.academic
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +20,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import cn.nynu.campusdemo.Glyph
+import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.feature.map.mappableRoomTarget
+import cn.nynu.campusdemo.feature.map.openCampusMap
 
 @Composable
 internal fun RoomCover(page: AcademicPage, busy: Boolean, change: (RoomFilter) -> Unit) {
@@ -250,7 +255,7 @@ private fun RoomSelect(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = academicMuted())
-            Mark(academicDown, 15.dp, colors.primary)
+            Mark(Glyph.chevronDown, 15.dp, colors.primary)
         }
         Text(currentName, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)

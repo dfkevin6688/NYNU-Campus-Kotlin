@@ -1,6 +1,14 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import org.json.JSONObject
+import cn.nynu.campusdemo.common.DormBuilding
+import cn.nynu.campusdemo.common.DormChoice
+import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.common.DormFloor
+import cn.nynu.campusdemo.common.DormGroup
+import cn.nynu.campusdemo.common.DormRoom
+import cn.nynu.campusdemo.common.dormFloor
+import cn.nynu.campusdemo.common.groupDormRooms
 
 /** Bundled room-free directory. Nothing is cached from a live request. */
 internal class StaticDormLevels private constructor(private val floors: Map<DormBuilding, List<DormFloor>>) {

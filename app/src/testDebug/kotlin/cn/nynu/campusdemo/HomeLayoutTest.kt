@@ -3,6 +3,11 @@ package cn.nynu.campusdemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cn.nynu.campusdemo.feature.home.Climate
+import cn.nynu.campusdemo.feature.home.HomeItem
+import cn.nynu.campusdemo.feature.home.HomeLayout
+import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.feature.home.Tile
 
 class HomeLayoutTest {
     @Test
