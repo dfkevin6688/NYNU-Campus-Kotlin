@@ -107,12 +107,7 @@ fun DrawScope.drawOutdoorDynamic(
         palette = palette, painter = painter, selectedPointId = selectedPointId,
         highlightedIds = highlightedPointIds, avoidTop = avoidTop, avoidBottom = avoidBottom, obstacles = obstacles,
     )
-    val reserved = ArrayList<Rect>(obstacles.size + pointPlan.size * 2)
-    reserved.addAll(obstacles)
-    for (point in pointPlan) {
-        reserved.add(point.iconRect)
-        point.pillRect?.let(reserved::add)
-    }
+    val reserved = vectorLabelReservations(obstacles, pointPlan)
     val selectedLayout = drawVectorLabels(
         cache.labels, outdoor, selectedBuildingId, cam, palette, painter, w, h,
         avoidTop, avoidBottom, reserved, lodActive, residentialBuildingIds,

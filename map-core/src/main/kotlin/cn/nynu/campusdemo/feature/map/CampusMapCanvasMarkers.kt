@@ -129,6 +129,20 @@ fun Density.planPointMarkers(
     return out
 }
 
+/** 矢量楼名的屏幕占位按障碍物、各点图标及其可见文字的顺序排列，沿用本帧的矩形。 */
+fun vectorLabelReservations(
+    obstacles: List<Rect>,
+    pointPlan: List<PlacedPointMarker>,
+): List<Rect> {
+    val reserved = ArrayList<Rect>(obstacles.size + pointPlan.size * 2)
+    reserved.addAll(obstacles)
+    for (point in pointPlan) {
+        reserved.add(point.iconRect)
+        point.pillRect?.let(reserved::add)
+    }
+    return reserved
+}
+
 fun DrawScope.drawPointMarkers(plan: List<PlacedPointMarker>, palette: MapPalette) {
     val padH = 4.dp.toPx()
     val padV = 2.dp.toPx()
