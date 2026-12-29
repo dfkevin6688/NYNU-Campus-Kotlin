@@ -16,6 +16,9 @@ object Glyph {
     const val pin = "M19 10C19 15 12 21 12 21S5 15 5 10A7 7 0 1 1 19 10ZM10 10A2 2 0 1 1 14 10A2 2 0 1 1 10 10"
     const val clock = "M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12M12 7V13L16 15"
     const val arrow = "M9 5L16 12L9 19"
+    // 纵向 chevron 只共享图形：朝向、旋转或换路径、尺寸、颜色与点击语义由各页面决定。
+    const val chevronDown = "M6 9L12 15L18 9"
+    const val chevronUp = "M6 15L12 9L18 15"
     const val edit = "M3 16L16 3L21 8L8 21H3ZM13 6L18 11M13 21H21"
     const val info = "M12 21A9 9 0 1 1 12.01 21M12 11V16M12 7.4V7.7"
     const val close = "M6 6L18 18M6 18L18 6"
