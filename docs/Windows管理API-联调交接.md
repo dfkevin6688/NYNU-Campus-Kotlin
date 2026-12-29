@@ -1,7 +1,7 @@
 # Windows 管理中心 × Go 原生 API 联调交接
 
 > 对应服务端版本：`0.1.0-go.20261225a`（已部署生产）
-> 契约全文：`server-go/docs/Windows管理API.md` · OpenAPI：`server-go/docs/openapi-admin-api.yaml`
+> 契约全文：`docs/Windows管理API.md` · OpenAPI 权威文件：`docs/openapi-admin-api.yaml`（`server-go/docs/openapi-admin-api.yaml` 为同步镜像）
 > 服务端已完成的回归：`go test ./...` 全通过；新增 `tests/adminapi_test.go` 7 组场景全部通过（含真实签名 APK 的服务端校验、暂存、发布、回滚）。
 
 ## 1. Windows 端已对齐、无需修改

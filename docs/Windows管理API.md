@@ -3,7 +3,7 @@
 > 版本：契约 v1.0 · Go 服务 `0.1.0-go.20261222i`
 > 适用范围：Windows 管理中心 `HttpApiClient.Native*.cs`、`Native*Models.cs` 与 `NativeAdminService*.cs`
 > 公网挂载：`https://<NYNU_ORIGIN host>/nynu/admin/api/...`；服务端内部路径统一为 `/admin/api/...`
-> OpenAPI：`server-go/docs/openapi-admin-api.yaml`（同目录） · 联调清单：`Windows管理API-联调交接.md`
+> OpenAPI 权威文件：`docs/openapi-admin-api.yaml`；`server-go/docs/openapi-admin-api.yaml` 由 `python scripts/sync_openapi.py` 同步生成（禁止单独修改） · 联调清单：`Windows管理API-联调交接.md`
 
 ## 1. 通用约定
 
