@@ -107,6 +107,7 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/httpapi/adminapi_ota.go",
     "server-go/internal/httpapi/adminapi_photo.go",
     "server-go/internal/httpapi/adminapi_read.go",
+    "server-go/internal/httpapi/admin_routes.go",
     "server-go/internal/httpapi/adminapi_reviews.go",
     "server-go/internal/httpapi/adminapi_update.go",
     "server-go/internal/httpapi/adminapi_upload.go",
@@ -402,7 +403,7 @@ def main():
         check("forbidden path absent: " + forbidden, not exists(forbidden))
     settings = read("settings.gradle")
     check("settings includes only app dependencies",
-          all(m in settings for m in (":app", ":native-shared", ":map-core", ":core:designsystem"))
+          all(m in settings for m in (":app", ":native-shared", ":map-core", ":core:designsystem", ":core:model", ":core:network", ":core:testing", ":feature:hot"))
           and all(m not in settings for m in (":map-collector", "server")))
     gradle = read("app/build.gradle")
     check("app/build.gradle is public-adapted",
@@ -441,7 +442,11 @@ def main():
     check("public CI checks Debug on pushes and PRs, with full Android builds on manual runs",
           "scripts/verify_public.py --apk" in ci
           and "scripts/verify_ci_apks.py" in ci and exists("scripts/verify_ci_apks.py")
-          and "tasks=(:app:testDebugUnitTest :app:assembleDebug)" in ci
+          and "tasks=(" in ci
+          and all(t in ci.split("tasks=(", 1)[1].split(")", 1)[0].split()
+                  for t in (":app:testDebugUnitTest", ":feature:hot:testDebugUnitTest",
+                            ":core:model:testDebugUnitTest", ":core:network:testDebugUnitTest",
+                            ":app:assembleDebug", ":app:lintDebug"))
           and "workflow_dispatch:" in ci
           and "github.event_name == 'workflow_dispatch'" in ci
           and re.search(r'if \[\[ "\$FULL_ANDROID_CHECKS" == true \]\]; then\s+'
