@@ -49,12 +49,26 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          tasks=(:app:testDebugUnitTest :app:assembleDebug)
+          tasks=(:app:testDebugUnitTest :feature:hot:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :app:assembleDebug :app:lintDebug)
           if [[ "$FULL_ANDROID_CHECKS" == true ]]; then
             tasks+=(:app:assemblePerf :app:assembleRelease)
           fi
           ./gradlew --no-daemon --console=plain "${tasks[@]}" :app:printApkVersions \
             | tee "$RUNNER_TEMP/android-build.log"
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-ci-reports
+          if-no-files-found: ignore
+          path: |
+            app/build/reports/tests/
+            feature/hot/build/reports/tests/
+            core/model/build/reports/tests/
+            core/network/build/reports/tests/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
 
       - name: Verify sample APK content isolation
         run: python3 scripts/verify_public.py --apk app/build/outputs/apk/debug/app-debug.apk
