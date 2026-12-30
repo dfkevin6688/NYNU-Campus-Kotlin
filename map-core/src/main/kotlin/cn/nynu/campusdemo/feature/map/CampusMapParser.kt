@@ -125,7 +125,7 @@ object CampusMapParser {
         root.optJSONArray("buildings")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val shape = parseShape(o.optJSONArray("polys")) ?: continue
+                val shape = parseMapShape(o.optJSONArray("polys")) ?: continue
                 val id = o.optInt("id", 0)
                 val raw = o.optString("name").trim()
                 val pkg = o.optInt("pkg", 0).takeIf { it > 0 && manifest.buildingById.containsKey(it) } ?: 0
@@ -214,7 +214,7 @@ object CampusMapParser {
             lv.optJSONArray("items")?.let { items ->
                 for (k in 0 until items.length()) {
                     val it = items.optJSONObject(k) ?: continue
-                    val shape = parseShape(it.optJSONArray("r")) ?: continue
+                    val shape = parseMapShape(it.optJSONArray("r")) ?: continue
                     val key = it.optString("k").trim()
                     val id = it.optInt("id", 0).takeIf { it > 0 } ?: (key.hashCode().takeIf { it > 0 } ?: (k + 1))
                     rooms.add(IndoorRoom(
@@ -271,37 +271,38 @@ object CampusMapParser {
         if (arr == null) return emptyList()
         val out = ArrayList<MapShape>(arr.length())
         for (i in 0 until arr.length()) {
-            val shape = parseShape(arr.optJSONArray(i)) ?: continue
+            val shape = parseMapShape(arr.optJSONArray(i)) ?: continue
             out.add(shape)
         }
         return out
     }
 
-    /** shape = [polygon, ...]；polygon = [outer, hole...]；ring = [[x,y], ...] */
-    private fun parseShape(arr: JSONArray?): MapShape? {
-        if (arr == null) return null
-        val polys = ArrayList<MapPolygon>(arr.length())
-        for (i in 0 until arr.length()) {
-            val polyArr = arr.optJSONArray(i) ?: continue
-            val rings = ArrayList<FloatArray>(polyArr.length())
-            for (j in 0 until polyArr.length()) {
-                val ringArr = polyArr.optJSONArray(j) ?: continue
-                val pts = FloatArray(ringArr.length() * 2)
-                var k = 0
-                for (p in 0 until ringArr.length()) {
-                    val pt = ringArr.optJSONArray(p) ?: continue
-                    val x = pt.optDouble(0, Double.NaN).toFloat()
-                    val y = pt.optDouble(1, Double.NaN).toFloat()
-                    if (x.isFinite() && y.isFinite()) { pts[k++] = x; pts[k++] = y }
-                }
-                if (k >= 6) rings.add(if (k == pts.size) pts else pts.copyOf(k))
+}
+
+/** 解析 JSON 形状：shape = [polygon, ...]；polygon = [outer, hole...]；ring = [[x,y], ...]。 */
+internal fun parseMapShape(arr: JSONArray?): MapShape? {
+    if (arr == null) return null
+    val polys = ArrayList<MapPolygon>(arr.length())
+    for (i in 0 until arr.length()) {
+        val polyArr = arr.optJSONArray(i) ?: continue
+        val rings = ArrayList<FloatArray>(polyArr.length())
+        for (j in 0 until polyArr.length()) {
+            val ringArr = polyArr.optJSONArray(j) ?: continue
+            val pts = FloatArray(ringArr.length() * 2)
+            var k = 0
+            for (p in 0 until ringArr.length()) {
+                val pt = ringArr.optJSONArray(p) ?: continue
+                val x = pt.optDouble(0, Double.NaN).toFloat()
+                val y = pt.optDouble(1, Double.NaN).toFloat()
+                if (x.isFinite() && y.isFinite()) { pts[k++] = x; pts[k++] = y }
             }
-            if (rings.isNotEmpty()) polys.add(MapPolygon.of(rings))
+            if (k >= 6) rings.add(if (k == pts.size) pts else pts.copyOf(k))
         }
-        if (polys.isEmpty()) return null
-        var bounds = MapBounds.EMPTY
-        for (p in polys) bounds = bounds.union(p.bounds)
-        if (!bounds.isValid) return null
-        return MapShape(polys, bounds)
+        if (rings.isNotEmpty()) polys.add(MapPolygon.of(rings))
     }
+    if (polys.isEmpty()) return null
+    var bounds = MapBounds.EMPTY
+    for (p in polys) bounds = bounds.union(p.bounds)
+    if (!bounds.isValid) return null
+    return MapShape(polys, bounds)
 }

@@ -355,8 +355,8 @@ object IndoorRouter {
         val prevType = arrayOfNulls<EdgeType>(n)
         val pq = PriorityQueue<Int>(compareBy { dist[it] })
         dist[start] = 0f; pq.add(start)
-        while (pq.isNotEmpty()) {
-            val u = pq.poll()
+        while (true) {
+            val u = pq.poll() ?: break
             if (u == end) break
             for (e in g.adj[u]) {
                 if (pref == IndoorVerticalPreference.ELEVATOR && e.type == EdgeType.STAIRS_VERTICAL) continue

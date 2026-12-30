@@ -100,8 +100,37 @@ fun DrawScope.drawOutdoorDynamic(
             }
         }
     }
-    // 官方公共点图标 + 文字在屏幕坐标绘制，不随画布翻转；建筑标签由布局缓存动态绘制（不烘焙进静态底图），
-    // 规划范围向视口四周扩展 30%，文字部分越界允许自然裁剪，选中楼名最后绘制置顶。
+    // P7-14：2.5D 动态层尾段（公共点/建筑标签/选中楼名置顶）抽到 CampusMapCanvasStatic.kt 的共享实现。
+    drawDynamicMapOverlay(
+        cache, outdoor, selectedBuildingId, cam, palette, painter, points, pointIcons,
+        selectedPointId, highlightedPointIds, avoidTop, avoidBottom, obstacles, lodActive,
+        residentialBuildingIds,
+    )
+}
+
+/**
+ * P7-14 共享 2.5D 动态层尾段：公共点与建筑标签、选中楼名置顶绘制。
+ * 供 [drawOutdoorScene]（Outdoor 文件）与 [drawOutdoorDynamic] 共用；参数与绘制顺序与抽取前逐项一致。
+ */
+internal fun DrawScope.drawDynamicMapOverlay(
+    cache: OutdoorRenderCache,
+    outdoor: OutdoorMap,
+    selectedBuildingId: Int,
+    cam: MapCamera,
+    palette: MapPalette,
+    painter: MapLabelPainter,
+    points: List<PublicPoint>,
+    pointIcons: PointIconStore?,
+    selectedPointId: Int,
+    highlightedPointIds: Set<Int>,
+    avoidTop: Float,
+    avoidBottom: Float,
+    obstacles: List<Rect>,
+    lodActive: Boolean,
+    residentialBuildingIds: Set<Int>,
+) {
+    val w = size.width
+    val h = size.height
     val pointPlan = planPointMarkers(
         points, pointIcons, rasterMode = false, georef = null, cam = cam, w = w, h = h,
         palette = palette, painter = painter, selectedPointId = selectedPointId,

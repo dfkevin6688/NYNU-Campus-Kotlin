@@ -32,40 +32,11 @@ object RoofAnchorsParser {
             val ax = anchor.optDouble(0, Double.NaN).toFloat()
             val ay = anchor.optDouble(1, Double.NaN).toFloat()
             if (!ax.isFinite() || !ay.isFinite()) continue
-            val shape = parseRoofShape(o.optJSONArray("polys")) ?: continue
+            val shape = parseMapShape(o.optJSONArray("polys")) ?: continue
             if (!shape.contains(ax, ay)) continue
             out.add(RoofAnchor(id, name, o.optString("zone"), ax, ay, shape))
         }
         return out
     }
 
-    /** polys = [polygon...]；polygon = [outer, hole...]；ring = [[x,y]...]，米制坐标直接作为闭合环。 */
-    private fun parseRoofShape(arr: JSONArray?): MapShape? {
-        if (arr == null) return null
-        val polys = ArrayList<MapPolygon>(arr.length())
-        for (i in 0 until arr.length()) {
-            val polyArr = arr.optJSONArray(i) ?: continue
-            val rings = ArrayList<FloatArray>(polyArr.length())
-            for (j in 0 until polyArr.length()) {
-                val ringArr = polyArr.optJSONArray(j) ?: continue
-                val pts = FloatArray(ringArr.length() * 2)
-                var k = 0
-                for (p in 0 until ringArr.length()) {
-                    val pt = ringArr.optJSONArray(p) ?: continue
-                    val x = pt.optDouble(0, Double.NaN).toFloat()
-                    val y = pt.optDouble(1, Double.NaN).toFloat()
-                    if (x.isFinite() && y.isFinite()) {
-                        pts[k++] = x; pts[k++] = y
-                    }
-                }
-                if (k >= 6) rings.add(if (k == pts.size) pts else pts.copyOf(k))
-            }
-            if (rings.isNotEmpty()) polys.add(MapPolygon.of(rings))
-        }
-        if (polys.isEmpty()) return null
-        var bounds = MapBounds.EMPTY
-        for (p in polys) bounds = bounds.union(p.bounds)
-        if (!bounds.isValid) return null
-        return MapShape(polys, bounds)
-    }
 }
