@@ -1,0 +1,12 @@
+apply plugin: 'com.android.library'
+
+android {
+    namespace = 'cn.nynu.campusdemo.feature.power'
+    compileSdk = 37
+    defaultConfig { minSdk = 26 }
+}
+
+dependencies {
+    implementation project(':core:model')
+    testImplementation project(':core:testing')
+}
