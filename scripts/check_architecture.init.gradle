@@ -1,0 +1,1245 @@
+// P7 architecture check (P7-05 project dependency / configuration-source layer +
+// P7-06 source-set ownership, file-dependency and Kotlin package ownership layer).
+//
+// Loaded explicitly as an init script (see docs / P7-02 rule plan):
+//   gradlew --offline --no-configuration-cache --no-configure-on-demand \
+//       --console=plain -I scripts/check_architecture.init.gradle :checkArchitecture
+//
+// The policy is always <root>/scripts/architecture_policy.json, where <root> is
+// the root project directory of the build being checked. There is no property
+// to switch the policy, to skip the check or to exclude a module.
+//
+// The check inspects the configured project model and registered source sets. It
+// reads Configuration.incoming.dependencies (materializes provider dependencies and
+// withDependencies/defaultDependencies contributions without resolving artifacts),
+// Configuration.dependencies (direct declarations), the extendsFrom hierarchy and
+// the variants reported by AGP androidComponents. It also verifies every configured
+// Java/Kotlin source directory and file for module ownership (real path, links,
+// generator outputs, production/test separation), rejects files/fileTree/local
+// artifact dependencies on project-code classpaths, and runs
+// python -B scripts/check_kotlin_boundaries.py --root <root> --source-roots - (interpreter
+// from PYTHON; default python on Windows, python3 elsewhere), passing the registered source
+// roots and their scopes as a JSON manifest on stdin and propagating failures.
+// It never calls resolve(), resolutionResult or any file collection resolution.
+
+import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.artifacts.FileCollectionDependency
+import groovy.json.JsonOutput
+
+class P7PolicyException extends RuntimeException {
+    P7PolicyException(String message) { super(message) }
+}
+
+/** Strict JSON parser: rejects duplicate object keys and trailing content. */
+class P7StrictJson {
+    private final String text
+    private int pos
+    private final int len
+
+    private P7StrictJson(String text) {
+        this.text = text
+        this.pos = 0
+        this.len = text.length()
+    }
+
+    static Object parse(String text) {
+        def parser = new P7StrictJson(text)
+        parser.skipWhitespace()
+        def value = parser.readValue()
+        parser.skipWhitespace()
+        if (parser.pos != parser.len) throw new IllegalArgumentException('trailing content at offset ' + parser.pos)
+        return value
+    }
+
+    private void skipWhitespace() {
+        while (pos < len) {
+            char c = text.charAt(pos)
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') pos++
+            else break
+        }
+    }
+
+    private Object readValue() {
+        if (pos >= len) throw new IllegalArgumentException('unexpected end of JSON')
+        char c = text.charAt(pos)
+        if (c == '{') return readObject()
+        if (c == '[') return readArray()
+        if (c == '"') return readString()
+        if (c == 't') { expectWord('true'); return Boolean.TRUE }
+        if (c == 'f') { expectWord('false'); return Boolean.FALSE }
+        if (c == 'n') { expectWord('null'); return null }
+        if (c == '-' || (c >= '0' && c <= '9')) return readNumber()
+        throw new IllegalArgumentException('unexpected character at offset ' + pos)
+    }
+
+    private void expectWord(String word) {
+        if (!text.startsWith(word, pos)) throw new IllegalArgumentException('invalid literal at offset ' + pos)
+        pos += word.length()
+    }
+
+    private Map readObject() {
+        def map = new LinkedHashMap()
+        pos++
+        skipWhitespace()
+        if (pos < len && text.charAt(pos) == '}') { pos++; return map }
+        while (true) {
+            skipWhitespace()
+            if (pos >= len || text.charAt(pos) != '"') throw new IllegalArgumentException('object key expected at offset ' + pos)
+            String key = readString()
+            skipWhitespace()
+            if (pos >= len || text.charAt(pos) != ':') throw new IllegalArgumentException('colon expected at offset ' + pos)
+            pos++
+            skipWhitespace()
+            Object value = readValue()
+            if (map.containsKey(key)) throw new IllegalArgumentException('duplicate key "' + key + '"')
+            map.put(key, value)
+            skipWhitespace()
+            if (pos >= len) throw new IllegalArgumentException('unterminated object')
+            char c = text.charAt(pos)
+            if (c == ',') { pos++; continue }
+            if (c == '}') { pos++; return map }
+            throw new IllegalArgumentException('comma or } expected at offset ' + pos)
+        }
+    }
+
+    private List readArray() {
+        def list = new ArrayList()
+        pos++
+        skipWhitespace()
+        if (pos < len && text.charAt(pos) == ']') { pos++; return list }
+        while (true) {
+            skipWhitespace()
+            list.add(readValue())
+            skipWhitespace()
+            if (pos >= len) throw new IllegalArgumentException('unterminated array')
+            char c = text.charAt(pos)
+            if (c == ',') { pos++; continue }
+            if (c == ']') { pos++; return list }
+            throw new IllegalArgumentException('comma or ] expected at offset ' + pos)
+        }
+    }
+
+    private String readString() {
+        pos++
+        def sb = new StringBuilder()
+        while (true) {
+            if (pos >= len) throw new IllegalArgumentException('unterminated string')
+            char c = text.charAt(pos)
+            if (c == '"') { pos++; return sb.toString() }
+            if (c == '\\') {
+                pos++
+                if (pos >= len) throw new IllegalArgumentException('unterminated escape')
+                char e = text.charAt(pos)
+                switch (e) {
+                    case '"': sb.append('"'); break
+                    case '\\': sb.append('\\'); break
+                    case '/': sb.append('/'); break
+                    case 'b': sb.append('\b'); break
+                    case 'f': sb.append('\f'); break
+                    case 'n': sb.append('\n'); break
+                    case 'r': sb.append('\r'); break
+                    case 't': sb.append('\t'); break
+                    case 'u':
+                        if (pos + 4 >= len) throw new IllegalArgumentException('bad unicode escape')
+                        String hex = text.substring(pos + 1, pos + 5)
+                        try {
+                            sb.append((char) Integer.parseInt(hex, 16))
+                        } catch (NumberFormatException ignored) {
+                            throw new IllegalArgumentException('bad unicode escape at offset ' + pos)
+                        }
+                        pos += 4
+                        break
+                    default: throw new IllegalArgumentException('bad escape at offset ' + pos)
+                }
+                pos++
+            } else {
+                sb.append(c)
+                pos++
+            }
+        }
+    }
+
+    private Object readNumber() {
+        int start = pos
+        if (pos < len && text.charAt(pos) == '-') pos++
+        while (pos < len && text.charAt(pos) >= '0' && text.charAt(pos) <= '9') pos++
+        boolean decimal = false
+        if (pos < len && text.charAt(pos) == '.') {
+            decimal = true
+            pos++
+            while (pos < len && text.charAt(pos) >= '0' && text.charAt(pos) <= '9') pos++
+        }
+        if (pos < len && (text.charAt(pos) == 'e' || text.charAt(pos) == 'E')) {
+            decimal = true
+            pos++
+            if (pos < len && (text.charAt(pos) == '+' || text.charAt(pos) == '-')) pos++
+            while (pos < len && text.charAt(pos) >= '0' && text.charAt(pos) <= '9') pos++
+        }
+        String token = text.substring(start, pos)
+        if (token.isEmpty() || token == '-') throw new IllegalArgumentException('bad number at offset ' + start)
+        if (decimal) {
+            try { return Double.valueOf(token) } catch (NumberFormatException ignored) { throw new IllegalArgumentException('bad number at offset ' + start) }
+        }
+        try { return Long.valueOf(token) } catch (NumberFormatException ignored) { return new BigInteger(token) }
+    }
+}
+
+class P7ArchitectureCheck {
+    static final List<String> TOP_FIELDS = ['schemaVersion', 'profile', 'modules', 'aggregates', 'testOnly']
+    static final List<String> AGGREGATES = [':core', ':feature']
+    static final String CORE_TESTING = ':core:testing'
+    static final String LOCAL_ONLY = ':map-collector'
+    static final java.util.regex.Pattern PATH_PATTERN = java.util.regex.Pattern.compile('^:[A-Za-z][A-Za-z0-9_-]*(:[A-Za-z][A-Za-z0-9_-]*)*$')
+
+    static String slashes(File file) {
+        return file.absolutePath.replace('\\', '/')
+    }
+
+    static Map run(def gradle, Map components, Map registrationErrors, Set androidPaths) {
+        def rootProject = gradle.rootProject
+        def rootDir = rootProject.projectDir
+        def report = []
+        def failures = []
+        def reportFile = new File(rootProject.layout.buildDirectory.get().asFile, 'reports/architecture/check.txt')
+
+        report.add('P7 ARCHITECTURE CHECK')
+        report.add('root=' + slashes(rootDir))
+        report.add('policy=scripts/architecture_policy.json')
+
+        // ---------- policy ----------
+        def policyFile = new File(rootDir, 'scripts/architecture_policy.json')
+        Map policy = null
+        String policyError = null
+        if (!policyFile.isFile()) {
+            policyError = 'missing architecture policy scripts/architecture_policy.json'
+        } else {
+            try {
+                def parsed = P7StrictJson.parse(policyFile.getText('UTF-8'))
+                validatePolicy(parsed)
+                policy = (Map) parsed
+            } catch (Throwable t) {
+                policyError = (t instanceof P7PolicyException || t instanceof IllegalArgumentException) ? t.message : ('invalid policy: ' + t)
+            }
+        }
+        if (policyError != null) {
+            addFailure(failures, 'POLICY_INVALID', policyError)
+            return finish(report, failures, reportFile, null)
+        }
+
+        String profile = (String) policy.profile
+        Map policyModules = (Map) policy.modules
+        List aggregates = (List) policy.aggregates
+        Set testOnlyExact = new HashSet()
+        ((List) policy.testOnly).each { rec ->
+            testOnlyExact.add(rec.from + '|' + rec.configuration + '|' + rec.to)
+        }
+        report.add('profile=' + profile)
+        report.add('policyModules=' + policyModules.size())
+
+        // ---------- module set ----------
+        def allProjects = rootProject.allprojects
+        def byPath = [:]
+        allProjects.each { p -> byPath[p.path] = p }
+
+        def includedBuilds = gradle.includedBuilds
+        if (includedBuilds != null && !includedBuilds.isEmpty()) {
+            addFailure(failures, 'MODULE_SET', 'unregistered included/composite build(s): ' + includedBuilds.collect { it.name }.sort().join(','))
+        }
+        if (new File(rootDir, 'buildSrc').exists()) {
+            addFailure(failures, 'MODULE_SET', 'unregistered build logic entry: buildSrc/')
+        }
+        def root = byPath[':']
+        if (root == null) {
+            addFailure(failures, 'MODULE_SET', 'root project : missing')
+        } else {
+            if (!root.state.executed) addFailure(failures, 'CONFIG_COVERAGE', 'root project : was not configured')
+            if (root.projectDir.canonicalFile != rootDir.canonicalFile) addFailure(failures, 'MODULE_SET', 'root project directory mismatch: ' + slashes(root.projectDir))
+            def rootCfgNames = []
+            try { rootCfgNames = root.configurations.names.sort() } catch (Throwable t) { addFailure(failures, 'CONFIG_COVERAGE', 'root configurations unavailable: ' + t) }
+            rootCfgNames.each { cn ->
+                try {
+                    def cfg = root.configurations.getByName(cn)
+                    cfg.incoming.dependencies
+                    cfg.dependencies.each { dep ->
+                        if (dep instanceof ProjectDependency) {
+                            addFailure(failures, 'FORBIDDEN_EDGE', 'root project : declares project dependency configuration=' + cn + ' target=' + dep.path + ' scope=production')
+                        }
+                    }
+                } catch (Throwable t) {
+                    addFailure(failures, 'CONFIG_COVERAGE', 'root configuration ' + cn + ' cannot be materialized: ' + t)
+                }
+            }
+        }
+
+        def actualModules = new TreeSet()
+        allProjects.sort { it.path }.each { p ->
+            if (p.path == ':') return
+            def rel = p.path.substring(1).replace(':', '/')
+            def expectedDir = new File(rootDir, rel)
+            boolean dirOk = p.projectDir.canonicalFile == expectedDir.canonicalFile
+            if (aggregates.contains(p.path)) {
+                def problems = []
+                if (!dirOk) problems.add('projectDir=' + slashes(p.projectDir) + ' expected=' + slashes(expectedDir))
+                if (!p.state.executed) {
+                    addFailure(failures, 'CONFIG_COVERAGE', 'aggregate ' + p.path + ' was not configured')
+                } else {
+                    if (p.buildFile.isFile()) problems.add('has a build script')
+                    if (!p.configurations.isEmpty()) problems.add('has configurations ' + p.configurations.names.sort().join(','))
+                }
+                if (problems) addFailure(failures, 'MODULE_SET', 'aggregate ' + p.path + ': ' + problems.join('; '))
+            } else if (policyModules.containsKey(p.path)) {
+                actualModules.add(p.path)
+                if (!dirOk) {
+                    addFailure(failures, 'MODULE_SET', 'module ' + p.path + ' directory mismatch: projectDir=' + slashes(p.projectDir) + ' expected=' + slashes(expectedDir))
+                }
+                if (!p.state.executed) {
+                    addFailure(failures, 'CONFIG_COVERAGE', 'module ' + p.path + ' was not configured (skipped evaluation)')
+                    return
+                }
+                def problems = []
+                if (!p.buildFile.isFile()) problems.add('missing build script')
+                if (p.configurations.isEmpty()) problems.add('no configurations (no real build entry)')
+                if (problems) addFailure(failures, 'CONFIG_COVERAGE', 'module ' + p.path + ': ' + problems.join('; '))
+            } else {
+                addFailure(failures, 'MODULE_SET', 'unexpected module ' + p.path + (p.buildFile.isFile() ? '' : ' (no build script)'))
+            }
+        }
+        (policyModules.keySet() - actualModules).sort().each { m ->
+            addFailure(failures, 'MODULE_SET', 'missing module ' + m + ' (declared in policy but not included)')
+        }
+
+        // ---------- per-module configuration scan ----------
+        def edges = [:]
+        def consumersByModule = [:]
+        def componentLines = []
+        def declaredLines = []
+        def testDeclaredLines = []
+        def consumption = []
+        def frameworkSelf = []
+        def fileDepNotes = []
+        def productionPairs = new HashSet()
+        def declarationTriples = new HashSet()
+        def graph = new TreeMap()
+        policyModules.keySet().each { graph[it] = new TreeSet() }
+
+        policyModules.keySet().sort().each { String m ->
+            def p = byPath[m]
+            if (p == null || !p.state.executed || !p.buildFile.isFile()) return
+
+            // ---- consumers: production and test classpaths reported by the build itself ----
+            def consumers = [:]
+            def addConsumer = { String cn, String kind ->
+                if (cn == null) return
+                def prev = consumers[cn]
+                if (prev == null) consumers[cn] = kind
+                else if (prev != 'production' && kind == 'production') consumers[cn] = 'production'
+            }
+            if (androidPaths.contains(m)) {
+                def comps = components[m]
+                if (comps == null || comps.isEmpty()) {
+                    def why = registrationErrors[m] ? (' (' + registrationErrors[m] + ')') : ''
+                    addFailure(failures, 'CONFIG_COVERAGE', 'module ' + m + ': no Android variants/components observed' + why)
+                } else {
+                    comps.each { c ->
+                        componentLines.add('COMPONENT module=' + m + ' component=' + c.name + ' kind=' + c.kind + ' class=' + c.componentClass + ' compile=' + (c.compile ?: '-') + ' runtime=' + (c.runtime ?: '-'))
+                        addConsumer(c.compile, c.kind)
+                        addConsumer(c.runtime, c.kind)
+                    }
+                }
+            } else {
+                def sourceSets = null
+                try { sourceSets = p.extensions.findByName('sourceSets') } catch (Throwable ignored) { sourceSets = null }
+                if (sourceSets != null && (p.plugins.hasPlugin('java') || p.plugins.hasPlugin('java-library'))) {
+                    sourceSets.each { ss ->
+                        // Only the standard "test" source set is proven test scope; every other
+                        // source set (main or custom) is treated as production until reviewed.
+                        def kind = ss.name == 'test' ? 'test' : 'production'
+                        String compileName = null
+                        String runtimeName = null
+                        try { compileName = ss.compileClasspathConfigurationName } catch (Throwable ignored) { compileName = ss.name + 'CompileClasspath' }
+                        try { runtimeName = ss.runtimeClasspathConfigurationName } catch (Throwable ignored) { runtimeName = ss.name + 'RuntimeClasspath' }
+                        componentLines.add('COMPONENT module=' + m + ' component=' + ss.name + ' kind=' + kind + ' class=SourceSet compile=' + compileName + ' runtime=' + runtimeName)
+                        addConsumer(compileName, kind)
+                        addConsumer(runtimeName, kind)
+                    }
+                }
+            }
+            consumersByModule[m] = consumers
+
+            // ---- scan every configuration; materialize providers and callbacks ----
+            def snapshots = [:]   // config name -> [own: List<ProjectDependency>, eff: List<ProjectDependency>]
+            def fileDeps = [:]    // config name -> List<[origin, count]> file-collection dependencies
+            def scanned = new LinkedHashSet()
+            def failedConfigs = new HashSet()
+            def readConfig = { String cn ->
+                def cfg
+                try {
+                    cfg = p.configurations.getByName(cn)
+                } catch (Throwable t) {
+                    if (failedConfigs.add(cn)) addFailure(failures, 'CONFIG_COVERAGE', 'module ' + m + ' configuration ' + cn + ' unavailable: ' + t)
+                    return
+                }
+                try {
+                    // Read incoming.dependencies first: it triggers withDependencies,
+                    // defaultDependencies and provider realization without resolving.
+                    def effSet = cfg.incoming.dependencies
+                    def ownSet = cfg.dependencies
+                    def effDeps = []
+                    effSet.each { d -> if (d instanceof ProjectDependency) effDeps.add(d) }
+                    def ownDeps = []
+                    ownSet.each { d -> if (d instanceof ProjectDependency) ownDeps.add(d) }
+                    if (!fileDeps.containsKey(cn)) {
+                        def found = []
+                        ownSet.each { d -> if (d instanceof FileCollectionDependency) found.add([origin: 'declared']) }
+                        effSet.each { d -> if (d instanceof FileCollectionDependency) found.add([origin: 'effective']) }
+                        // Keep one entry per origin; identical provider copies collapse.
+                        def collapsed = []
+                        found.each { f -> if (!collapsed.any { it.origin == f.origin }) collapsed.add(f) }
+                        fileDeps[cn] = collapsed
+                    }
+                    def snap = snapshots[cn]
+                    if (snap == null) {
+                        snapshots[cn] = [own: ownDeps, eff: effDeps]
+                    } else {
+                        def haveOwn = new HashSet(snap.own.collect { depSig(it) })
+                        ownDeps.each { d -> def s = depSig(d); if (haveOwn.add(s)) snap.own.add(d) }
+                        def haveEff = new HashSet(snap.eff.collect { depSig(it) })
+                        effDeps.each { d -> def s = depSig(d); if (haveEff.add(s)) snap.eff.add(d) }
+                    }
+                } catch (Throwable t) {
+                    if (failedConfigs.add(cn)) addFailure(failures, 'CONFIG_COVERAGE', 'module ' + m + ' configuration ' + cn + ' cannot be materialized: ' + t)
+                }
+            }
+            int rounds = 0
+            boolean dirty = true
+            while (dirty && rounds < 8) {
+                rounds++
+                dirty = false
+                def pending = p.configurations.names.findAll { !scanned.contains(it) }.sort()
+                if (!pending.isEmpty()) {
+                    pending.each { cn ->
+                        scanned.add(cn)
+                        dirty = true
+                        readConfig(cn)
+                    }
+                    continue
+                }
+                // Verification pass: re-read every configuration to catch collections
+                // mutated while scanning (late declarations, callbacks touching other buckets).
+                scanned.each { cn ->
+                    def before = snapshots[cn] == null ? -1 : (snapshots[cn].own.size() + snapshots[cn].eff.size())
+                    readConfig(cn)
+                    def after = snapshots[cn] == null ? -1 : (snapshots[cn].own.size() + snapshots[cn].eff.size())
+                    if (after != before) dirty = true
+                }
+            }
+
+            // ---- production processor buckets and consumable variant elements ----
+            // A test bucket extended into a processor bucket (KSP/Kapt/annotationProcessor) or
+            // into an outgoing variant element configuration leaks into production; treating
+            // those buckets as consumers makes the leaking configuration production scope.
+            scanned.each { cn ->
+                boolean processor = (cn ==~ /^(ksp|kapt)([A-Z0-9].*)?$/) || cn.toLowerCase().endsWith('annotationprocessor')
+                boolean elements = cn ==~ /(?i).*(apielements|runtimeelements)$/
+                if (processor || elements) {
+                    addConsumer(cn, cn.toLowerCase().contains('test') ? 'test' : 'production')
+                }
+            }
+
+            // ---- scope of every configuration from real consumption ----
+            def hierarchies = [:]
+            scanned.each { cn ->
+                try {
+                    hierarchies[cn] = new HashSet(p.configurations.getByName(cn).hierarchy.collect { it.name })
+                } catch (Throwable t) {
+                    hierarchies[cn] = new HashSet([cn])
+                }
+            }
+            // A configuration flows into a consumer when it is part of that consumer's
+            // extendsFrom hierarchy (the consumer itself or one of its parents).
+            def feedsProd = new HashSet()
+            def feedsTest = new HashSet()
+            consumers.each { cname, kind ->
+                def consumerHierarchy = hierarchies[cname]
+                if (consumerHierarchy == null) return
+                consumerHierarchy.each { name ->
+                    if (kind == 'production') feedsProd.add(name) else feedsTest.add(name)
+                }
+            }
+            def scopeOf = [:]
+            scanned.each { cn ->
+                scopeOf[cn] = feedsProd.contains(cn) ? 'production' : (feedsTest.contains(cn) ? 'test' : 'isolated')
+            }
+            consumers.keySet().each { cname ->
+                if (!scanned.contains(cname)) {
+                    addFailure(failures, 'CONFIG_COVERAGE', 'module ' + m + ' component classpath configuration ' + cname + ' was not found in the project model')
+                }
+            }
+
+            // ---- file collection dependencies (files/fileTree/local JAR/AAR) ----
+            // Only configurations that feed a production or test consumer classpath are
+            // dependency configurations for project code. Isolated configurations (for
+            // example AGP's internal androidJdkImage toolchain bucket) are recorded but
+            // are not project code dependencies; task inputs.files are never consulted.
+            fileDeps.keySet().sort().each { cn ->
+                def entries = fileDeps[cn]
+                if (entries == null || entries.isEmpty()) return
+                String sc = scopeOf[cn] ?: 'isolated'
+                if (sc == 'production' || sc == 'test') {
+                    entries.each { e ->
+                        addFailure(failures, 'FILE_DEPENDENCY', 'module=' + m + ' configuration=' + cn + ' origin=' + e.origin + ' scope=' + sc + ' file collection dependency (files/fileTree/local artifact) is not allowed to add project code')
+                    }
+                } else {
+                    entries.each { e ->
+                        fileDepNotes.add('FILE_DEPENDENCY_ISOLATED module=' + m + ' configuration=' + cn + ' origin=' + e.origin + ' scope=' + sc)
+                    }
+                }
+            }
+
+            // ---- declarations, effective graph and attribution ----
+            def declaredSigs = [:]
+            scanned.each { cn ->
+                def snap = snapshots[cn]
+                declaredSigs[cn] = snap == null ? new HashSet() : new HashSet(snap.own.collect { depSig(it) })
+            }
+            scanned.each { cn ->
+                def snap = snapshots[cn]
+                if (snap == null) return
+                snap.own.each { dep ->
+                    def sig = depSig(dep)
+                    def key = [m, cn, sig]
+                    def e = edges[key]
+                    if (e == null) {
+                        edges[key] = newEdge(m, cn, dep, scopeOf[cn], true)
+                    } else {
+                        e.declared = true
+                    }
+                }
+            }
+            scanned.each { cn ->
+                def snap = snapshots[cn]
+                if (snap == null) return
+                def hNames = hierarchies[cn]
+                snap.eff.each { dep ->
+                    def sig = depSig(dep)
+                    def origins = hNames.findAll { declaredSigs[it] != null && declaredSigs[it].contains(sig) }.sort()
+                    if (origins.isEmpty()) {
+                        // Added through withDependencies / defaultDependencies / provider: the
+                        // original declaring configuration is the configuration it appeared on.
+                        def key = [m, cn, sig]
+                        if (edges[key] == null) edges[key] = newEdge(m, cn, dep, scopeOf[cn], false)
+                    } else if (!origins.contains(cn)) {
+                        def originScopes = origins.collect { scopeOf[it] }
+                        def originScope = originScopes.contains('production') ? 'production' : (originScopes.contains('test') ? 'test' : 'isolated')
+                        consumption.add([module: m, consumer: cn, target: String.valueOf(dep.path), origin: origins.join('+'), scope: originScope])
+                    }
+                }
+            }
+            // Cross-check: every direct declaration must be visible in the effective set of
+            // the configuration that declares it (catches removal/substitution callbacks).
+            scanned.each { cn ->
+                def snap = snapshots[cn]
+                if (snap == null) return
+                def effSigs = new HashSet(snap.eff.collect { depSig(it) })
+                snap.own.each { dep ->
+                    if (!effSigs.contains(depSig(dep))) {
+                        addFailure(failures, 'CONFIG_COVERAGE', 'module=' + m + ' configuration=' + cn + ' target=' + dep.path + ' declaration missing from effective dependency set')
+                    }
+                }
+            }
+        }
+
+        // ---------- evaluate edges ----------
+        def testLike = { String name -> name.toLowerCase().contains('test') }
+        def sortedEdges = edges.values().sort { a, b ->
+            (a.from + '|' + a.configuration + '|' + a.target) <=> (b.from + '|' + b.configuration + '|' + b.target)
+        }
+        sortedEdges.each { e ->
+            def from = e.from
+            def target = e.target
+            def cfgName = e.configuration
+            boolean isSelf = (target == from)
+            if (isSelf) {
+                boolean defaultDep = (e.targetConfiguration == null && !e.hasAttributes && !e.hasCapabilities)
+                def consumerKind = consumersByModule[from] == null ? null : consumersByModule[from].get(cfgName)
+                if (defaultDep && consumerKind == 'test') {
+                    // AGP adds the project under test to its own host/device test classpath as a
+                    // plain default ProjectDependency. Recorded separately, not an edge.
+                    frameworkSelf.add([module: from, configuration: cfgName, target: target])
+                    return
+                }
+            }
+            def scope = e.scope
+            def effScope = scope == 'test' ? 'test' : 'production'
+            def desc = 'module=' + from + ' configuration=' + cfgName + ' target=' + target + ' scope=' + effScope
+            def declaredLine = 'DECLARED from=' + from + ' configuration=' + cfgName + ' target=' + target + ' scope=' + effScope + ' via=' + (e.declared ? 'direct' : 'effective-provider') + (e.targetConfiguration != null ? (' targetConfiguration=' + e.targetConfiguration) : '')
+            declaredLines.add(declaredLine)
+            if (effScope == 'test') testDeclaredLines.add('TEST_DECLARED from=' + from + ' configuration=' + cfgName + ' target=' + target + ' scope=test')
+
+            if (isSelf) {
+                addFailure(failures, 'SELF_EDGE', desc + ' (explicit self dependency)')
+                return
+            }
+            if (!policyModules.containsKey(target)) {
+                def tp = byPath[target]
+                if (target == ':' || aggregates.contains(target)) {
+                    addFailure(failures, 'UNKNOWN_TARGET', desc + ' (root or aggregate node)')
+                } else if (tp != null && !tp.state.executed) {
+                    addFailure(failures, 'CONFIG_COVERAGE', desc + ' (target project was not configured)')
+                } else {
+                    addFailure(failures, 'UNKNOWN_TARGET', desc + ' (unknown target)')
+                }
+                return
+            }
+            graph[from].add(target)
+            declarationTriples.add(from + '|' + cfgName + '|' + target)
+            if (effScope == 'production') productionPairs.add(from + '->' + target)
+
+            if (e.targetConfiguration != null || e.hasAttributes || e.hasCapabilities) {
+                addFailure(failures, 'TARGET_VARIANT', desc + ' explicitTargetConfiguration=' + (e.targetConfiguration ?: '-') + ' attributes=' + e.hasAttributes + ' capabilities=' + e.hasCapabilities)
+                return
+            }
+            if (testLike(cfgName) && scope != 'test') {
+                addFailure(failures, 'TEST_SCOPE', desc + ' test-like configuration not proven test-only (consumption=' + scope + ')')
+                return
+            }
+            if (effScope == 'production' && target == CORE_TESTING) {
+                addFailure(failures, 'TEST_SCOPE', desc + ' core:testing consumed in production scope')
+                return
+            }
+            def allowedProd = ((List) policyModules[from].production).contains(target)
+            boolean allowed = (effScope == 'production') ? allowedProd : (allowedProd || testOnlyExact.contains(from + '|' + cfgName + '|' + target))
+            boolean crossFeature = from.startsWith(':feature:') && target.startsWith(':feature:')
+            boolean backToApp = target == ':app' && from != ':app'
+            if (!allowed || crossFeature || backToApp) {
+                def why = crossFeature ? 'cross-feature edge' : (backToApp ? 'back edge to :app' : 'not an approved edge for this scope')
+                addFailure(failures, 'FORBIDDEN_EDGE', desc + ' (' + why + ')')
+            }
+        }
+
+        // ---------- cycles on the merged graph (framework self references excluded) ----------
+        findCycles(graph).each { cyc ->
+            addFailure(failures, 'CYCLE', 'cycle: ' + cyc.join(' -> '))
+        }
+
+        // ---------- source sets: Java/Kotlin roots, real paths, ownership, generated roots ----------
+        def sourceReport = verifySourceSets(rootProject, policyModules, failures)
+
+        // ---------- Kotlin package ownership (python scripts/check_kotlin_boundaries.py) ----------
+        def boundary = runKotlinBoundaries(rootDir, sourceReport, failures)
+
+        // ---------- report ----------
+        def uniqueConsumption = []
+        def seenConsumption = new HashSet()
+        consumption.sort { a, b -> (a.module + '|' + a.consumer + '|' + a.target + '|' + a.origin) <=> (b.module + '|' + b.consumer + '|' + b.target + '|' + b.origin) }.each { c ->
+            def key = c.module + '|' + c.consumer + '|' + c.target + '|' + c.origin
+            if (seenConsumption.add(key)) uniqueConsumption.add(c)
+        }
+        report.add('')
+        report.add('[components]')
+        report.addAll(componentLines.sort())
+        report.add('')
+        report.add('[declared edges]')
+        report.addAll(declaredLines.sort())
+        report.add('')
+        report.add('[test declarations]')
+        report.addAll(testDeclaredLines.sort())
+        report.add('')
+        report.add('[inherited consumption]')
+        uniqueConsumption.each { c ->
+            report.add('CONSUMED module=' + c.module + ' consumer=' + c.consumer + ' target=' + c.target + ' origin=' + c.origin + ' scope=' + c.scope)
+        }
+        report.add('')
+        report.add('[framework self references]')
+        frameworkSelf.sort { a, b -> (a.module + '|' + a.configuration) <=> (b.module + '|' + b.configuration) }.each { f ->
+            report.add('FRAMEWORK_SELF module=' + f.module + ' configuration=' + f.configuration + ' target=' + f.target)
+        }
+        report.add('')
+        report.add('[file dependencies]')
+        report.addAll(fileDepNotes.sort())
+        report.add('')
+        report.add('[source sets]')
+        report.addAll(sourceReport.lines)
+        report.add('')
+        report.add('[kotlin boundaries]')
+        report.addAll(boundary.lines)
+        report.add('')
+        report.add('[summary]')
+        report.add('modules=' + actualModules.size() + ' productionPairs=' + productionPairs.size() + ' declarations=' + declarationTriples.size() + ' inheritedConsumption=' + uniqueConsumption.size() + ' frameworkSelf=' + frameworkSelf.size() + ' sourceSets=' + sourceReport.sourceSets + ' sourceDirs=' + sourceReport.sourceDirs + ' sourceFiles=' + sourceReport.sourceFiles + ' failures=' + failures.size())
+
+        def okLine = 'P7_ARCH_OK profile=' + profile + ' modules=' + actualModules.size() + ' productionPairs=' + productionPairs.size() + ' declarations=' + declarationTriples.size() + ' sourceSets=' + sourceReport.sourceSets + ' sourceFiles=' + sourceReport.sourceFiles
+        return finish(report, failures, reportFile, okLine)
+    }
+
+    // ------------------------------------------------------------------
+    // P7-06: source-set / source-root verification (Gradle is authoritative
+    // for which source roots actually exist and feed compilation).
+    // ------------------------------------------------------------------
+    static Map verifySourceSets(def rootProject, Map policyModules, List failures) {
+        int sourceSetCount = 0
+        int dirCount = 0
+        int fileCount = 0
+        def lines = []
+        def linkLines = []
+        def emptyLines = []
+        def roots = []
+        policyModules.keySet().sort().each { String m ->
+            def p = null
+            try { p = rootProject.findProject(m) } catch (Throwable t) { p = null }
+            if (p == null || !p.state.executed || !p.buildFile.isFile()) return
+            def moduleDirAbs = p.projectDir.toPath().toAbsolutePath().normalize()
+            def moduleDirReal = null
+            try { moduleDirReal = p.projectDir.toPath().toRealPath() } catch (Throwable t) {
+                addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' module directory cannot be resolved: ' + t)
+                return
+            }
+            def buildDirReal = null
+            try {
+                def bd = p.layout.buildDirectory.get().asFile.toPath().toAbsolutePath().normalize()
+                buildDirReal = java.nio.file.Files.exists(bd) ? bd.toRealPath() : bd
+            } catch (Throwable t) { buildDirReal = null }
+
+            def sets = []
+            def androidExt = null
+            try { androidExt = p.extensions.findByName('android') } catch (Throwable t) { androidExt = null }
+            if (androidExt != null) {
+                try {
+                    androidExt.sourceSets.each { ss ->
+                        def dirs = new LinkedHashSet()
+                        try { ss.java.srcDirs.each { dirs.add(it) } } catch (Throwable t) { }
+                        try { ss.kotlin.srcDirs.each { dirs.add(it) } } catch (Throwable t) { }
+                        sets.add([name: String.valueOf(ss.name), dirs: dirs])
+                    }
+                } catch (Throwable t) {
+                    addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' Android source sets cannot be read: ' + t)
+                }
+            } else {
+                def ssExt = null
+                try { ssExt = p.extensions.findByName('sourceSets') } catch (Throwable t) { ssExt = null }
+                if (ssExt != null) {
+                    try {
+                        ssExt.each { ss ->
+                            def dirs = new LinkedHashSet()
+                            try { ss.java.srcDirs.each { dirs.add(it) } } catch (Throwable t) { }
+                            try {
+                                def k = ss.hasProperty('kotlin') ? ss.kotlin : null
+                                if (k != null) k.srcDirs.each { dirs.add(it) }
+                            } catch (Throwable t) { }
+                            sets.add([name: String.valueOf(ss.name), dirs: dirs])
+                        }
+                    } catch (Throwable t) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' JVM source sets cannot be read: ' + t)
+                    }
+                }
+            }
+            if (sets.isEmpty()) {
+                addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' exposes no source sets')
+                return
+            }
+            def scopeOfSet = { String name ->
+                if (name == 'main') return 'production'
+                if (name.startsWith('testFixtures')) return 'testFixtures'
+                if (name.startsWith('androidTest')) return 'androidTest'
+                if (name.startsWith('test')) return 'unitTest'
+                return 'production'
+            }
+            // Pass 1: real paths of registered roots per scope (for borrowing checks).
+            def prodRoots = []
+            def testRoots = []
+            sets.each { s ->
+                String scope = scopeOfSet(s.name)
+                s.dirs.each { File dir ->
+                    def lex = dir.toPath().toAbsolutePath().normalize()
+                    if (!lex.startsWith(moduleDirAbs)) return
+                    if (!java.nio.file.Files.exists(lex)) return
+                    def real = null
+                    try { real = lex.toRealPath() } catch (Throwable t) { return }
+                    if (!real.startsWith(moduleDirReal)) return
+                    if (scope == 'production') prodRoots.add(real) else testRoots.add(real)
+                }
+            }
+            // Pass 2: every registered root
+            sets.each { s ->
+                String setName = s.name
+                String scope = scopeOfSet(setName)
+                boolean testScope = scope != 'production'
+                sourceSetCount++
+                int setDirs = 0
+                int setFiles = 0
+                s.dirs.each { File dir ->
+                    def lex = dir.toPath().toAbsolutePath().normalize()
+                    String lexText = slashes(dir)
+                    if (!lex.startsWith(moduleDirAbs)) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' configured source directory is outside the module directory: ' + lexText)
+                        return
+                    }
+                    String lexRel = moduleDirAbs.relativize(lex).toString().replace('\\', '/')
+                    if (!java.nio.file.Files.exists(lex)) {
+                        emptyLines.add('SOURCE_DIR_EMPTY module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + lexRel)
+                        return
+                    }
+                    dirCount++
+                    setDirs++
+                    def expectedReal = moduleDirReal.resolve(lexRel)
+                    def real = null
+                    try { real = lex.toRealPath() } catch (Throwable t) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' sourceSet=' + setName + ' path=' + lexRel + ' real path cannot be resolved: ' + t)
+                        return
+                    }
+                    if (!real.startsWith(moduleDirReal)) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + lexRel + ' resolves outside the module directory (symbolic link/junction escape): ' + slashes(real.toFile()))
+                        return
+                    }
+                    String realRel = moduleDirReal.relativize(real).toString().replace('\\', '/')
+                    if (real != expectedReal) {
+                        linkLines.add('SOURCE_LINK module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + lexRel + ' real=' + realRel)
+                    }
+                    boolean borrowed = false
+                    if (!testScope) {
+                        if (isTestRootPath(realRel) || insideAny(real, testRoots)) {
+                            addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + realRel + ' production source set borrows a test source root')
+                            borrowed = true
+                        }
+                    } else {
+                        if (insideAny(real, prodRoots) || realRel == 'src/main' || realRel.startsWith('src/main/')) {
+                            addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + realRel + ' test source set borrows a production source root')
+                            borrowed = true
+                        }
+                    }
+                    if (borrowed) return
+                    if (buildDirReal != null && real.startsWith(buildDirReal)) {
+                        String buildRel = buildDirReal.relativize(real).toString().replace('\\', '/')
+                        boolean inGenerated = (buildRel == 'generated' || buildRel.startsWith('generated/'))
+                        boolean produced = inGenerated && generatorProduces(p, real)
+                        if (!inGenerated || !produced) {
+                            addFailure(failures, 'SOURCE_OWNER', 'module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + lexText + ' lies under the module build directory but is not produced by a registered generator task')
+                            return
+                        }
+                        linkLines.add('SOURCE_GENERATED module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + buildRel)
+                    }
+                    // Once the root is accepted, directory names inside it do not identify build outputs.
+                    def walked = walkCodeFiles(real, moduleDirReal, testScope, prodRoots, testRoots, m, setName, scope, failures, linkLines)
+                    setFiles += walked.files
+                    fileCount += walked.files
+                    lines.add('SOURCE_SET module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + realRel + ' dirs=1 files=' + walked.files)
+                    roots.add([module: m, sourceSet: setName, scope: scope, path: realRel])
+                }
+                if (setDirs == 0) {
+                    lines.add('SOURCE_SET module=' + m + ' sourceSet=' + setName + ' scope=' + scope + ' dirs=0 files=0')
+                }
+            }
+        }
+        def allLines = []
+        allLines.addAll(lines.sort())
+        allLines.addAll(linkLines.sort())
+        allLines.addAll(emptyLines.sort())
+        return [sourceSets: sourceSetCount, sourceDirs: dirCount, sourceFiles: fileCount, lines: allLines,
+                roots: roots.sort { a, b -> (a.module + '|' + a.path + '|' + a.sourceSet) <=> (b.module + '|' + b.path + '|' + b.sourceSet) },
+                manifestModules: new TreeSet(policyModules.keySet()).toList()]
+    }
+
+    static boolean insideAny(def path, List roots) {
+        for (def root : roots) {
+            if (path.startsWith(root)) return true
+        }
+        return false
+    }
+
+    static boolean isTestRootPath(String moduleRelative) {
+        if (!moduleRelative.startsWith('src/')) return false
+        def rest = moduleRelative.substring(4)
+        int idx = rest.indexOf('/')
+        String segment = idx >= 0 ? rest.substring(0, idx) : rest
+        return segment.startsWith('test') || segment.startsWith('androidTest')
+    }
+
+    static boolean generatorProduces(def project, def dirReal) {
+        def outputs = []
+        try {
+            project.tasks.each { task ->
+                String tn = task.name
+                if (!(tn ==~ /(?i).*(ksp|kapt|generate|extract|annotation|codegen).*/)) return
+                try {
+                    task.outputs.files.files.each { f ->
+                        try {
+                            def op = f.toPath().toAbsolutePath().normalize()
+                            def rp = java.nio.file.Files.exists(op) ? op.toRealPath() : op
+                            outputs.add(rp)
+                        } catch (Throwable ignored) { }
+                    }
+                } catch (Throwable ignored) { }
+            }
+        } catch (Throwable ignored) { }
+        if (outputs.isEmpty()) return false
+        // A registered root equal to or inside a declared generator output directory is produced.
+        for (def rp : outputs) {
+            if (dirReal.startsWith(rp)) return true
+        }
+        // Otherwise the root groups individual generated files: every code file under it must
+        // itself be a declared generator output (an arbitrary parent directory grants nothing).
+        boolean sawCode = false
+        boolean uncovered = false
+        def stack = [dirReal]
+        while (!stack.isEmpty() && !uncovered) {
+            def cur = stack.remove(stack.size() - 1)
+            if (!java.nio.file.Files.isDirectory(cur)) continue
+            def stream = null
+            try {
+                stream = java.nio.file.Files.newDirectoryStream(cur)
+                stream.each { child ->
+                    if (uncovered) return
+                    def rc
+                    try { rc = child.toRealPath() } catch (Throwable t) { rc = child.toAbsolutePath().normalize() }
+                    if (java.nio.file.Files.isDirectory(rc)) { stack.add(rc); return }
+                    String lower = child.fileName.toString().toLowerCase()
+                    if (!(lower.endsWith('.kt') || lower.endsWith('.java'))) return
+                    sawCode = true
+                    boolean covered = false
+                    for (def rp : outputs) {
+                        if (rc == rp || rc.startsWith(rp)) { covered = true; break }
+                    }
+                    if (!covered) uncovered = true
+                }
+            } catch (Throwable ignored) {
+                uncovered = true
+            } finally {
+                if (stream != null) { try { stream.close() } catch (Throwable ignored) { } }
+            }
+        }
+        return sawCode && !uncovered
+    }
+
+    static Map walkCodeFiles(def dirReal, def moduleDirReal, boolean testScope, List prodRoots, List testRoots, String module, String setName, String scope, List failures, List linkLines) {
+        int count = 0
+        def visited = new HashSet()
+        def stack = [dirReal]
+        while (!stack.isEmpty()) {
+            def cur = stack.remove(stack.size() - 1)
+            if (!java.nio.file.Files.isDirectory(cur)) continue
+            if (!visited.add(cur)) continue
+            def children = []
+            try {
+                def stream = java.nio.file.Files.newDirectoryStream(cur)
+                try { stream.each { children.add(it) } } finally { stream.close() }
+            } catch (Throwable t) {
+                addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' cannot list directory ' + slashes(cur.toFile()) + ': ' + t)
+                continue
+            }
+            children.sort { it.toString() }
+            for (def child : children) {
+                String fname = child.fileName.toString()
+                def realChild = null
+                try { realChild = child.toRealPath() } catch (Throwable t) {
+                    addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' cannot resolve ' + slashes(child.toFile()) + ': ' + t)
+                    continue
+                }
+                if (!realChild.startsWith(moduleDirReal)) {
+                    addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + moduleDirReal.relativize(realChild).toString().replace('\\', '/') + ' resolves outside the module directory (link escape inside ' + scope + ' root)')
+                    continue
+                }
+                String realRel = moduleDirReal.relativize(realChild).toString().replace('\\', '/')
+                boolean isDir = java.nio.file.Files.isDirectory(realChild)
+                boolean lexicalDir = java.nio.file.Files.isDirectory(child)
+                if (isDir || lexicalDir) {
+                    if (!testScope && (isTestRootPath(realRel) || insideAny(realChild, testRoots))) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + realRel + ' production source set descends into a test source root (link or nested path)')
+                        continue
+                    }
+                    if (testScope && (insideAny(realChild, prodRoots) || realRel == 'src/main' || realRel.startsWith('src/main/'))) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' scope=' + scope + ' path=' + realRel + ' test source set descends into a production source root (link or nested path)')
+                        continue
+                    }
+                    if (realChild != child.toAbsolutePath().normalize()) {
+                        linkLines.add('SOURCE_DIR_LINK module=' + module + ' sourceSet=' + setName + ' link=' + slashes(child.toFile()) + ' real=' + realRel)
+                    }
+                    stack.add(realChild)
+                    continue
+                }
+                String lower = fname.toLowerCase()
+                if (!(lower.endsWith('.kt') || lower.endsWith('.java'))) continue
+                count++
+                if (realChild != child.toAbsolutePath().normalize()) {
+                    if (!testScope && (isTestRootPath(realRel) || insideAny(realChild, testRoots))) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' scope=' + scope + ' file ' + fname + ' resolves into a test source root (' + realRel + ')')
+                        continue
+                    }
+                    if (testScope && (insideAny(realChild, prodRoots) || realRel == 'src/main' || realRel.startsWith('src/main/'))) {
+                        addFailure(failures, 'SOURCE_OWNER', 'module=' + module + ' sourceSet=' + setName + ' scope=' + scope + ' file ' + fname + ' resolves into a production source root (' + realRel + ')')
+                        continue
+                    }
+                    linkLines.add('SOURCE_FILE_LINK module=' + module + ' sourceSet=' + setName + ' file=' + fname + ' real=' + realRel)
+                }
+            }
+        }
+        return [files: count]
+    }
+
+    // ------------------------------------------------------------------
+    // P7-06: Kotlin package ownership check executed through the configured
+    // interpreter (PYTHON env var; default python on Windows, python3 elsewhere).
+    // ------------------------------------------------------------------
+    static Map runKotlinBoundaries(File rootDir, Map sourceReport, List failures) {
+        def lines = []
+        def script = new File(rootDir, 'scripts/check_kotlin_boundaries.py')
+        File baseline = new File(rootDir, 'scripts/kotlin_boundaries.json')
+        if (!script.isFile()) {
+            if ((sourceReport.sourceFiles ?: 0) > 0 || baseline.isFile()) {
+                addFailure(failures, 'KOTLIN_BOUNDARY', 'scripts/check_kotlin_boundaries.py is missing while Kotlin sources exist (sourceFiles=' + (sourceReport.sourceFiles ?: 0) + ')')
+                lines.add('KOTLIN_BOUNDARY missing script scripts/check_kotlin_boundaries.py')
+            } else {
+                lines.add('KOTLIN_BOUNDARY skipped: no Kotlin sources and no boundary script (synthetic Gradle fixture)')
+            }
+            return [lines: lines, ok: false]
+        }
+        String py = System.getenv('PYTHON')
+        if (py == null || py.trim().isEmpty()) {
+            String osName = String.valueOf(System.getProperty('os.name', '')).toLowerCase()
+            py = osName.contains('windows') ? 'python' : 'python3'
+        }
+        // The manifest is authoritative for which source roots feed compilation (custom srcDir
+        // registrations included) and carries the production/test scope Gradle assigned.
+        String manifest = JsonOutput.toJson([schema: 1,
+                                             modules: sourceReport.manifestModules ?: [],
+                                             roots: sourceReport.roots ?: []])
+        def output = new StringBuilder()
+        int code = -1
+        try {
+            def pb = new ProcessBuilder([py as String, '-B', 'scripts/check_kotlin_boundaries.py',
+                                         '--root', rootDir.absolutePath, '--source-roots', '-'])
+            pb.directory(rootDir)
+            pb.redirectErrorStream(true)
+            def proc = pb.start()
+            try {
+                proc.outputStream.write(manifest.getBytes('UTF-8'))
+                proc.outputStream.flush()
+            } catch (Throwable ignored) { } finally {
+                try { proc.outputStream.close() } catch (Throwable ignored) { }
+            }
+            def reader = new java.io.BufferedReader(new java.io.InputStreamReader(proc.inputStream, 'UTF-8'))
+            String line
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n')
+            }
+            code = proc.waitFor()
+        } catch (Throwable t) {
+            addFailure(failures, 'KOTLIN_BOUNDARY', 'cannot run ' + py + ' scripts/check_kotlin_boundaries.py: ' + t)
+            lines.add('KOTLIN_BOUNDARY process error: ' + t)
+            return [lines: lines, ok: false]
+        }
+        def outLines = output.toString().readLines()
+        lines.add('interpreter=' + py + ' args=-B scripts/check_kotlin_boundaries.py --root <root> --source-roots - exit=' + code)
+        outLines.each { lines.add('  ' + it) }
+        if (code == 0) {
+            return [lines: lines, ok: true]
+        }
+        def hits = outLines.findAll { it.trim().startsWith('FAIL ') }
+        if (code == 1 && !hits.isEmpty()) {
+            hits.each { l ->
+                String detail = l.trim().replaceFirst(/^FAIL\s+/, '')
+                addFailure(failures, 'KOTLIN_BOUNDARY', detail)
+            }
+        } else {
+            def tail = outLines.isEmpty() ? 'no output' : outLines.take(3).join(' | ')
+            addFailure(failures, 'KOTLIN_BOUNDARY', 'boundary check process failed (exit=' + code + '): ' + tail)
+        }
+        return [lines: lines, ok: false]
+    }
+
+    static void addFailure(List failures, String code, String detail) {
+        failures.add([code: code, detail: detail])
+    }
+
+    static Map finish(List report, List failures, File reportFile, String okLine) {
+        def sortedFailures = failures.sort { a, b -> (a.code + '\u0001' + a.detail) <=> (b.code + '\u0001' + b.detail) }
+        def out = []
+        if (sortedFailures.isEmpty()) {
+            report.add(okLine)
+        } else {
+            report.add('[failures]')
+            sortedFailures.each { f -> report.add('P7_ARCH_FAIL ' + f.code + ' ' + f.detail) }
+            report.add('RESULT=FAIL')
+        }
+        reportFile.parentFile.mkdirs()
+        reportFile.setText(report.join('\n') + '\n', 'UTF-8')
+        sortedFailures.each { f -> out.add('P7_ARCH_FAIL ' + f.code + ' ' + f.detail) }
+        if (sortedFailures.isEmpty()) out.add(okLine)
+        out.add('P7_ARCH_REPORT ' + slashes(reportFile))
+        return [ok: sortedFailures.isEmpty(), stdout: out, failureCount: sortedFailures.size(), reportPath: slashes(reportFile)]
+    }
+
+    static String depSig(def dep) {
+        String attrs = ''
+        try { attrs = dep.attributes.keySet().collect { it.name }.sort().join(',') } catch (Throwable t) { attrs = 'ERR' }
+        String caps = ''
+        try { caps = dep.capabilitySelectors.collect { String.valueOf(it) }.sort().join(',') } catch (Throwable t) { caps = 'ERR' }
+        String req = ''
+        try { req = dep.requestedCapabilities.collect { String.valueOf(it) }.sort().join(',') } catch (Throwable t) { req = 'ERR' }
+        return String.valueOf(dep.path) + '|' + String.valueOf(dep.targetConfiguration == null ? '' : dep.targetConfiguration) + '|' + attrs + '|' + caps + '|' + req
+    }
+
+    static Map newEdge(String from, String configuration, def dep, String scope, boolean declared) {
+        boolean hasAttrs = false
+        try { hasAttrs = !dep.attributes.isEmpty() } catch (Throwable ignored) { hasAttrs = false }
+        boolean hasCaps = false
+        try { hasCaps = !dep.capabilitySelectors.isEmpty() } catch (Throwable ignored) { hasCaps = false }
+        try { if (!dep.requestedCapabilities.isEmpty()) hasCaps = true } catch (Throwable ignored) { }
+        return [from: from, configuration: configuration, target: String.valueOf(dep.path),
+                targetConfiguration: dep.targetConfiguration, hasAttributes: hasAttrs, hasCapabilities: hasCaps,
+                scope: scope, declared: declared]
+    }
+
+    static List<List<String>> findCycles(Map<String, Set<String>> graph) {
+        def found = new LinkedHashSet()
+        def result = []
+        def state = [:]
+        graph.keySet().sort().each { start ->
+            if ((state[start] ?: 0) != 0) return
+            def stack = [[node: start, iter: (graph[start] ?: new TreeSet()).iterator(), path: [start]]]
+            state[start] = 1
+            while (!stack.isEmpty()) {
+                def frame = stack[stack.size() - 1]
+                if (frame.iter.hasNext()) {
+                    def nxt = frame.iter.next()
+                    if (!graph.containsKey(nxt)) continue
+                    int st = state[nxt] ?: 0
+                    if (st == 1) {
+                        int idx = frame.path.indexOf(nxt)
+                        def cyc = new ArrayList(frame.path.subList(idx, frame.path.size()))
+                        def norm = normalizeCycle(cyc)
+                        if (found.add(norm.join('>'))) result.add(norm)
+                    } else if (st == 0) {
+                        state[nxt] = 1
+                        def newPath = new ArrayList(frame.path)
+                        newPath.add(nxt)
+                        stack.add([node: nxt, iter: (graph[nxt] ?: new TreeSet()).iterator(), path: newPath])
+                    }
+                } else {
+                    state[frame.node] = 2
+                    stack.remove(stack.size() - 1)
+                }
+            }
+        }
+        return result
+    }
+
+    static List<String> normalizeCycle(List<String> cyc) {
+        int min = 0
+        for (int i = 1; i < cyc.size(); i++) {
+            if (cyc[i] < cyc[min]) min = i
+        }
+        def rot = new ArrayList()
+        rot.addAll(cyc.subList(min, cyc.size()))
+        rot.addAll(cyc.subList(0, min))
+        return rot
+    }
+
+    static void validatePolicy(Object parsed) {
+        if (!(parsed instanceof Map)) throw new P7PolicyException('policy root must be an object')
+        Map p = (Map) parsed
+        def keys = new TreeSet(p.keySet().collect { String.valueOf(it) })
+        if (keys != new TreeSet(TOP_FIELDS)) throw new P7PolicyException('policy fields must be exactly ' + TOP_FIELDS + ' but were ' + keys)
+        def ver = p.schemaVersion
+        if (!(ver instanceof Long) || ((Long) ver).longValue() != 1L) throw new P7PolicyException('schemaVersion must be integer 1')
+        if (!(p.profile instanceof String) || !(p.profile in ['local', 'public'])) throw new P7PolicyException('profile must be "local" or "public"')
+        if (!(p.aggregates instanceof List) || p.aggregates != AGGREGATES) throw new P7PolicyException('aggregates must be [":core", ":feature"]')
+        if (!(p.modules instanceof Map) || ((Map) p.modules).isEmpty()) throw new P7PolicyException('modules must be a non-empty object')
+        Map mods = (Map) p.modules
+        mods.keySet().each { k ->
+            if (!(k instanceof String) || !PATH_PATTERN.matcher((String) k).matches()) throw new P7PolicyException('invalid module path: ' + k)
+            if (AGGREGATES.contains(k)) throw new P7PolicyException('module path overlaps aggregate: ' + k)
+        }
+        mods.each { k, v ->
+            if (!(v instanceof Map)) throw new P7PolicyException('module entry for ' + k + ' must be an object')
+            Map entry = (Map) v
+            if (new TreeSet(entry.keySet().collect { String.valueOf(it) }) != new TreeSet(['visibility', 'production'])) throw new P7PolicyException('module ' + k + ' fields must be exactly visibility, production')
+            if (!(entry.visibility in ['public', 'local'])) throw new P7PolicyException('module ' + k + ' visibility must be public or local')
+            if (entry.visibility == 'local') {
+                if (k != LOCAL_ONLY) throw new P7PolicyException('only ' + LOCAL_ONLY + ' may be local, found ' + k)
+                if (p.profile == 'public') throw new P7PolicyException('public profile must not contain local module ' + k)
+            }
+            if (!(entry.production instanceof List)) throw new P7PolicyException('module ' + k + ' production must be a list')
+            List prod = (List) entry.production
+            prod.each { t ->
+                if (!(t instanceof String)) throw new P7PolicyException('module ' + k + ' production target must be a string')
+                if (!mods.containsKey(t)) throw new P7PolicyException('module ' + k + ' production target unknown: ' + t)
+                if (t == k) throw new P7PolicyException('module ' + k + ' production self reference')
+            }
+            if (prod != prod.unique(false)) throw new P7PolicyException('module ' + k + ' production has duplicate targets')
+            if (prod != prod.sort(false)) throw new P7PolicyException('module ' + k + ' production targets must be sorted by path')
+        }
+        if (!(p.testOnly instanceof List)) throw new P7PolicyException('testOnly must be a list')
+        def seen = new HashSet()
+        ((List) p.testOnly).each { rec ->
+            if (!(rec instanceof Map)) throw new P7PolicyException('testOnly record must be an object')
+            Map r = (Map) rec
+            if (new TreeSet(r.keySet().collect { String.valueOf(it) }) != new TreeSet(['from', 'configuration', 'to'])) throw new P7PolicyException('testOnly record fields must be exactly from, configuration, to')
+            if (!(r.from instanceof String) || !mods.containsKey(r.from)) throw new P7PolicyException('testOnly record has unknown from: ' + r.from)
+            if (!(r.to instanceof String) || !mods.containsKey(r.to)) throw new P7PolicyException('testOnly record has unknown to: ' + r.to)
+            if (r.from == r.to) throw new P7PolicyException('testOnly self reference: ' + r.from)
+            if (!(r.configuration instanceof String) || ((String) r.configuration).isEmpty()) throw new P7PolicyException('testOnly configuration must be a non-empty string')
+            def key = r.from + '|' + r.configuration + '|' + r.to
+            if (!seen.add(key)) throw new P7PolicyException('duplicate testOnly record: ' + key)
+        }
+    }
+}
+
+// ---- configuration-time capture: AGP components and variants ----
+def p7Components = [:]
+def p7RegistrationErrors = [:]
+def p7AndroidPaths = [] as Set
+
+gradle.beforeProject { project ->
+    ['com.android.application', 'com.android.library', 'com.android.dynamic-feature', 'com.android.test'].each { pluginId ->
+        project.pluginManager.withPlugin(pluginId) {
+            if (!p7AndroidPaths.add(project.path)) return
+            try {
+                def androidComponents = project.extensions.findByName('androidComponents')
+                if (androidComponents == null) {
+                    p7RegistrationErrors[project.path] = 'androidComponents extension not found'
+                    return
+                }
+                androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+                    def items = p7Components.computeIfAbsent(project.path) { [] }
+                    def capture = { component, String kind ->
+                        def entry = [name: String.valueOf(component.name), kind: kind, componentClass: component.class.simpleName, compile: null, runtime: null]
+                        try { if (component.compileConfiguration != null) entry.compile = component.compileConfiguration.name } catch (Throwable t) { entry.compileError = String.valueOf(t) }
+                        try { if (component.runtimeConfiguration != null) entry.runtime = component.runtimeConfiguration.name } catch (Throwable t) { entry.runtimeError = String.valueOf(t) }
+                        items.add(entry)
+                    }
+                    capture(variant, 'production')
+                    try {
+                        variant.nestedComponents.each { nested ->
+                            def cls = nested.class.simpleName
+                            boolean testComponent = cls.contains('HostTest') || cls.contains('DeviceTest') || cls.contains('UnitTest') || cls.contains('AndroidTest') || cls.contains('TestFixtures')
+                            capture(nested, testComponent ? 'test' : 'production')
+                        }
+                    } catch (Throwable t) {
+                        p7RegistrationErrors[project.path] = 'nested components: ' + t
+                    }
+                }
+            } catch (Throwable t) {
+                p7RegistrationErrors[project.path] = String.valueOf(t)
+            }
+        }
+    }
+}
+
+// ---- root task registration ----
+// P7-05 registers the project dependency / configuration-source check; P7-06
+// attaches the source-set / file-dependency / Kotlin package verification
+// (python -B scripts/check_kotlin_boundaries.py --root <root>) to the same task
+// and propagates its failure; P7-07 wires the entry into quick/full and CI.
+gradle.rootProject { root ->
+    root.tasks.register('checkArchitecture') { task ->
+        task.group = 'verification'
+        task.description = 'Check Gradle project dependencies, source-set ownership and Kotlin package boundaries (P7).'
+        task.notCompatibleWithConfigurationCache('The P7 architecture check inspects the evaluated project model.')
+        task.doLast {
+            def result = P7ArchitectureCheck.run(gradle, p7Components, p7RegistrationErrors, p7AndroidPaths)
+            result.stdout.each { line -> println line }
+            if (!result.ok) {
+                throw new GradleException('P7 architecture check failed with ' + result.failureCount + ' violation(s). See ' + result.reportPath)
+            }
+        }
+    }
+}

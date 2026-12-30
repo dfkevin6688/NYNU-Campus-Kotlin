@@ -377,13 +377,55 @@ def verify_server_go(tree_files, ci):
     return web_js
 
 
+def verify_architecture(ci):
+    required = ("scripts/check_architecture.init.gradle", "scripts/check_kotlin_boundaries.py",
+                "scripts/check_module_deps.py", "scripts/kotlin_boundaries.json",
+                "scripts/architecture_policy.json")
+    missing = [rel for rel in required if not exists(rel)]
+    check("public architecture files present", not missing, str(missing))
+    if missing:
+        return
+
+    from check_module_deps import LOCAL_ONLY, load_policy, modules
+
+    policy, error = load_policy(ROOT)
+    check("public architecture policy matches settings and contains only public modules",
+          not error and policy["profile"] == "public"
+          and LOCAL_ONLY not in policy["modules"]
+          and set(policy["modules"]) == modules(ROOT)
+          and all(spec["visibility"] == "public" for spec in policy["modules"].values()),
+          error or "")
+    arch_step = ci.find("- name: Check Android architecture")
+    build_step = ci.find("- name: Test and build Android")
+    command = ("--no-configuration-cache --no-configure-on-demand --console=plain "
+               "-I scripts/check_architecture.init.gradle :checkArchitecture")
+    check("public CI runs and archives the architecture gate before Android build",
+          0 <= arch_step < build_step and command in ci[arch_step:build_step]
+          and "build/reports/architecture/check.txt" in ci
+          and "$" + "{{ runner.temp }}/architecture.log" in ci)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apk", help="Optional built sample Debug APK to inspect")
     args = ap.parse_args()
 
     # Layout, public modules and the Android/Gradle build.
-    required_dirs = ("app", "core/designsystem", "map-core", "native-shared", "gradle/wrapper",
+    required_dirs = ("app", "core/designsystem", "core/qr/src/main/kotlin", "core/qr/src/test/kotlin",
+                     "core/qr/src/main/res/layout", "map-core", "native-shared", "gradle/wrapper",
+                     "feature/catalogue/src/main/kotlin", "feature/catalogue/src/test/kotlin",
+                     "feature/library/src/main/kotlin", "feature/library/src/test/kotlin",
+                     "feature/feedback/src/main/kotlin", "feature/feedback/src/test/kotlin",
+                     "feature/timetable/src/main/kotlin", "feature/timetable/src/test/kotlin",
+                     "feature/academic/src/main/kotlin", "feature/academic/src/test/kotlin",
+                     "feature/learning/src/main/kotlin", "feature/learning/src/test/kotlin",
+                     "feature/trajectory/src/main/kotlin", "feature/trajectory/src/test/kotlin",
+                     "feature/power/src/main/kotlin", "feature/power/src/test/kotlin",
+                     "feature/water/src/main/kotlin", "feature/water/src/test/kotlin",
+                     "feature/laundry/src/main/kotlin", "feature/laundry/src/test/kotlin",
+                     "feature/home/src/main/kotlin", "feature/home/src/test/kotlin",
+                     "feature/cats/src/main/kotlin", "feature/cats/src/test/kotlin",
+                     "feature/map/src/main/kotlin", "feature/map/src/test/kotlin",
                      ".github/workflows", "scripts", "docs", "docs/images", "server-go",
                      "server-go/internal", "server-go/migrations", "server-go/web", "server-go/deploy")
     check("required Android and Go modules/directories exist",
@@ -391,7 +433,7 @@ def main():
     for forbidden in ("map-collector", "server", "tests", "local-private", "dist",
                       "artifacts", "backups", "app/src/developerOnly", "app/src/debug",
                       "app/src/nativeProof", "app/src/androidTest", "verify.py", "verify_public.py",
-                      "scripts/campus-map", "scripts/export_public.py", "开发规范.md",
+                      "scripts/campus-map", "scripts/export_public.py", "AGENTS.md", "开发规范.md",
                       "server-go/.tmp", "server-go/dist", "server-go/bin", "server-go/data",
                       "server-go/docs", "server-go/scripts", "server-go/deploy/prod",
                       "server-go/deploy/linux-isolated-test", "server-go/deploy/go-build.sh",
@@ -402,10 +444,40 @@ def main():
                       "server-go/tests/testdata"):
         check("forbidden path absent: " + forbidden, not exists(forbidden))
     settings = read("settings.gradle")
-    check("settings includes only app dependencies",
-          all(m in settings for m in (":app", ":native-shared", ":map-core", ":core:designsystem", ":core:model", ":core:network", ":core:testing", ":feature:hot"))
+    public_modules = (":app", ":native-shared", ":map-core", ":core:designsystem",
+                      ":core:model", ":core:network", ":core:qr", ":core:testing", ":feature:hot",
+                      ":feature:catalogue", ":feature:library", ":feature:feedback", ":feature:timetable",
+                      ":feature:academic", ":feature:learning", ":feature:trajectory", ":feature:power", ":feature:water", ":feature:laundry", ":feature:home", ":feature:cats", ":feature:map")
+    check("settings includes the required public modules",
+          all(m in settings for m in public_modules)
           and all(m not in settings for m in (":map-collector", "server")))
     gradle = read("app/build.gradle")
+    check("app consumes the personal library module",
+          "implementation project(':feature:library')" in gradle)
+    check("app consumes the shared QR module",
+          "implementation project(':core:qr')" in gradle)
+    check("app consumes the feedback module",
+          "implementation project(':feature:feedback')" in gradle)
+    check("app consumes the timetable module",
+          "implementation project(':feature:timetable')" in gradle)
+    check("app consumes the academic module",
+          "implementation project(':feature:academic')" in gradle)
+    check("app consumes the learning module",
+          "implementation project(':feature:learning')" in gradle)
+    check("app consumes the trajectory module",
+          "implementation project(':feature:trajectory')" in gradle)
+    check("app consumes the power module",
+          "implementation project(':feature:power')" in gradle)
+    check("app consumes the water module",
+          "implementation project(':feature:water')" in gradle)
+    check("app consumes the laundry module",
+          "implementation project(':feature:laundry')" in gradle)
+    check("app consumes the home module",
+          "implementation project(':feature:home')" in gradle)
+    check("app consumes the cats module",
+          "implementation project(':feature:cats')" in gradle)
+    check("app consumes the map module",
+          "implementation project(':feature:map')" in gradle)
     check("app/build.gradle is public-adapted",
           'debug.kotlin.srcDir("src/perf/kotlin")' in gradle
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
@@ -439,19 +511,55 @@ def main():
     check("Room schema history 1..5 exported as DDL-only JSON (no user data)",
           schema_ok and not dirty_schema, str((schema_files, dirty_schema)))
     ci = read(".github/workflows/public-ci.yml")
+    verify_architecture(ci)
     check("public CI checks Debug on pushes and PRs, with full Android builds on manual runs",
           "scripts/verify_public.py --apk" in ci
           and "scripts/verify_ci_apks.py" in ci and exists("scripts/verify_ci_apks.py")
           and "tasks=(" in ci
           and all(t in ci.split("tasks=(", 1)[1].split(")", 1)[0].split()
                   for t in (":app:testDebugUnitTest", ":feature:hot:testDebugUnitTest",
+                            ":feature:catalogue:testDebugUnitTest", ":feature:library:testDebugUnitTest",
+                            ":feature:feedback:testDebugUnitTest",
+                            ":feature:timetable:testDebugUnitTest",
+                            ":feature:academic:testDebugUnitTest",
+                            ":feature:learning:testDebugUnitTest",
+                            ":feature:trajectory:testDebugUnitTest",
+                            ":feature:power:testDebugUnitTest",
+                            ":feature:water:testDebugUnitTest",
+                            ":feature:laundry:testDebugUnitTest",
+                            ":feature:home:testDebugUnitTest",
+                            ":feature:cats:testDebugUnitTest",
+                            ":feature:map:testDebugUnitTest",
                             ":core:model:testDebugUnitTest", ":core:network:testDebugUnitTest",
+                            ":core:qr:testDebugUnitTest",
                             ":app:assembleDebug", ":app:lintDebug"))
           and "workflow_dispatch:" in ci
           and "github.event_name == 'workflow_dispatch'" in ci
           and re.search(r'if \[\[ "\$FULL_ANDROID_CHECKS" == true \]\]; then\s+'
                         r'tasks\+=\(:app:assemblePerf :app:assembleRelease\)', ci) is not None
           and ":app:printApkVersions" in ci and "map-collector" not in ci)
+    check("public CI uploads catalogue test reports", "feature/catalogue/build/reports/tests/" in ci)
+    check("public CI uploads personal library test reports", "feature/library/build/reports/tests/" in ci)
+    check("public CI uploads feedback test reports", "feature/feedback/build/reports/tests/" in ci)
+    check("public CI uploads timetable test reports", "feature/timetable/build/reports/tests/" in ci)
+    check("public CI uploads academic test reports", "feature/academic/build/reports/tests/" in ci)
+    check("public CI uploads learning test reports", "feature/learning/build/reports/tests/" in ci)
+    check("public CI uploads trajectory test reports", "feature/trajectory/build/reports/tests/" in ci)
+    check("public CI uploads power test reports", "feature/power/build/reports/tests/" in ci)
+    check("public CI uploads water test reports", "feature/water/build/reports/tests/" in ci)
+    check("public CI uploads laundry test reports", "feature/laundry/build/reports/tests/" in ci)
+    check("public CI uploads home test reports", "feature/home/build/reports/tests/" in ci)
+    check("public CI uploads cats test reports", "feature/cats/build/reports/tests/" in ci)
+    check("public CI uploads map test reports", "feature/map/build/reports/tests/" in ci)
+    check("public CI uploads shared QR test reports", "core/qr/build/reports/tests/" in ci)
+    check("shared QR module ships its capture activity, layouts and manifest entry",
+          exists("core/qr/src/main/kotlin/cn/nynu/campusdemo/feature/qr/QrCaptureActivity.kt")
+          and exists("core/qr/src/main/kotlin/cn/nynu/campusdemo/feature/qr/QrImage.kt")
+          and exists("core/qr/src/main/kotlin/cn/nynu/campusdemo/feature/qr/QrScanner.kt")
+          and exists("core/qr/src/main/res/layout/qr_capture.xml")
+          and exists("core/qr/src/main/res/layout/qr_scanner_view.xml")
+          and 'android:name="cn.nynu.campusdemo.feature.qr.QrCaptureActivity"' in read("core/qr/src/main/AndroidManifest.xml")
+          and "com.journeyapps.barcodescanner.DecoratedBarcodeView" in read("core/qr/src/main/res/layout/qr_capture.xml"))
 
     # Public source isolation.
     check("Android production source and sample assets exist",
@@ -459,7 +567,7 @@ def main():
           and exists("app/src/main/AndroidManifest.xml")
           and exists("app/src/main/assets/campus-map-sample/campus-map/manifest.json"))
     main_src = "\n".join(io.open(os.path.join(ROOT, f), encoding="utf-8", errors="ignore").read()
-                         for f in rel_files("app/src/main") if f.endswith((".kt", ".xml")))
+                         for f in rel_files("app/src/main") + rel_files("feature/map/src/main") if f.endswith((".kt", ".xml")))
     check("release shows HD entry behind local login gate and uses G14 device token contract",
           "onlineHdDownloadEntryEnabled(): Boolean = true" in main_src
           and "hdServiceOpen" not in main_src
@@ -508,6 +616,11 @@ def main():
                 text = io.open(os.path.join(ROOT, f), encoding="utf-8", errors="ignore").read()
             except OSError:
                 continue
+            # This literal CI artifact path is relative to the checkout, not /home/<user>/.
+            if f == ".github/workflows/public-ci.yml":
+                text = text.replace("feature/home/build/reports/tests/", "feature/HOME_MODULE_REPORTS")
+            if f == "scripts/check_kotlin_boundaries.py":
+                text = text.replace("feature/home/src/main/kotlin", "feature/HOME_MODULE_SOURCE")
             if secret_pat.search(text):
                 leaks.append(f)
     check("no personal absolute paths / private keys / real cloud tokens in public text files",

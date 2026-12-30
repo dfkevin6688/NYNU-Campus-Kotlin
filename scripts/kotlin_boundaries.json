@@ -1,0 +1,403 @@
+{
+  "description": "显式基线例外：仅允许已有引用逐步清理，新增依赖/新文件必须更新本文件并说明理由",
+  "common_allowed": [
+    {
+      "file": "common/AndroidPhotoExport.kt",
+      "import": "cn.nynu.campusdemo.feature.cats.MimiNativeReply",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/GreeEncoder.kt",
+      "import": "cn.nynu.campusdemo.feature.home.Climate",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/LocalCourseMatch.kt",
+      "import": "cn.nynu.campusdemo.feature.timetable.Occurrence",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/LocalCourseMatch.kt",
+      "import": "cn.nynu.campusdemo.feature.timetable.Schedule",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeSessionExit.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.LearningVault",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeSessionExit.kt",
+      "import": "cn.nynu.campusdemo.feature.cats.MimiUploadQueue",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeSessionExit.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.NativeLearningLinks",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeStats.kt",
+      "import": "cn.nynu.campusdemo.feature.cats.CatInstallationBinding",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.JournalAssignment",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.JournalFilter",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.JournalGroup",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.StudyJournal",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.StudyJournalCover",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.studyJournal",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/NativeTasks.kt",
+      "import": "cn.nynu.campusdemo.feature.academic.academicListMotion",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    },
+    {
+      "file": "common/SlotIdentity.kt",
+      "import": "cn.nynu.campusdemo.feature.timetable.Occurrence",
+      "reason": "历史公共工具/模型直接引用业务类型；保持现状，新增引用需评审"
+    }
+  ],
+  "designsystem_allowed": [
+    {
+      "file": "designsystem/CampusDirectoryIllustrations.kt",
+      "import": "cn.nynu.campusdemo.feature.home.CampusDirectory",
+      "reason": "历史设计组件引用业务枚举/摘要；保持现状，新增引用需评审"
+    },
+    {
+      "file": "designsystem/SceneArt.kt",
+      "import": "cn.nynu.campusdemo.feature.home.Scene",
+      "reason": "历史设计组件引用业务枚举/摘要；保持现状，新增引用需评审"
+    },
+    {
+      "file": "designsystem/ServiceImages.kt",
+      "import": "cn.nynu.campusdemo.feature.cats.catThumbnailDigest",
+      "reason": "历史设计组件引用业务枚举/摘要；保持现状，新增引用需评审"
+    }
+  ],
+  "data_local_allowed": [
+    {
+      "file": "data/local/CampusEncryptedStore.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.AndroidVaultKey",
+      "reason": "历史 Room/模型直接引用时间表/教务模型；不得新增 Compose/UI 依赖"
+    },
+    {
+      "file": "data/local/CampusStore.kt",
+      "import": "cn.nynu.campusdemo.feature.academic.Academic",
+      "reason": "历史 Room/模型直接引用时间表/教务模型；不得新增 Compose/UI 依赖"
+    },
+    {
+      "file": "data/local/CampusStore.kt",
+      "import": "cn.nynu.campusdemo.feature.timetable.Occurrence",
+      "reason": "历史 Room/模型直接引用时间表/教务模型；不得新增 Compose/UI 依赖"
+    },
+    {
+      "file": "data/local/CampusStore.kt",
+      "import": "cn.nynu.campusdemo.feature.timetable.Schedule",
+      "reason": "历史 Room/模型直接引用时间表/教务模型；不得新增 Compose/UI 依赖"
+    }
+  ],
+  "feature_pair_baseline": [
+    {
+      "from": "feature.academic",
+      "to": "feature.home",
+      "count": 5
+    },
+    {
+      "from": "feature.academic",
+      "to": "feature.learning",
+      "count": 1
+    },
+    {
+      "from": "feature.academic",
+      "to": "feature.map",
+      "count": 2
+    },
+    {
+      "from": "feature.academic",
+      "to": "feature.timetable",
+      "count": 5
+    },
+    {
+      "from": "feature.academic",
+      "to": "feature.trajectory",
+      "count": 5
+    },
+    {
+      "from": "feature.cats",
+      "to": "feature.map",
+      "count": 2
+    },
+    {
+      "from": "feature.feedback",
+      "to": "feature.cats",
+      "count": 1
+    },
+    {
+      "from": "feature.home",
+      "to": "feature.academic",
+      "count": 1
+    },
+    {
+      "from": "feature.home",
+      "to": "feature.laundry",
+      "count": 15
+    },
+    {
+      "from": "feature.home",
+      "to": "feature.learning",
+      "count": 4
+    },
+    {
+      "from": "feature.home",
+      "to": "feature.power",
+      "count": 13
+    },
+    {
+      "from": "feature.home",
+      "to": "feature.timetable",
+      "count": 8
+    },
+    {
+      "from": "feature.home",
+      "to": "feature.water",
+      "count": 10
+    },
+    {
+      "from": "feature.laundry",
+      "to": "feature.learning",
+      "count": 1
+    },
+    {
+      "from": "feature.laundry",
+      "to": "feature.qr",
+      "count": 3
+    },
+    {
+      "from": "feature.learning",
+      "to": "feature.feedback",
+      "count": 1
+    },
+    {
+      "from": "feature.learning",
+      "to": "feature.map",
+      "count": 2
+    },
+    {
+      "from": "feature.learning",
+      "to": "feature.timetable",
+      "count": 9
+    },
+    {
+      "from": "feature.library",
+      "to": "feature.home",
+      "count": 1
+    },
+    {
+      "from": "feature.map",
+      "to": "feature.cats",
+      "count": 1
+    },
+    {
+      "from": "feature.power",
+      "to": "feature.learning",
+      "count": 2
+    },
+    {
+      "from": "feature.profile",
+      "to": "feature.home",
+      "count": 2
+    },
+    {
+      "from": "feature.profile",
+      "to": "feature.laundry",
+      "count": 1
+    },
+    {
+      "from": "feature.profile",
+      "to": "feature.learning",
+      "count": 2
+    },
+    {
+      "from": "feature.timetable",
+      "to": "feature.academic",
+      "count": 6
+    },
+    {
+      "from": "feature.timetable",
+      "to": "feature.learning",
+      "count": 8
+    },
+    {
+      "from": "feature.trajectory",
+      "to": "feature.academic",
+      "count": 5
+    },
+    {
+      "from": "feature.trajectory",
+      "to": "feature.home",
+      "count": 1
+    },
+    {
+      "from": "feature.trajectory",
+      "to": "feature.learning",
+      "count": 1
+    },
+    {
+      "from": "feature.water",
+      "to": "feature.learning",
+      "count": 2
+    },
+    {
+      "from": "feature.water",
+      "to": "feature.qr",
+      "count": 2
+    }
+  ],
+  "page_import_allowed": [
+    {
+      "file": "feature/academic/AcademicScreen.kt",
+      "import": "cn.nynu.campusdemo.feature.trajectory.TraceServiceScreen",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/cats/MimiPanelBatchUpload.kt",
+      "import": "cn.nynu.campusdemo.feature.map.CampusMapActivity",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/timetable/CourseCorrection.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.TimetableDialog",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/timetable/ScheduleRepository.kt",
+      "import": "cn.nynu.campusdemo.feature.academic.AcademicPage",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/timetable/ScheduleStyleDialog.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.TimetableDialog",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/timetable/TimetablePage.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.ExamDialog",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/timetable/TimetablePage.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.LessonDialog",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/timetable/TimetablePage.kt",
+      "import": "cn.nynu.campusdemo.feature.learning.TimetableDialog",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/trajectory/TraceServiceScreen.kt",
+      "import": "cn.nynu.campusdemo.feature.academic.AcademicPage",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    },
+    {
+      "file": "feature/trajectory/TraceServiceScreen.kt",
+      "import": "cn.nynu.campusdemo.feature.academic.AcademicPanel",
+      "reason": "历史页面/弹窗复用；新功能不得跨 feature 直接引用具体页面实现"
+    }
+  ],
+  "legacy_root_files": [
+    "AcademicReadScripts.kt",
+    "AcademicResultEnvelope.kt",
+    "AccountSync.kt",
+    "AccountSyncTimers.kt",
+    "CampusAppearanceReceiver.kt",
+    "CampusApplication.kt",
+    "CampusNetwork.kt",
+    "HomeworkSyncReadback.kt",
+    "IlifeApi.kt",
+    "IlifeCallBridge.kt",
+    "IlifeCallFlow.kt",
+    "IlifeCallbacks.kt",
+    "IlifeGateway.kt",
+    "IlifeJsonEnvelope.kt",
+    "IlifeReadApi.kt",
+    "IlifeReadBridge.kt",
+    "IlifeReadResponses.kt",
+    "IlifeStandardHttp.kt",
+    "IlifeStore.kt",
+    "LearningSyncFlow.kt",
+    "LibrarySync.kt",
+    "NativeServiceHostActivity.kt",
+    "PowerLoginReusePolicy.kt",
+    "PowerSyncFlow.kt",
+    "SchoolAcademicDocument.kt",
+    "SchoolCampusProbe.kt",
+    "SchoolLoginPolicy.kt",
+    "SchoolPortalFallback.kt",
+    "SchoolSyncFlow.kt",
+    "ServiceBase.kt",
+    "ServiceHostVaults.kt",
+    "SyncContext.kt",
+    "SyncFlow.kt",
+    "UjingApi.kt",
+    "VerificationPanel.kt",
+    "data/local/AccountHistory.kt",
+    "data/local/CampusEncryptedStore.kt",
+    "data/local/CampusStore.kt",
+    "feature/cats/MimiUploadJobService.kt",
+    "feature/learning/LearningTaskActivity.kt",
+    "feature/library/LibraryLoginActivity.kt",
+    "feature/timetable/CompatibilityTimetableActivity.kt",
+    "host/CampusActivity.kt",
+    "host/CampusScreen.kt",
+    "host/CampusShell.kt",
+    "host/CampusViewModel.kt",
+    "host/GalleryImageContract.kt",
+    "host/HostActivityStartup.kt",
+    "host/HostBrowserUi.kt",
+    "host/HostExternalIntents.kt",
+    "host/HostLocalPresentation.kt",
+    "host/HostViewActivity.kt",
+    "host/HostViewPresentation.kt",
+    "host/HostWidgetEvents.kt",
+    "host/ServiceActivity.kt",
+    "host/ServicePage.kt",
+    "host/ServiceRegistry.kt",
+    "host/ServiceRouting.kt",
+    "host/ToolsActivity.kt",
+    "startup/CampusShaderWarmup.kt",
+    "startup/FirstLoginPage.kt",
+    "update/AppUpdateHost.kt",
+    "widget/CampusWidget.kt",
+    "widget/WidgetArt.kt",
+    "widget/WidgetCatalog.kt",
+    "widget/WidgetGallery.kt",
+    "widget/WidgetRender.kt",
+    "widget/WidgetWeek.kt"
+  ]
+}

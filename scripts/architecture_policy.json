@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "profile": "public",
+  "modules": {
+    ":app": {
+      "visibility": "public",
+      "production": [
+        ":core:designsystem",
+        ":core:model",
+        ":core:network",
+        ":core:qr",
+        ":feature:academic",
+        ":feature:catalogue",
+        ":feature:cats",
+        ":feature:feedback",
+        ":feature:home",
+        ":feature:hot",
+        ":feature:laundry",
+        ":feature:learning",
+        ":feature:library",
+        ":feature:map",
+        ":feature:power",
+        ":feature:timetable",
+        ":feature:trajectory",
+        ":feature:water",
+        ":map-core",
+        ":native-shared"
+      ]
+    },
+    ":core:designsystem": {
+      "visibility": "public",
+      "production": []
+    },
+    ":core:model": {
+      "visibility": "public",
+      "production": []
+    },
+    ":core:network": {
+      "visibility": "public",
+      "production": []
+    },
+    ":core:qr": {
+      "visibility": "public",
+      "production": []
+    },
+    ":core:testing": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:academic": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:catalogue": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:cats": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:feedback": {
+      "visibility": "public",
+      "production": []
+    },
+    ":feature:home": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:hot": {
+      "visibility": "public",
+      "production": [
+        ":core:designsystem",
+        ":core:model",
+        ":core:network"
+      ]
+    },
+    ":feature:laundry": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:learning": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:library": {
+      "visibility": "public",
+      "production": []
+    },
+    ":feature:map": {
+      "visibility": "public",
+      "production": [
+        ":core:model",
+        ":map-core"
+      ]
+    },
+    ":feature:power": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:timetable": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":feature:trajectory": {
+      "visibility": "public",
+      "production": []
+    },
+    ":feature:water": {
+      "visibility": "public",
+      "production": [
+        ":core:model"
+      ]
+    },
+    ":map-core": {
+      "visibility": "public",
+      "production": [
+        ":core:designsystem"
+      ]
+    },
+    ":native-shared": {
+      "visibility": "public",
+      "production": []
+    }
+  },
+  "aggregates": [
+    ":core",
+    ":feature"
+  ],
+  "testOnly": [
+    {
+      "from": ":app",
+      "configuration": "testDebugImplementation",
+      "to": ":core:testing"
+    },
+    {
+      "from": ":feature:hot",
+      "configuration": "testImplementation",
+      "to": ":core:testing"
+    },
+    {
+      "from": ":feature:power",
+      "configuration": "testImplementation",
+      "to": ":core:testing"
+    }
+  ]
+}
