@@ -29,11 +29,17 @@
 - **咪咪档案**：校园猫公开档案、搜索、照片墙、点赞、关注、上传公审、纠错与排行榜；不登录也可浏览。
 - **自建服务端**：统一的 Go HTTP 服务，提供更新清单、业务接口、校园猫相册、管理后台与可选的高清资源受控分发，数据保存在本机 SQLite 和媒体目录。
 
+## 源码导航
+
+Android 工程有 **22 个 Gradle 模块**。查找业务规则可从 [模块表](docs/KOTLIN_PROJECT_LAYOUT.md) 中的 14 个功能模块入手。页面入口、系统权限、账号和存储适配集中在 `app/`，共享模型、网络、扫码、设计组件和测试工具在 `core/`。Go 服务端独立构建，见 [运行指南](server-go/README.md)。
+
+主分支包含 [0.3.0 标签](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/tree/v0.3.0) 之后的源码整理。要复现该版本，请检出标签。安装包和升级说明见 [历史版本与兼容性](docs/历史版本与兼容性.md)。
+
 ## 快速开始
 
 ### Android 客户端
 
-需要 **JDK 17+**、**Android SDK Platform 37**（包 `platforms;android-37.0`）、**Android SDK Build-Tools 36.0.0** 和 Python 3（仅公开自检）。也可用 Android Studio 打开仓库根目录，等待 Gradle Sync 后运行 `app`。
+建议与 CI 一致，使用 **JDK 21**、**Android SDK Platform 37**（包 `platforms;android-37.0`）、**Android SDK Build-Tools 36.0.0** 和 Python 3（仅公开自检）。也可用 Android Studio 打开仓库根目录，等待 Gradle Sync 后运行 `app`。
 
 ```powershell
 # Windows：在仓库根目录构建公开样例 Debug APK
