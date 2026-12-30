@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import android.webkit.WebView
 import android.widget.FrameLayout
 import org.json.JSONObject
+import cn.nynu.campusdemo.host.WebViewSyncBase
 import cn.nynu.campusdemo.AccountSync
 import cn.nynu.campusdemo.feature.learning.LearningVault
 import cn.nynu.campusdemo.feature.timetable.SyncReply
@@ -102,7 +103,8 @@ internal class SchoolGateway(private val activity: Activity, private val root: F
             }
             override fun schoolVault() = vault
             override fun clearSchoolPassword() = request === running && vault.forgetPasswordAt(credentialRevision)
-            override fun syncStage(value: String) {
+            override fun syncStage(stage: String) {
+                val value = stage
                 if (request !== running) return
                 if (value == lastStageCode) return
                 lastStageCode = value

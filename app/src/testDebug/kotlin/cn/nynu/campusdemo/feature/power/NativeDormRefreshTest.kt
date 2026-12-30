@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -10,6 +10,7 @@ import cn.nynu.campusdemo.feature.power.PowerLedger
 import cn.nynu.campusdemo.feature.power.PowerLedgerView
 import cn.nynu.campusdemo.feature.power.PowerPoint
 import cn.nynu.campusdemo.feature.power.powerAmount
+import cn.nynu.campusdemo.host.HostPageReadReply
 
 class NativeDormRefreshTest {
     @Test fun coldStartDoesNotReadUntilExistingCacheHydratesAValidRoom() {

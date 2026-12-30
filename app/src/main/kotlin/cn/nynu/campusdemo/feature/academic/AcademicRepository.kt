@@ -8,10 +8,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import cn.nynu.campusdemo.AcademicCache
-import cn.nynu.campusdemo.BundledCampusDirectories
+import cn.nynu.campusdemo.data.local.BundledCampusDirectories
 import cn.nynu.campusdemo.CampusDb
 import cn.nynu.campusdemo.Glyph
-import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.core.model.Schedule
 import cn.nynu.campusdemo.feature.timetable.SyncReply
 import cn.nynu.campusdemo.feature.trajectory.TraceRow
 import cn.nynu.campusdemo.core.model.campusDay

@@ -1,5 +1,9 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetWindow
+
+import cn.nynu.campusdemo.widget.WidgetAvailability
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

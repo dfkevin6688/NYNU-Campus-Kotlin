@@ -19,7 +19,9 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import cn.nynu.campusdemo.feature.learning.LearningVault
 import cn.nynu.campusdemo.feature.library.LibraryLoanReadLoop
-import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
+import cn.nynu.campusdemo.feature.library.LibraryLoanReadPort
+import cn.nynu.campusdemo.host.WebViewSyncBase
+import androidx.core.net.toUri
 
 /** Reads loans and retains the existing one-shot renewal handoff in the official WebView. */
 internal class LibrarySync @Throws(Exception::class) constructor(
@@ -45,17 +47,16 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         fun step(address: String, port: LoanReadPort)
     }
 
-    interface LoanReadPort {
-        fun active(): Boolean
-        fun evaluate(script: String, callback: Consumer<String?>)
-        fun wake(ms: Long)
-        fun officialLogin()
-        fun error(code: String)
-        fun done(data: JSONObject)
-    }
+    interface LoanReadPort : LibraryLoanReadPort
 
     private val librarySubmit = asset("library-submit.js")
-    private val loanRead = loanRead ?: LibraryLoanReadLoop(script("library-loan-reader.js"))
+    private val loanRead: LoanReadLoop = loanRead ?: object : LoanReadLoop {
+        private val reader = LibraryLoanReadLoop(script("library-loan-reader.js"))
+
+        override fun navigating() = reader.navigating()
+        override fun ready(address: String) = reader.ready(address)
+        override fun step(address: String, port: LoanReadPort) = reader.step(address, port)
+    }
     private var loginAttempted = false
     private var submitting = false
     private var submitted = false
@@ -106,7 +107,7 @@ internal class LibrarySync @Throws(Exception::class) constructor(
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (view !== web || url != view.url || !currentPersonalRead()) return
-                val uri = Uri.parse(url)
+                val uri = url.toUri()
                 val page = pageOf(uri)
                 // Do not record a URL which can carry a ticket.
                 AccountSync.debug("library page " + uri.host)
@@ -163,7 +164,7 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         if (!currentPersonalRead()) return
         val url = source.url
         if (url == null) { schedule(300L); return }
-        if (pageOf(Uri.parse(url)) != LibrarySyncBoundary.Page.Library) {
+        if (pageOf(url.toUri()) != LibrarySyncBoundary.Page.Library) {
             if (loanRead.writeHandedOff) finish("response")
             else if (loginAttempted && SystemClock.elapsedRealtime() > loginDeadline) finish("login")
             else schedule(400L)
@@ -253,7 +254,7 @@ internal class LibrarySync @Throws(Exception::class) constructor(
         val source = web ?: return
         if (completingSso || !currentPersonalRead()) return
         val address = source.url ?: return
-        if (pageOf(Uri.parse(address)) != LibrarySyncBoundary.Page.Return) return
+        if (pageOf(address.toUri()) != LibrarySyncBoundary.Page.Return) return
         completingSso = true
         source.evaluateJavascript("(() => { const h=document.documentElement.innerHTML;" + "const g=k=>(h.match(new RegExp(k + \"[: ]*'([^']*)'\"))||[])[1]||\"\";" + "return JSON.stringify({data:g(\"data\"),time:g(\"time\"),enc:g(\"enc\")}); })()") { value ->
             if (source !== web) return@evaluateJavascript

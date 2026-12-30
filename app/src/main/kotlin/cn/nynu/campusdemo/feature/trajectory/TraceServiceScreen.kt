@@ -95,7 +95,7 @@ internal fun TraceServiceScreen(
     val groups = remember(history, period, today, picked) { history.visible(period, today, picked) }
     val latestVisible = groups.values.firstOrNull()?.firstOrNull()?.day
     val busy = progress.isNotEmpty()
-    var overrides by rememberSaveable { mutableStateOf(linkedMapOf<String,Boolean>()) }
+    var overrides by rememberSaveable { mutableStateOf<Map<String, Boolean>>(linkedMapOf()) }
 
     Column(
         Modifier.fillMaxSize().background(CampusServiceBackground()).safeDrawingPadding(),

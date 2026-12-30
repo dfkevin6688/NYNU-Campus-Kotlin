@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import java.util.Locale
 import cn.nynu.campusdemo.feature.laundry.HostExternalAppHandoff
+import androidx.core.net.toUri
 
 /**
  * Kotlin host helpers extracted from MainActivity (host exit stage A): external-app targets and
@@ -41,7 +42,7 @@ object HostExternalIntents {
     /** Allow-list for U净 Alipay links: the alipays scheme, or https on a *.alipay.com host (≤ 8192). */
     @JvmStatic
     fun chooseAlipayTarget(paymentLink: String): HostExternalAppHandoff.Target<Intent> {
-        val link = Uri.parse(paymentLink)
+        val link = paymentLink.toUri()
         val scheme = link.scheme?.lowercase(Locale.ROOT) ?: ""
         val host = link.host?.lowercase(Locale.ROOT) ?: ""
         return when {
@@ -58,7 +59,7 @@ object HostExternalIntents {
     /** `ACTION_IMAGE_CAPTURE` targeting the existing UpdateFileProvider `shot.jpg` slot. */
     @JvmStatic
     fun cameraCaptureIntent(context: Context): Intent {
-        val target = Uri.parse("content://${context.packageName}.updates/shot.jpg")
+        val target = "content://${context.packageName}.updates/shot.jpg".toUri()
         return Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
             .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, target)
             .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -69,6 +70,6 @@ object HostExternalIntents {
     fun cameraFallbackUri(context: Context): Uri? {
         val shot = java.io.File(context.cacheDir, "shot.jpg")
         if (!shot.isFile || shot.length() <= 0L) return null
-        return Uri.parse("content://${context.packageName}.updates/shot.jpg")
+        return "content://${context.packageName}.updates/shot.jpg".toUri()
     }
 }

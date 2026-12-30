@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

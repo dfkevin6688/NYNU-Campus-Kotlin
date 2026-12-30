@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.ownsServiceEpoch
+
 import org.junit.Assert.*
 import org.junit.Test
 

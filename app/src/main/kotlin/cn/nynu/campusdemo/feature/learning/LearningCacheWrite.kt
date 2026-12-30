@@ -14,7 +14,6 @@ import cn.nynu.campusdemo.services
 /** A lease belongs to a local cache generation, not just to an account. */
 internal const val LEARNING_IDENTITY_LEASE = "learning.identity.lease"
 private const val LEARNING_PREVIOUS = "learning.identity.previous"
-internal fun learningLoginPending(lease: String?) = lease?.startsWith("pending:") == true
 
 internal data class LearningCacheLease(
     val scope: String, val revision: Long, val raw: String?, val identity: String? = null

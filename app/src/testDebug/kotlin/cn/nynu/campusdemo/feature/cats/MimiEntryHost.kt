@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 /** Main-thread only. It owns exactly one compatibility startup and at most one initial action. */
 internal class MimiEntryHost<Page : Any>(private val startExistingHost: () -> Unit) {

@@ -3,10 +3,10 @@ package cn.nynu.campusdemo
 import java.io.StringReader
 import org.junit.Assert.*
 import org.junit.Test
-import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
-import cn.nynu.campusdemo.feature.academic.readSyncAsset
-import cn.nynu.campusdemo.feature.academic.standalonePageReader
-import cn.nynu.campusdemo.feature.academic.disposeSyncView
+import cn.nynu.campusdemo.host.WebViewSyncBase
+import cn.nynu.campusdemo.host.readSyncAsset
+import cn.nynu.campusdemo.host.standalonePageReader
+import cn.nynu.campusdemo.host.disposeSyncView
 
 class WebViewSyncBaseTest {
     @Test fun readsAssetsWithJavaBufferedReaderLineSemantics() {

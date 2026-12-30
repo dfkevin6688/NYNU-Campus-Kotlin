@@ -1,9 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
-import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
+import cn.nynu.campusdemo.common.CatInstallationBinding
 
 class CatInstallationBindingTest {
     @Test fun oldFormatRemainsExactAndPackageScoped() {

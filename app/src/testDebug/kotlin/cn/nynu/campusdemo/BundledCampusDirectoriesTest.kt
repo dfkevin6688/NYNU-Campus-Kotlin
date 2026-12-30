@@ -3,7 +3,9 @@ package cn.nynu.campusdemo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.feature.power.DormDirectory
+import cn.nynu.campusdemo.data.local.BundledCampusDirectories
+import cn.nynu.campusdemo.data.local.parseBundledDirectory
 
 class BundledCampusDirectoriesTest {
     @Test fun powerFallbackProjectsOnlyTheDormDocumentWithoutChangingSessionBits() {

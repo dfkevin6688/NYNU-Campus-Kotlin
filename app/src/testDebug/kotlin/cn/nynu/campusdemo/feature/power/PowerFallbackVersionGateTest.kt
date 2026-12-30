@@ -1,5 +1,6 @@
 package cn.nynu.campusdemo.feature.power
 
+import cn.nynu.campusdemo.testing.areasData
 import cn.nynu.campusdemo.CampusNetworkContract
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

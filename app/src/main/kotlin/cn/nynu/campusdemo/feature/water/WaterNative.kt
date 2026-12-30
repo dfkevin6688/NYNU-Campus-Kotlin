@@ -696,8 +696,3 @@ internal class WaterNativeController(
  * Extracts the terminal id from a 慧生活798 QR (`/q/<n>/<did>`) or a bare numeric code.
  * Machine QRs from other services (e.g. U净's `...&uuid=<hex>`) must not be mistaken for a did.
  */
-internal fun waterDidFrom(qr: String): String? {
-    val text = qr.trim()
-    Regex("/q/\\d+/(\\d{6,24})").find(text)?.groupValues?.getOrNull(1)?.let { return it }
-    return text.takeIf { it.matches(Regex("\\d{10,24}")) }
-}

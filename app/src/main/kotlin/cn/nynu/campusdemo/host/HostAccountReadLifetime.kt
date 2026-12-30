@@ -1,7 +1,8 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.host
 
 import java.util.function.Consumer
 import java.util.function.Supplier
+import cn.nynu.campusdemo.HostPageRecovery
 
 /** Single UI-thread slot for an already approved account reader; it makes no login decisions. */
 internal class HostAccountReadLifetime<Read : Any>(

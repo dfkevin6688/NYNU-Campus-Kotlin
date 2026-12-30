@@ -48,7 +48,7 @@ import cn.nynu.campusdemo.feature.learning.NativeLearningLinks
 import cn.nynu.campusdemo.common.NativeTasks
 import cn.nynu.campusdemo.designsystem.ServiceTheme
 import cn.nynu.campusdemo.common.identityPrefs
-import cn.nynu.campusdemo.common.renderTasks
+import cn.nynu.campusdemo.feature.learning.renderTasks
 import cn.nynu.campusdemo.core.model.validOwner
 import cn.nynu.campusdemo.feature.learning.activeLearningTerm
 import cn.nynu.campusdemo.core.model.campusDay
@@ -70,6 +70,7 @@ import cn.nynu.campusdemo.feature.learning.manualLearningResult
 import cn.nynu.campusdemo.feature.learning.nativeLearningPick
 import cn.nynu.campusdemo.feature.learning.commitLearningPick
 import cn.nynu.campusdemo.feature.learning.nativeLearningDashboard
+import cn.nynu.campusdemo.host.suppressCampusCloseTransition
 
 internal const val LEARNING_ACCOUNT_DESTINATION = "account"
 
@@ -470,13 +471,14 @@ internal class LearningTaskSession(
         if (!currentLearningIdentity(identity)) return
         val result = received.result
         val data = result.data
-        if (data == null || !result.error.isNullOrBlank() || result.auth) {
+        val resultError = result.error
+        if (data == null || !resultError.isNullOrBlank() || result.auth) {
             val needsLogin = manualLearningNeedsLogin(result)
             if (needsLogin) save(identity) { base -> markManualLearningLoginRequired(base, scope) }
             authenticationMessage = needsLogin
             message = when {
                 needsLogin -> "需要重新完成学习通认证；已保留上次同步结果"
-                !result.error.isNullOrBlank() -> result.error
+                !resultError.isNullOrBlank() -> resultError
                 else -> "学习通暂未返回数据，已保留上次同步结果"
             }
             return
@@ -543,7 +545,7 @@ internal class LearningTaskSession(
                     override fun schoolVault(): LearningVault = error("Not a school sync")
                     override fun clearSchoolPassword() = false
                     override fun syncStage(stage: String) = Unit
-                    override fun syncStep(step: String) { if (current()) progress = step }
+                    override fun syncStep(detail: String) { if (current()) progress = detail }
                     override fun syncAuthenticated(identity: JSONObject?) = Unit
                     override fun showLearningVerification(visible: Boolean) {
                         if (current()) {
@@ -551,8 +553,8 @@ internal class LearningTaskSession(
                             overlay.visibility = if (visible) View.INVISIBLE else View.VISIBLE
                         }
                     }
-                    override fun syncRendererGone(sender: AccountSync, kind: String, error: String) {
-                        if (next.isActive) next.resume(LearningManualReply(error = error))
+                    override fun syncRendererGone(sender: AccountSync, kind: String, message: String) {
+                        if (next.isActive) next.resume(LearningManualReply(error = message))
                     }
                     override fun syncComplete(data: JSONObject?, issue: String?, auth: Boolean) {
                         if (next.isActive) next.resume(LearningManualReply(data, issue, auth))

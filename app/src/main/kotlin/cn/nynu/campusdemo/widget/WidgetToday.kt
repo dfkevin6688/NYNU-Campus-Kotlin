@@ -1,12 +1,15 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.widget
+
+import cn.nynu.campusdemo.widget.WidgetWindow
 
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import cn.nynu.campusdemo.feature.home.DailyPlan
 import cn.nynu.campusdemo.feature.home.remaining
 import cn.nynu.campusdemo.feature.home.lessonMinutes
-import cn.nynu.campusdemo.feature.timetable.conflicts
+import cn.nynu.campusdemo.core.model.conflicts
 import cn.nynu.campusdemo.feature.home.periodLabel
+import cn.nynu.campusdemo.Panel
 
 internal fun courseContent(panel: Panel, plan: DailyPlan, window: WidgetWindow, now: Long): WidgetContent {
     val today = plan.date

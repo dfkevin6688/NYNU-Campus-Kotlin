@@ -9,18 +9,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class MimiPanelCat(val id: String, val name: String, val status: String = "", val description: String = "",
-    val photoKey: String = "", val aliases: String = "")
-
 /** 回执携带的结构化副作用；[MimiPanelReceipt.kind] 仅用于展示，不得参与业务判断。 */
-internal enum class MimiReceiptEffect {
-    /** 公开相册/目击等缓存需要失效并重新读取。 */
-    ArchiveMutation,
-    /** 按 ticket 撤销对应的历史纠错回执。 */
-    RevokeTicket,
-    /** 写入或覆盖本机提交记录（照片投稿、介绍修改、信息纠错）。 */
-    UpsertRecord,
-}
 
 /** 兼容旧版本已持久化/旧构造点传入的中文 kind，只在读取边界映射一次。 */
 internal fun mimiReceiptEffectsForLegacyKind(kind: String): Set<MimiReceiptEffect> = buildSet {
@@ -30,13 +19,6 @@ internal fun mimiReceiptEffectsForLegacyKind(kind: String): Set<MimiReceiptEffec
     if (kind == "撤销纠错") add(MimiReceiptEffect.RevokeTicket)
     if (kind in setOf("照片投稿", "介绍修改", "信息纠错")) add(MimiReceiptEffect.UpsertRecord)
 }
-
-internal data class MimiPanelReceipt(
-    val catName: String, val kind: String, val message: String, val ticket: String = "",
-    val at: Long = System.currentTimeMillis(), val catId: String = "", val photoId: String = "",
-    val publicChanged: Boolean = true, // transient signal from confirmed server response, not display copy
-    val effects: Set<MimiReceiptEffect> = emptySet(),
-)
 
 internal sealed interface MimiNativePanelTarget {
     data object Ranking : MimiNativePanelTarget
@@ -63,8 +45,6 @@ internal fun interface MimiPanelRequest {
     suspend fun execute(operation: String, body: JSONObject): JSONObject
 }
 
-internal val panelCatId = Regex("[A-Za-z0-9_-]{1,64}")
-internal val panelPhotoId = Regex("[a-f0-9]{32}")
 internal val panelTicket = Regex("[A-F0-9]{16}")
 internal val panelVersion = Regex("[a-f0-9]{24}")
 internal const val maxImageData = 6_990_400

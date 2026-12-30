@@ -36,8 +36,6 @@ import androidx.compose.ui.unit.dp
 import cn.nynu.campusdemo.CampusServiceAction
 import cn.nynu.campusdemo.CampusServiceBar
 import cn.nynu.campusdemo.CampusServiceCard
-import cn.nynu.campusdemo.common.DormGroup
-import cn.nynu.campusdemo.common.findDormRooms
 
 /**
  * 宿舍电费原生页（Compose）：授权/就绪 → 刷新/详情，以及原生选房（校区→楼栋→楼层→房间→确认）。

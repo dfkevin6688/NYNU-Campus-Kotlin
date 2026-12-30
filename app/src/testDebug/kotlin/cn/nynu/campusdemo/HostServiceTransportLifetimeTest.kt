@@ -5,6 +5,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.MimiEntryHost
+import cn.nynu.campusdemo.host.HostServiceTransportLifetime
 
 class HostServiceTransportLifetimeTest {
     @Test fun approvedFreshNativeMimiKeepsTheRealTransportStarterDormantUntilExistingHostNeedsIt() {

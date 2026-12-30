@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.widget
 
 import java.time.Instant
 import java.time.LocalDate

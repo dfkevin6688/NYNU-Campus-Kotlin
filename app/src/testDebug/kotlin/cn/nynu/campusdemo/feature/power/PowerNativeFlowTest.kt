@@ -1,6 +1,11 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.common.DormRoom
+import cn.nynu.campusdemo.testing.TEST_NOON
+import cn.nynu.campusdemo.testing.TEST_SETTLING
+import cn.nynu.campusdemo.testing.TEST_EARLY
+import cn.nynu.campusdemo.testing.areasData
+import cn.nynu.campusdemo.testing.readData
+import cn.nynu.campusdemo.testing.loginRequiredData
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit

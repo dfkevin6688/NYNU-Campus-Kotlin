@@ -22,7 +22,7 @@ import cn.nynu.campusdemo.feature.timetable.SyncReply
 import cn.nynu.campusdemo.feature.timetable.withStudyPlan
 import cn.nynu.campusdemo.feature.timetable.agenda
 import cn.nynu.campusdemo.core.model.campusZone
-import cn.nynu.campusdemo.feature.learning.withRules
+import cn.nynu.campusdemo.feature.timetable.withRules
 
 class ScheduleRepositoryTest {
     private val id = UUID.randomUUID().toString()

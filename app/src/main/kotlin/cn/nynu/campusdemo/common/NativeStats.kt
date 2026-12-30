@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 import cn.nynu.campusdemo.CampusNetworkContract
 import cn.nynu.campusdemo.core.network.ClientHeaders
 import cn.nynu.campusdemo.core.network.Http
-import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
+import cn.nynu.campusdemo.common.CatInstallationBinding
 import cn.nynu.campusdemo.services
 
 /**

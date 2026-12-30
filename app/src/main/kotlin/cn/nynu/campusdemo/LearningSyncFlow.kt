@@ -14,6 +14,7 @@ import cn.nynu.campusdemo.feature.learning.HomeworkCourseSelection
 import cn.nynu.campusdemo.feature.learning.HomeworkPortalAssignments
 import cn.nynu.campusdemo.feature.learning.HomeworkPortalCourses
 import cn.nynu.campusdemo.feature.learning.HomeworkReadState
+import androidx.core.net.toUri
 
 /** Chaoxing/learning sync: login state, verification panel, and homework reading. */
 internal class LearningSyncFlow(
@@ -331,7 +332,7 @@ internal class LearningSyncFlow(
     }
 
     private fun open(url: String) {
-        if (!ctx.allowed(Uri.parse(url))) { ctx.finish(null, "学习通链接无效", false); return }
+        if (!ctx.allowed(url.toUri())) { ctx.finish(null, "学习通链接无效", false); return }
         val browser = ctx.web ?: return
         ctx.timers.stopPolling()
         ctx.advanceGeneration()
@@ -475,7 +476,7 @@ internal class LearningSyncFlow(
         } catch (_: Exception) { false }
 
         private fun courseId(entry: JSONObject): String {
-            val u = Uri.parse(entry.optString("url"))
+            val u = (entry.optString("url")).toUri()
             return if (u.isHierarchical) HomeworkCourseKey.project(u.queryParameterNames, u::getQueryParameter) else ""
         }
     }

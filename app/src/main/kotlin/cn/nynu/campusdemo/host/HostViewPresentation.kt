@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.View
 import android.widget.Toast
 import java.util.function.BooleanSupplier
+import androidx.core.net.toUri
 
 /** Local Android presentation only: opens the existing fixed project link or changes the app underlay. */
 internal object HostViewPresentation {
@@ -15,7 +16,7 @@ internal object HostViewPresentation {
         host.runOnUiThread {
             launchProjectLink({ ownsLocalPage.asBoolean }, ActivityNotFoundException::class.java, {
                 host.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dfkevin6688/NYNU-Campus-Kotlin"))
+                    Intent(Intent.ACTION_VIEW, "https://github.com/dfkevin6688/NYNU-Campus-Kotlin".toUri())
                         .addCategory(Intent.CATEGORY_BROWSABLE),
                 )
             }, {

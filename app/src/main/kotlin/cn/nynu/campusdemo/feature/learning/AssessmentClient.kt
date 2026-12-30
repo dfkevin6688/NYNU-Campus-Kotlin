@@ -13,20 +13,11 @@ import cn.nynu.campusdemo.core.network.ClientHeaders
 import cn.nynu.campusdemo.core.network.Http
 import cn.nynu.campusdemo.core.model.AssessmentMeta
 import cn.nynu.campusdemo.core.model.termKey
-import cn.nynu.campusdemo.feature.timetable.Schedule
-import cn.nynu.campusdemo.feature.feedback.feedbackEndpoint
-
-internal fun Schedule.withRules(rules: Map<String, String>): Schedule {
-    if (rules.isEmpty()) return this
-    return copy(rows = rows.map { row ->
-        val method = rules[row.code.lowercase()] ?: return@map row
-        row.copy(method = method, meta = row.meta.copy(note = "考核方式已审核校正"))
-    })
-}
+import cn.nynu.campusdemo.common.campusServiceBase
 
 private fun assessmentRequest(app: Application, term: String, proposal: JSONObject?): JSONObject? {
     val origin = app.getString(R.string.campus_service_origin).trimEnd('/')
-    if (feedbackEndpoint(origin, false) == null || !term.matches(Regex("[0-9]{4}-[12]"))) return null
+    if (campusServiceBase(origin) == null || !term.matches(Regex("[0-9]{4}-[12]"))) return null
     val endpoint = if (proposal == null) "/v1/rules?term=$term" else "/v1/feedback"
     val headers = ClientHeaders.headers(app, mapOf("Content-Type" to "application/json"))
     val connection = Http.openPlain(if (proposal == null) "GET" else "POST", origin + endpoint, 6000, 10000, headers)

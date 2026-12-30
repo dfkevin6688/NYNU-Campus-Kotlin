@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.host
 import cn.nynu.campusdemo.feature.library.LibraryLaunchRoute
 
 internal enum class CompatibilityToolTarget(val module: String) {

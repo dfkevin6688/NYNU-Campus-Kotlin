@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
-import java.util.Locale
 
 private enum class LayerPage { MAIN, CATEGORY, INFO, RESOURCES }
 
@@ -613,9 +612,4 @@ private fun InfoRow(label: String, value: String) {
             modifier = Modifier.padding(start = 16.dp),
         )
     }
-}
-
-internal fun formatPackSize(bytes: Long): String {
-    if (bytes <= 0L) return "未知大小"
-    return String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
 }

@@ -1,25 +1,9 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.common.DormBuilding
-import cn.nynu.campusdemo.common.DormDirectory
-import cn.nynu.campusdemo.common.DormFloor
-import cn.nynu.campusdemo.common.DormRoom
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import org.json.JSONArray
+import cn.nynu.campusdemo.testing.TEST_NOON
+import cn.nynu.campusdemo.testing.areasData
+import cn.nynu.campusdemo.testing.readData
 import org.json.JSONObject
-
-/** 合成时间：2026-12-16 12:00（上海，非结算时段）。 */
-internal val TEST_NOON: Long =
-    ZonedDateTime.of(2026, 12, 16, 12, 0, 0, 0, ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
-
-/** 合成时间：2026-12-16 23:00（上海，官方结算时段）。 */
-internal val TEST_SETTLING: Long =
-    ZonedDateTime.of(2026, 12, 16, 23, 0, 0, 0, ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
-
-/** 合成时间：2026-12-17 02:29（上海，仍在结算时段）。 */
-internal val TEST_EARLY: Long =
-    ZonedDateTime.of(2026, 12, 17, 2, 29, 0, 0, ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
 
 /**
  * 合成目录（非真实学校数据）：
@@ -38,34 +22,6 @@ private const val DIRECTORY_JSON =
 
 private const val STATIC_JSON =
     """{"version":1,"buildings":[{"area":"甲校区","building":"甲2楼","levels":[{"wing":"A","number":1},{"wing":"A","number":2}]}]}"""
-
-internal fun areasData(): JSONObject = JSONObject()
-    .put(
-        "areas",
-        JSONArray()
-            .put(JSONObject().put("id", "1").put("name", "甲校区"))
-            .put(JSONObject().put("id", "2").put("name", "乙校区")),
-    )
-    .put(
-        "buildings",
-        JSONArray()
-            .put(JSONObject().put("areaId", "1").put("buildId", "10").put("compCode", "1").put("title", "甲1楼"))
-            .put(JSONObject().put("areaId", "1").put("buildId", "11").put("compCode", "1").put("title", "甲2楼"))
-            .put(JSONObject().put("areaId", "1").put("buildId", "12").put("compCode", "1").put("title", "甲3楼")),
-    )
-
-internal fun roomsData(vararg rows: Pair<String, String>): JSONObject = JSONObject().put(
-    "rooms",
-    JSONArray().apply {
-        rows.forEach { (id, title) -> put(JSONObject().put("roomId", id).put("title", title)) }
-    },
-)
-
-internal fun readData(power: String, at: Long, roomName: String = ""): JSONObject =
-    JSONObject().put("power", power).put("at", at).put("roomName", roomName)
-
-internal fun loginRequiredData(message: String): JSONObject =
-    JSONObject().put("code", "login_required").put("error", message)
 
 internal class FakeGateway : PowerAuthorizedGateway {
     data class Call(

@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.water
 
 import android.webkit.JavascriptInterface
 import org.junit.Assert.assertEquals
@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import cn.nynu.campusdemo.feature.water.HostIlifeBridge
+import cn.nynu.campusdemo.LegacyServicePageBridge
 
 class HostIlifeBridgeTest {
     @Test fun nativeUtilityRoutesAreNotExposedToTheOldPage() {

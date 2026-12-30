@@ -33,45 +33,29 @@ import cn.nynu.campusdemo.feature.learning.ExamDialog
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.feature.learning.LessonDialog
 import cn.nynu.campusdemo.Mark
-import cn.nynu.campusdemo.common.SlotIdentity
+import cn.nynu.campusdemo.core.model.SlotIdentity
 import cn.nynu.campusdemo.feature.learning.TimetableDialog
-import cn.nynu.campusdemo.common.detailIdentity
-import cn.nynu.campusdemo.common.rebindSelectedSlots
-import cn.nynu.campusdemo.rememberFirstFrameStage
+import cn.nynu.campusdemo.core.model.detailIdentity
+import cn.nynu.campusdemo.core.model.rebindSelectedSlots
+import cn.nynu.campusdemo.startup.rememberFirstFrameStage
 import cn.nynu.campusdemo.serviceRefreshIcon
 import cn.nynu.campusdemo.serviceValue
 import cn.nynu.campusdemo.services
 import cn.nynu.campusdemo.show
 import cn.nynu.campusdemo.core.model.termKey
-import cn.nynu.campusdemo.feature.learning.cachedAssessmentRules
-import cn.nynu.campusdemo.feature.learning.withRules
-
-internal fun weekBadge(weeks: Set<Int>) = when {
-    weeks.isEmpty() -> ""
-    weeks.size == 1 -> "第" + weeks.first() + "周"
-    weeks.all { it % 2 == 1 } -> "单周"
-    weeks.all { it % 2 == 0 } -> "双周"
-    else -> ""
-}
-
-// Merge intersecting intervals for display only. Detail always lists every original record.
-internal fun gridGroups(dayRows: List<Occurrence>): List<List<Occurrence>> {
-    val result = mutableListOf<MutableList<Occurrence>>()
-    var end = 0
-    for (row in dayRows.sortedBy { it.start }) {
-        if (row.start >= end) result.add(mutableListOf())
-        result.last().add(row)
-        end = maxOf(end, row.start + row.length)
-    }
-    return result
-}
 
 internal val timetableExam = Color(0xffcb467b)
 internal val timetableCheck = Color(0xff25ac96)
 
+internal data class TimetableActions(
+    val cachedRules: (String) -> Map<String, String>,
+    val submitCorrection: suspend (String, String, String, String) -> Boolean,
+    val roomAction: (String) -> (() -> Unit)?
+)
+
 @Composable
 internal fun TimetablePage(state: CampusState, now: LocalDateTime, weekly: (Boolean) -> Unit,
-                           sync: () -> Unit, profile: () -> Unit) {
+                           sync: () -> Unit, profile: () -> Unit, actions: TimetableActions) {
     val source = state.schedule ?: return
     val today = now.toLocalDate()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -88,7 +72,7 @@ internal fun TimetablePage(state: CampusState, now: LocalDateTime, weekly: (Bool
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     LaunchedEffect(termId, version) {
-        rules = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cachedAssessmentRules(app, termId) }
+        rules = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { actions.cachedRules(termId) }
     }
     val data = remember(source, rules) { source.withRules(rules) }
     val rawStyle = serviceValue("scheduleStyle")
@@ -218,8 +202,8 @@ internal fun TimetablePage(state: CampusState, now: LocalDateTime, weekly: (Bool
         if (correction.isNotEmpty()) {
             val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current as androidx.lifecycle.ViewModelStoreOwner
             val vm = remember(owner) { androidx.lifecycle.ViewModelProvider(owner)[CorrectionViewModel::class.java] }
-            CourseCorrection(termId, correction, correctionName, vm) { correction = ""; correctionName = "" }
-        } else details?.let { LessonDialog(it, data.rows, { code, name -> correction = code; correctionName = name }) { detailSelection = null } }
+            CourseCorrection(termId, correction, correctionName, vm, actions.submitCorrection) { correction = ""; correctionName = "" }
+        } else details?.let { LessonDialog(it, data.rows, actions.roomAction, { code, name -> correction = code; correctionName = name }) { detailSelection = null } }
     }
 }
 

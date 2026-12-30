@@ -1,9 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.ac
 
 import java.util.concurrent.RejectedExecutionException
 import java.util.function.Consumer
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.compat.HostIrFlow
 
 class HostIrFlowTest {
     private class Fixture {

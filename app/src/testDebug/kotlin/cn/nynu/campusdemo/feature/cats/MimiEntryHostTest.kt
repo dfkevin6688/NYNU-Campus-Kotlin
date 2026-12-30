@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.io.File
 import java.util.function.BooleanSupplier
@@ -6,6 +6,8 @@ import java.util.function.Consumer
 import java.util.function.Supplier
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.HostActivityStartup
+import cn.nynu.campusdemo.HostLocalPageEvents
 
 class MimiEntryHostTest {
     private val scope = MimiEntryHost.Scope("current-fixture",4)

@@ -1,8 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import org.junit.Assert.*
 import org.junit.Test
 import cn.nynu.campusdemo.feature.power.DormPowerBridge
+import cn.nynu.campusdemo.host.HostPageReadReply
 
 class DormPowerBridgeTest {
     @Test fun dormAdmissionIsDelayedToTheUiAndChecksTheLivePageFirst() {

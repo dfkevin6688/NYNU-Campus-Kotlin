@@ -1,5 +1,9 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetPayload
+
+import cn.nynu.campusdemo.widget.widgetWindow
+
 import java.time.Instant
 import java.time.LocalDate
 import org.json.JSONArray

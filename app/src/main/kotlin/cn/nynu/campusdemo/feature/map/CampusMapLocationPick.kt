@@ -49,7 +49,7 @@ internal fun BoxScope.MapLocationPickOverlay(
     val px = state.pickedX
     val py = state.pickedY
     val picked = px != null && py != null && px.isFinite() && py.isFinite()
-    if (picked && px != null && py != null) {
+    if (picked) {
         val display = MapLocationGeometry.displayPoint(px, py, sc.rasterMode, sc.georef)
         val sx = MapCameraMath.screenX(display[0], camera, sc.mapWidth)
         val sy = MapCameraMath.screenY(display[1], camera, sc.height)

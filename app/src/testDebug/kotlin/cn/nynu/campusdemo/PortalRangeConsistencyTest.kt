@@ -1,5 +1,11 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetProjection
+
+import cn.nynu.campusdemo.widget.widgetWindow
+
+import cn.nynu.campusdemo.widget.WidgetAvailability
+
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -18,6 +24,7 @@ import cn.nynu.campusdemo.feature.home.lessonMinutes
 import cn.nynu.campusdemo.feature.home.periodLabel
 import cn.nynu.campusdemo.feature.home.plan
 import cn.nynu.campusdemo.feature.home.remaining
+import cn.nynu.campusdemo.widget.courseContent
 
 /**
  * AND-020：门户生成的“（门户）”精确区间与普通精确区间在首页剩余课程、桌面组件窗口及最终卡片一致；
@@ -71,11 +78,11 @@ class PortalRangeConsistencyTest {
             val s = schedule(listOf(row(time = range)))
             val expected = listOf(
                 // hm, home remaining, home status, widget availability, widget lessons, card title, refresh
-                arrayOf("19:39", 1, "1 分钟后上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "19:40"),
-                arrayOf("19:40", 1, "正在上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "21:10"),
-                arrayOf("20:00", 1, "正在上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "21:10"),
-                arrayOf("21:09", 1, "正在上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "21:10"),
-                arrayOf("21:10", 0, "暂无后续课程", WidgetAvailability.KNOWN_EMPTY, 0, "今日课程已结束", "00:00"),
+                arrayOf<Any>("19:39", 1, "1 分钟后上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "19:40"),
+                arrayOf<Any>("19:40", 1, "正在上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "21:10"),
+                arrayOf<Any>("20:00", 1, "正在上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "21:10"),
+                arrayOf<Any>("21:09", 1, "正在上课", WidgetAvailability.HAS_LESSONS, 1, "晚课门户", "21:10"),
+                arrayOf<Any>("21:10", 0, "暂无后续课程", WidgetAvailability.KNOWN_EMPTY, 0, "今日课程已结束", "00:00"),
             )
             for (e in expected) {
                 val (hm, minutes) = (e[0] as String).split(":").map { it.toInt() }

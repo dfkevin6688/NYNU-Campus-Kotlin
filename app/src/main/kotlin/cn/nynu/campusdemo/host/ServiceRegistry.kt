@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import cn.nynu.campusdemo.feature.library.nativeLibraryLaunch
+import cn.nynu.campusdemo.host.openCampusModule
 
 /**
  * Single typed registry for campus service entry points.

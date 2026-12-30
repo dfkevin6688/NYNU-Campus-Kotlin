@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import cn.nynu.campusdemo.feature.water.waterFavoriteShelf
-import cn.nynu.campusdemo.feature.home.utilityProjection
+import cn.nynu.campusdemo.host.utilityProjection
 
 class WaterFavoriteShelfTest {
     private fun shelf(vararg settings: Pair<String, Any>): JSONArray {

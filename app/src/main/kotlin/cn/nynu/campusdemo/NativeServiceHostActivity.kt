@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.ServiceHostVaults
+
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.net.Uri
@@ -19,12 +21,14 @@ import java.util.function.Predicate
 import java.util.concurrent.Executors
 import org.json.JSONObject
 import cn.nynu.campusdemo.common.CampusWindowTheme
-import cn.nynu.campusdemo.feature.cats.CatInstallationBinding
+import cn.nynu.campusdemo.common.CatInstallationBinding
 import cn.nynu.campusdemo.core.network.ClientHeaders
 import cn.nynu.campusdemo.feature.trajectory.HostTrajectoryRead
 import cn.nynu.campusdemo.core.network.Http
 import cn.nynu.campusdemo.feature.learning.LearningVault
 import cn.nynu.campusdemo.feature.trajectory.TrajectorySync
+import cn.nynu.campusdemo.host.HostMainCallbacks
+import androidx.core.net.toUri
 
 /** The services that start before the local view is mounted. No official request policy here. */
 internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivity<Bridge>(), AccountSync.Host {
@@ -35,8 +39,8 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
         Consumer(TrajectorySync::start), Consumer(TrajectorySync::close),
     )
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         HostActivityStartup.beforeServices(
             BooleanSupplier { nativeHost() },
             Runnable { AccountSync.warmCampusProbe(this) },
@@ -295,7 +299,7 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
         fun openAlipay(link: String?): Boolean {
             if (link == null || link.length > 8192 || !link.startsWith("alipays://")) return false
             return try {
-                val uri = android.net.Uri.parse(link)
+                val uri = link.toUri()
                 val appId = uri.getQueryParameter("appId")
                 val page = uri.getQueryParameter("page")
                 val h5 = uri.getQueryParameter("url")
@@ -303,7 +307,7 @@ internal abstract class NativeServiceHostActivity<Bridge : Any> : HostViewActivi
                 val qr = uri.getQueryParameter("qrcode")
                 fun allowedH5(value: String?): Boolean {
                     if (value == null) return false
-                    val target = android.net.Uri.parse(value)
+                    val target = value.toUri()
                     return "https".equals(target.scheme, ignoreCase = true) &&
                         "h5.qiekj.com".equals(target.host, ignoreCase = true) && target.path == "/skip"
                 }

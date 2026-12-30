@@ -17,7 +17,6 @@ import cn.nynu.campusdemo.feature.timetable.CampusState
 import cn.nynu.campusdemo.feature.timetable.LoginState
 import cn.nynu.campusdemo.common.NativeExit
 import cn.nynu.campusdemo.common.identityPrefs
-import cn.nynu.campusdemo.common.renderTaskDashboard
 import cn.nynu.campusdemo.serviceValue
 import cn.nynu.campusdemo.services
 import cn.nynu.campusdemo.core.model.validOwner

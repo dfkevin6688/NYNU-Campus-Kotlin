@@ -1,10 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.power
 
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import cn.nynu.campusdemo.common.DormChoice
-import cn.nynu.campusdemo.common.DormDirectory
+import cn.nynu.campusdemo.feature.power.DormChoice
+import cn.nynu.campusdemo.feature.power.DormDirectory
 import cn.nynu.campusdemo.feature.power.LegacyDormSelection
 import cn.nynu.campusdemo.feature.power.MeterCache
 import cn.nynu.campusdemo.feature.power.NativeDormBinding

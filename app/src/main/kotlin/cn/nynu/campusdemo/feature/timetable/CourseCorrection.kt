@@ -28,6 +28,7 @@ internal fun CourseCorrection(
     code: String,
     name: String,
     vm: CorrectionViewModel,
+    post: suspend (String, String, String, String) -> Boolean,
     onDismiss: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -91,7 +92,7 @@ internal fun CourseCorrection(
             TextButton(
                 enabled = method != null && !state.busy,
                 onClick = {
-                    method?.let { vm.submit(term, code, it, name) }
+                    method?.let { vm.submit(term, code, it, name, post) }
                 },
             ) {
                 Text(

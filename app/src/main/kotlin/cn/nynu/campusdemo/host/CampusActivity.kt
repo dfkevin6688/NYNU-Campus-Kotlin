@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.startup.StartupSplashGate
+
 import android.content.Context
 import android.os.Bundle
 import android.widget.FrameLayout
@@ -26,6 +28,12 @@ import cn.nynu.campusdemo.feature.learning.LearningForeground
 import cn.nynu.campusdemo.feature.timetable.LoginState
 import cn.nynu.campusdemo.feature.academic.SchoolGateway
 import cn.nynu.campusdemo.designsystem.rememberServiceDarkMode
+import cn.nynu.campusdemo.widget.CAMPUS_SHORTCUT_ACTION
+import cn.nynu.campusdemo.widget.PANEL_ACTION
+import cn.nynu.campusdemo.widget.CampusShortcut
+import cn.nynu.campusdemo.widget.CampusShortcutRoute
+import cn.nynu.campusdemo.widget.parseCampusShortcut
+import cn.nynu.campusdemo.widget.routeCampusShortcut
 
 open class CampusActivity : ComponentActivity() {
     companion object {

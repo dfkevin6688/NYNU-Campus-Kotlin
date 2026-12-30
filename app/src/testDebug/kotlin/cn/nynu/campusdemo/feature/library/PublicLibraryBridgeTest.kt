@@ -1,7 +1,9 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.host.HostPageReadReply
+import cn.nynu.campusdemo.compat.PublicLibraryBridge
 
 class PublicLibraryBridgeTest {
     @Test fun publicCatalogueDispatchKeepsOriginalCallerAndNullableOrExactMaximumPayload() {

@@ -42,9 +42,10 @@ import cn.nynu.campusdemo.designsystem.SceneArtImage
 import cn.nynu.campusdemo.ServiceSyncRecords
 import cn.nynu.campusdemo.WidgetGallery
 import cn.nynu.campusdemo.openService
-import cn.nynu.campusdemo.rememberFirstFramePassed
+import cn.nynu.campusdemo.startup.rememberFirstFramePassed
 import cn.nynu.campusdemo.serviceValue
 import cn.nynu.campusdemo.services
+import androidx.core.net.toUri
 
 internal data class ProfileInfo(
     val name: String,
@@ -435,7 +436,7 @@ private fun ProfileAboutChoices(version: String) {
     SheetHint("Kotlin + Jetpack Compose 原生版。旧 Java / WebView 版本已停止维护。")
     OptionRow(Glyph.book, violet, "在 GitHub 查看项目", "GitHub") {
         linkFailed = runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dfkevin6688/NYNU-Campus-Kotlin")))
+            context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/dfkevin6688/NYNU-Campus-Kotlin".toUri()))
         }.isFailure
     }
     if (linkFailed) SheetHint("没有可用的浏览器")

@@ -1,8 +1,10 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.data.local
 
 import android.content.res.AssetManager
 import org.json.JSONObject
 import org.json.JSONTokener
+import cn.nynu.campusdemo.data.local.BundledCampusDirectories
+import cn.nynu.campusdemo.data.local.parseBundledDirectory
 
 /** Bundled data only. The electricity fallback reads only the dorm directory through its protected boot payload. */
 internal object BundledCampusDirectories {

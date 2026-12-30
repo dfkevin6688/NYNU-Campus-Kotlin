@@ -231,7 +231,7 @@ class MimiUploadExitGateAndReconcileTest {
 
     private fun fileAt(dir: File, name: String, modified: Long, content: Byte = 1): File =
         File(dir, name).apply {
-            parentFile.mkdirs()
+            dir.mkdirs()
             writeBytes(byteArrayOf(content))
             setLastModified(modified)
         }

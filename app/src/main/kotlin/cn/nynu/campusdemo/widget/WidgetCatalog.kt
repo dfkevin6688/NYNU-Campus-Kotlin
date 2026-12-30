@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.appwidget.AppWidgetManager
 import cn.nynu.campusdemo.feature.home.CampusDirectory
 import cn.nynu.campusdemo.feature.home.Scene
+import cn.nynu.campusdemo.widget.CampusShortcut
 
 internal enum class Panel(val key: String, val provider: Class<out CampusWidget>, val title: String,
                          val sizes: String, val detail: String, val route: CampusShortcut, val preview: Int) {

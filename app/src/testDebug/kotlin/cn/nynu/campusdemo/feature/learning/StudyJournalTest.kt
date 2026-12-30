@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.learning
 
 import java.time.LocalDateTime
 import org.json.JSONArray
@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import cn.nynu.campusdemo.feature.learning.JournalFilter
 import cn.nynu.campusdemo.feature.learning.JournalGroup
-import cn.nynu.campusdemo.common.renderTaskDashboard
+import cn.nynu.campusdemo.feature.learning.renderTaskDashboard
 import cn.nynu.campusdemo.core.model.campusZone
 import cn.nynu.campusdemo.feature.learning.studyJournal
 import cn.nynu.campusdemo.feature.home.remaining

@@ -2,6 +2,7 @@ package cn.nynu.campusdemo
 
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.host.HostServiceLayers
 
 class HostServiceLayersTest {
     private class Fixture {

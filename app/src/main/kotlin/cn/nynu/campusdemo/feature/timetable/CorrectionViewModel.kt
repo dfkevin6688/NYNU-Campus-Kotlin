@@ -1,14 +1,12 @@
 package cn.nynu.campusdemo.feature.timetable
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import cn.nynu.campusdemo.feature.learning.postCorrection
 
 internal data class CorrectionState(
     val busy: Boolean = false,
@@ -16,18 +14,19 @@ internal data class CorrectionState(
     val issue: String = ""
 )
 
-internal class CorrectionViewModel(app: Application) : AndroidViewModel(app) {
+internal class CorrectionViewModel : ViewModel() {
     private val _state = MutableStateFlow(CorrectionState())
     val state: StateFlow<CorrectionState> = _state.asStateFlow()
 
-    fun submit(term: String, code: String, method: String, name: String = "") {
+    fun submit(term: String, code: String, method: String, name: String,
+               post: suspend (String, String, String, String) -> Boolean) {
         val current = _state.value
         if (current.busy || current.sent) return
 
         _state.value = current.copy(busy = true, issue = "")
         viewModelScope.launch {
             try {
-                val ok = postCorrection(getApplication<Application>(), term, code, method, name)
+                val ok = post(term, code, method, name)
                 _state.value = _state.value.copy(
                     busy = false,
                     sent = ok,

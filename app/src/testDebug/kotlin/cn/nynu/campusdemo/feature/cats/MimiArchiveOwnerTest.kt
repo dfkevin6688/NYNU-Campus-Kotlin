@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors

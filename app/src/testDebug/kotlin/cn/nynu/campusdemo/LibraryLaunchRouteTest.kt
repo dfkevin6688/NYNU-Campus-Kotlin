@@ -1,5 +1,9 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.CompatibilityToolTarget
+
+import cn.nynu.campusdemo.host.CompatibilityToolLaunch
+
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

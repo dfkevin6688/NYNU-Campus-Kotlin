@@ -3,6 +3,7 @@ package cn.nynu.campusdemo
 import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.feature.cats.HostLegacyGallery
 
 class HostGalleryLibraryReplyTest {
     @Test fun galleryInputDecodesOnlyTheOriginalJpegPrefixAndBoundedImageBytes() {

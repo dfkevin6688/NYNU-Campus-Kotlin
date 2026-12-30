@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.host
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -7,6 +7,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import cn.nynu.campusdemo.feature.power.DormPowerBridge
+import cn.nynu.campusdemo.HostViewPresentation
+import cn.nynu.campusdemo.ReadOnlyWebReply
+import cn.nynu.campusdemo.compat.PublicLibraryBridge
 
 class HostReadFlowIntegrationTest {
     @Test fun mismatchedBusyReplyDoesNotClearTheOwnerAndMatchingReplyDoes() {

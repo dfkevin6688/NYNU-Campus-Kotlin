@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetPayload
+
 import androidx.core.content.edit
 
 import android.app.Application

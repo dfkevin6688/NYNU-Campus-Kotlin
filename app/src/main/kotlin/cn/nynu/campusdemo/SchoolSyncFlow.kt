@@ -14,9 +14,10 @@ import org.json.JSONObject
 import cn.nynu.campusdemo.feature.timetable.SchoolScheduleCalendar
 import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParseException
 import cn.nynu.campusdemo.feature.timetable.SchoolScheduleParser
-import cn.nynu.campusdemo.common.ShapeGate
-import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
-import cn.nynu.campusdemo.feature.academic.standalonePageReader
+import cn.nynu.campusdemo.core.model.ShapeGate
+import cn.nynu.campusdemo.host.WebViewSyncBase
+import cn.nynu.campusdemo.host.standalonePageReader
+import androidx.core.net.toUri
 
 /** School sync: campus/portal entry, CAS credentials, session renewal, and academic reads. */
 internal class SchoolSyncFlow(
@@ -79,13 +80,13 @@ internal class SchoolSyncFlow(
     }
 
     override fun onPageFinished(url: String) {
-        if (isAcademicHome(Uri.parse(url)) && !schoolCasDenied) {
+        if (isAcademicHome(url.toUri()) && !schoolCasDenied) {
             onAcademicHomeReady(url, committed = false)
         } else ctx.schedule(50)
     }
 
     fun onPageCommitVisible(url: String) {
-        if (isAcademicHome(Uri.parse(url))) onAcademicHomeReady(url, committed = true)
+        if (isAcademicHome(url.toUri())) onAcademicHomeReady(url, committed = true)
     }
 
     private fun isAcademicHome(uri: Uri): Boolean =
@@ -184,7 +185,7 @@ internal class SchoolSyncFlow(
     override fun onRendererGone(detail: RenderProcessGoneDetail): String = "教务页面已中断，请重试"
 
     override fun onExpired(browser: WebView, due: Long): Boolean {
-        ctx.events.schoolTransportIssue(browser.url?.let { Uri.parse(it).host }, 0, true)
+        ctx.events.schoolTransportIssue(browser.url?.let { it.toUri().host }, 0, true)
         val issue = "同步超时，请稍后重试"
         ctx.finish(null, issue, false)
         ctx.debug("watchdog expired kind=${ctx.kind}")
@@ -338,7 +339,7 @@ internal class SchoolSyncFlow(
         val browser = ctx.web ?: return
         ctx.debug("campus CAS login")
         campusLoginOpened = true
-        val login = Uri.parse(SyncContext.SCHOOL_LOGIN).buildUpon().appendQueryParameter("service", SCHOOL_CAMPUS_CAS)
+        val login = (SyncContext.SCHOOL_LOGIN).toUri().buildUpon().appendQueryParameter("service", SCHOOL_CAMPUS_CAS)
         if (ctx.explicitCredentials || forceSchoolRenew) login.appendQueryParameter("renew", "true")
         browser.loadUrl(login.build().toString())
     }
@@ -544,7 +545,7 @@ internal class SchoolSyncFlow(
         if (submitting) return
         val browser = ctx.web ?: return
         browser.url?.let { url ->
-            val document = Uri.parse(url)
+            val document = url.toUri()
             val path = document.path
             if (document.scheme == "https" && ctx.allowed(document) && path?.endsWith(SCHOOL_AUTH_LOGIN_SUFFIX) == true)
                 schoolCasSubmission = SchoolCasSubmission(document, current)

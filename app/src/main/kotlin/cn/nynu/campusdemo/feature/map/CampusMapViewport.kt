@@ -80,13 +80,13 @@ internal fun rememberMapViewport(
             val pad = with(density) { 22.dp.toPx() }
             val raster = rasterMode && georef != null
             val focus = selectedBuilding.shape.bounds.expand(if (raster) 48f else 22f)
-            val target = if (raster && georef != null) georef.boundsToRaster(focus) else focus
+            val target = if (raster) georef.boundsToRaster(focus) else focus
             MapCameraMath.fit(target, mapWidth, height, pad, fitTop, fitBottom)
         } else if (selectedPoint != null) {
             val pad = with(density) { 56.dp.toPx() }
             val raster = rasterMode && georef != null
             val focus = MapBounds(selectedPoint.x - 80f, selectedPoint.y - 80f, selectedPoint.x + 80f, selectedPoint.y + 80f)
-            val target = if (raster && georef != null) georef.boundsToRaster(focus) else focus
+            val target = if (raster) georef.boundsToRaster(focus) else focus
             MapCameraMath.fit(target, mapWidth, height, pad, fitTop, fitBottom)
         } else {
             val pad = with(density) { if (rasterMode) 6.dp.toPx() else 18.dp.toPx() }

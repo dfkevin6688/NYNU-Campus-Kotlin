@@ -60,7 +60,7 @@ class LibraryCatalogueUiTest {
     @Composable
     private fun LibraryHarness(fetch: suspend (String, JSONObject) -> JSONObject) {
         val scope = rememberCoroutineScope()
-        val controller = remember(scope) { CatalogueController(scope, null, null, fetch) }
+        val controller = remember(scope) { CatalogueAccess.Guest.controller(scope, { null }, {}) { op, body -> fetch(op, body) } }
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
             CatalogueScreen(controller)
         }

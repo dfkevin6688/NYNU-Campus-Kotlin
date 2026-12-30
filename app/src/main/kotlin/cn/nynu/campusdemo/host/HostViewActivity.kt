@@ -21,6 +21,11 @@ import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 import java.util.function.Supplier
 import cn.nynu.campusdemo.common.CampusWindowTheme
+import cn.nynu.campusdemo.host.HostAccountReadLifetime
+import cn.nynu.campusdemo.host.HostServiceLayers
+import cn.nynu.campusdemo.host.HostServiceTransportLifetime
+import cn.nynu.campusdemo.host.HostMainCallbacks
+import cn.nynu.campusdemo.host.HostPickerCallbacks
 
 /**
  * Owns the app's Android host view lifecycle in both variants. Variant ServiceBase still provides
@@ -134,8 +139,8 @@ internal abstract class HostViewActivity<Bridge : Any> : ServiceBase() {
 
     protected open fun onHostConfigurationChanged() = Unit
 
-    override fun onConfigurationChanged(configuration: Configuration) {
-        super.onConfigurationChanged(configuration)
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
         onHostConfigurationChanged()
         HostLocalPageEvents.systemTheme(screen)
     }
@@ -151,8 +156,8 @@ internal abstract class HostViewActivity<Bridge : Any> : ServiceBase() {
         HostLocalPageEvents.onResume(Supplier { screen }, BooleanSupplier { allowsServiceCallback() })
     }
 
-    override fun onNewIntent(incoming: Intent) =
-        routeSystemIntent(incoming, { super.onNewIntent(it) }, { intent = it }, ::openLocalWidgetIntent)
+    override fun onNewIntent(intent: Intent) =
+        routeSystemIntent(intent, { super.onNewIntent(it) }, { this.intent = it }, ::openLocalWidgetIntent)
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() =

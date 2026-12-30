@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo.feature.map
 
+import cn.nynu.campusdemo.core.model.CampusMapRegion
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.ApplicationInfo

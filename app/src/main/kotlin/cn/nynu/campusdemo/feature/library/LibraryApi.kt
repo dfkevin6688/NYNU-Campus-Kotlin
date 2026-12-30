@@ -15,10 +15,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import cn.nynu.campusdemo.common.AnonymousReadPlan
+import cn.nynu.campusdemo.core.network.AnonymousReadPlan
 import cn.nynu.campusdemo.core.network.Http
 import cn.nynu.campusdemo.core.request.SingleFlight
-import cn.nynu.campusdemo.common.planAnonymousRead
+import cn.nynu.campusdemo.core.network.planAnonymousRead
 
 internal enum class CatalogueRoute(val path: String, val verb: String) {
     Group("/find/homePage/getGroupCode", "POST"),
@@ -44,7 +44,7 @@ internal object CatalogueHttp {
             try {
                 if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("interrupted")
                 val request = Request.Builder().url(plan.url).apply {
-                    for ((key, value) in plan.headers) if (value != null) header(key, value)
+                    for ((key, value) in plan.headers) header(key, value)
                     if (body != null) post(body.toString().toRequestBody("application/json;charset=UTF-8".toMediaType()))
                 }.build()
                 client.newCall(request).execute().use { response ->
@@ -101,7 +101,7 @@ internal object CatalogueHttp {
     private suspend fun awaitCall(plan: AnonymousReadPlan, body: JSONObject?): JSONObject =
         suspendCancellableCoroutine { continuation ->
             val request = Request.Builder().url(plan.url).apply {
-                for ((key, value) in plan.headers) if (value != null) header(key, value)
+                for ((key, value) in plan.headers) header(key, value)
                 if (body != null) post(body.toString().toRequestBody("application/json;charset=UTF-8".toMediaType()))
             }.build()
             val call = client.newCall(request)
@@ -133,8 +133,8 @@ internal object CatalogueHttp {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .cookieJar(object : CookieJar {
-            override fun saveFromResponse(url: HttpUrl, cookieList: List<Cookie>) {
-                for (cookie in cookieList) cookies[cookie.name] = cookie.value
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                for (cookie in cookies) this@CatalogueHttp.cookies[cookie.name] = cookie.value
             }
 
             override fun loadForRequest(url: HttpUrl): List<Cookie> =

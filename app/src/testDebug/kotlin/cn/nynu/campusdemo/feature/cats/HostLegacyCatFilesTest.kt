@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -11,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import cn.nynu.campusdemo.LegacyCatCache
 
 class HostLegacyCatFilesTest {
     @get:Rule val tmp = TemporaryFolder()

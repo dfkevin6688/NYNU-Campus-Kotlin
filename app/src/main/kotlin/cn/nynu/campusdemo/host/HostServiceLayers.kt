@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.host
 
 /** The host's app-owned visual layers only; the official verifier and page policy stay outside this owner. */
 internal class HostServiceLayers<Layer : Any>(

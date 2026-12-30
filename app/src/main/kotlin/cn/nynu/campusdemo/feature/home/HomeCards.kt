@@ -150,9 +150,9 @@ internal fun HomeTile(item: HomeItem, plan: DailyPlan, now: Instant, state: Camp
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(strip.title, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    Info(strip.course.periodLabel(), 1, accent)
+                    Info(requireNotNull(strip.course).periodLabel(), 1, accent)
                 }
-                Info(strip.course.room.ifBlank { "地点待定" }, 1)
+                Info(requireNotNull(strip.course).room.ifBlank { "地点待定" }, 1)
             }
             Tile.Power -> PowerContent(item, state.session.owner, now.toEpochMilli(), accent)
             Tile.Water -> WaterContent(plan.date, tall, accent)

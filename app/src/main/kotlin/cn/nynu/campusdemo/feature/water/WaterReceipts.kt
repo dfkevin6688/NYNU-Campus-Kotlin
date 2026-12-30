@@ -42,28 +42,8 @@ import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import cn.nynu.campusdemo.core.model.campusZone
 import java.util.Locale
-
-private val shanghai = ZoneId.of("Asia/Shanghai")
-
-internal fun waterReceiptGroups(bills: List<WaterBillRow>) = bills.groupBy { row ->
-    if (row.millis > 0) Instant.ofEpochMilli(row.millis).atZone(shanghai).toLocalDate() else null
-}
-
-// Only normalize the known complete provider message; an unknown location stays as reported.
-private val waterLocation = """([东中西]区[1-9][0-9]{0,2}号)楼?([1-9][0-9]?楼[东西南北][1-9][0-9]?)"""
-private val providerReceipt = Regex("""水控/直饮机设备(?:\($waterLocation\)|（$waterLocation）)消费""")
-
-internal fun waterReceiptTitle(raw: String): String {
-    val match = providerReceipt.matchEntire(raw.trim())
-    if (match != null) {
-        val building = match.groups[1]?.value ?: match.groups[3]?.value
-        val machine = match.groups[2]?.value ?: match.groups[4]?.value
-        if (building != null && machine != null) return "${building}楼 · $machine"
-    }
-    return raw.takeUnless { it.isBlank() || it.trim() == "null" } ?: "饮水消费"
-}
 
 @Composable
 internal fun WaterReceiptTile(state: WaterNativeState, modifier: Modifier, onOpen: () -> Unit) {
@@ -87,7 +67,7 @@ internal fun WaterReceiptTile(state: WaterNativeState, modifier: Modifier, onOpe
                 else -> "暂未获取记录"
             }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         } else for (row in recent) {
-            val date = row.millis.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(shanghai) }
+            val date = row.millis.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(campusZone) }
             val time = date?.let { "${it.monthValue}月${it.dayOfMonth}日" }
                 ?: row.time.substringAfterLast(' ').ifBlank { "日期未知" }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -129,7 +109,7 @@ internal fun WaterReceipts(state: WaterNativeState, standalone: Boolean = false,
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .4f
     val drop = if (dark) Color(0xFF82E3E1) else Color(0xFF147B86)
-    val year = LocalDate.now(shanghai).year
+    val year = LocalDate.now(campusZone).year
     val groups = remember(state.bills) { waterReceiptGroups(state.bills) }
     var expanded by remember { mutableStateOf(false) }
     WaterPanel {

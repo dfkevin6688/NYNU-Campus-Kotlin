@@ -28,6 +28,7 @@ import cn.nynu.campusdemo.feature.cats.MimiNativeOperation
 import cn.nynu.campusdemo.feature.cats.MimiNativeProtocol
 import cn.nynu.campusdemo.feature.cats.MimiNativeReply
 import cn.nynu.campusdemo.core.network.RequestFailures
+import androidx.core.net.toUri
 
 /** Existing app-service transport; does not own consent, publication, or Android install policy. */
 @Suppress("DEPRECATION")
@@ -279,7 +280,7 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
                     host.runOnUiThread {
                         try {
                             host.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + host.packageName)))
+                                ("package:" + host.packageName).toUri()))
                         } catch (_: Exception) { }
                     }
                     reply.deliver(id, null, "请在系统设置允许安装更新，返回后再次点击")
@@ -287,8 +288,8 @@ internal class CampusNetwork(private val host: Activity, private val reply: Repl
                 }
                 downloadAndCheck(update)
                 host.runOnUiThread {
-                    val content = Uri.parse("content://" + host.packageName + ".updates/verified-" +
-                        update.optInt("versionCode", 0) + ".apk")
+                    val content = ("content://" + host.packageName + ".updates/verified-" +
+                        update.optInt("versionCode", 0) + ".apk").toUri()
                     try {
                         host.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(content, "application/vnd.android.package-archive")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))

@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -18,10 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.luminance
-import cn.nynu.campusdemo.feature.timetable.Occurrence
+import cn.nynu.campusdemo.core.model.Occurrence
 import cn.nynu.campusdemo.campusServiceScheme
-import cn.nynu.campusdemo.feature.map.mappableRoomTarget
-import cn.nynu.campusdemo.feature.map.openCampusMap
 
 @Composable
 internal fun TimetableDialog(
@@ -64,8 +61,7 @@ private fun SectionLabel(label: String) {
 }
 
 @Composable
-internal fun LessonDialog(rows: List<Occurrence>, all: List<Occurrence>, correct: (String, String) -> Unit, dismiss: () -> Unit) {
-    val context = LocalContext.current
+internal fun LessonDialog(rows: List<Occurrence>, all: List<Occurrence>, roomAction: (String) -> (() -> Unit)?, correct: (String, String) -> Unit, dismiss: () -> Unit) {
     TimetableDialog(
         onDismissRequest = dismiss,
         confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } },
@@ -85,14 +81,14 @@ internal fun LessonDialog(rows: List<Occurrence>, all: List<Occurrence>, correct
                             SectionLabel("第 ${r.week} 周 · 周${"一二三四五六日"[r.day - 1]} · 第 $span 节")
                             if (r.time.isNotBlank()) Text(r.time, style = MaterialTheme.typography.titleMedium)
                             if (r.room.isNotBlank()) {
-                                val roomTarget = mappableRoomTarget(r.room)
+                                val openRoom = roomAction(r.room)
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(r.room, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                     // 线上课/地点待定没有可定位的教室，不显示入口
-                                    if (roomTarget != null) {
+                                    if (openRoom != null) {
                                         TextButton(
-                                            onClick = { context.openCampusMap(roomTarget) },
+                                            onClick = openRoom,
                                             modifier = Modifier.heightIn(min = 48.dp)
                                                 .semantics { contentDescription = "在地图查看${r.room}" },
                                         ) { Text("看地图") }

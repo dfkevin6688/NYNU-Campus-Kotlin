@@ -18,42 +18,6 @@ import java.util.concurrent.Executors
 private const val PAY_CONFIRMED_KEY = "orderPayConfirmed"
 private const val CONFIRMED_WAIT_MESSAGE = "已确认支付，订单状态更新中，请稍后查询"
 
-internal data class ScanProgram(
-    val id: Long,
-    val name: String,
-    val minutes: String,
-    val cents: Int,
-)
-
-internal data class LaundryScanState(
-    val busy: Boolean = false,
-    val message: String = "",
-    val error: String = "",
-    val scanned: Boolean = false,
-    val qrCode: String = "",
-    val deviceLabel: String = "",
-    val originalDeviceName: String = "",
-    val storeName: String = "",
-    val available: Boolean = false,
-    val reason: String = "",
-    val deviceId: String = "",
-    val storeId: String = "",
-    val deviceTypeId: Int = 0,
-    val moduleType: Int = -1,
-    val serviceSubjectId: String = "",
-    val temperatureEnabled: Boolean = false,
-    val requiresSupplies: Boolean = false,
-    val programs: List<ScanProgram> = emptyList(),
-    val selected: Int = -1,
-    val temperature: Int = 1,
-    val orderId: String = "",
-    val orderStatus: Int = -1,
-    val orderTitle: String = "",
-    val awaitingPay: Boolean = false,
-    val awaitingStart: Boolean = false,
-    val checkedPay: Boolean = false,
-)
-
 /**
  * Native U净 scan → device → order → Alipay handoff flow (slice 2/3).
  *

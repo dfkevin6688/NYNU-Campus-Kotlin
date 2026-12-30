@@ -1,6 +1,10 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.common.DormRoom
+import cn.nynu.campusdemo.testing.TEST_NOON
+import cn.nynu.campusdemo.testing.areasData
+import cn.nynu.campusdemo.testing.roomsData
+import cn.nynu.campusdemo.testing.readData
+import cn.nynu.campusdemo.testing.loginRequiredData
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

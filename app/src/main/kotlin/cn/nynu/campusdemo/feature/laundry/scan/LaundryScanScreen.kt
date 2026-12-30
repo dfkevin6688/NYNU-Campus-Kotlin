@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import cn.nynu.campusdemo.feature.laundry.UjingVaultSessionBackend
+import androidx.core.net.toUri
 
 /**
  * Native U净 scan → device/program → order → Alipay handoff panel.
@@ -288,7 +289,7 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
 private fun openAlipayUrl(context: Context, raw: String): Boolean {
     if (raw.length > 8192) return false
     return runCatching {
-        val uri = Uri.parse(raw)
+        val uri = raw.toUri()
         val scheme = uri.scheme?.lowercase().orEmpty()
         val host = uri.host?.lowercase().orEmpty()
         when {

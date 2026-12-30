@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer

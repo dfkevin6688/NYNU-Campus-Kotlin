@@ -82,7 +82,7 @@ internal fun AcademicServiceScreen(
     }
     val schoolState = rememberSaveableStateHolder()
     val roomScroll = rememberLazyListState()
-    var expandedTerms by rememberSaveable(page.topic) { mutableStateOf(arrayListOf<String>()) }
+    var expandedTerms by rememberSaveable(page.topic) { mutableStateOf<List<String>>(arrayListOf()) }
     var placeTermRows by remember(page.topic) { mutableStateOf(true) }
     LaunchedEffect(page.answer) {
         // The room list has a cover and a form before the result header.

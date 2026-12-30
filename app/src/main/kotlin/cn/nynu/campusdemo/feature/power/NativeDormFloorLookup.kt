@@ -4,9 +4,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import cn.nynu.campusdemo.common.DormBuilding
-import cn.nynu.campusdemo.common.DormFloor
-import cn.nynu.campusdemo.common.DormGroup
 
 /** UI-confined, single in-flight room directory read for an explicitly selected, bundled floor. */
 internal class NativeDormFloorLookup<Page : Any>(

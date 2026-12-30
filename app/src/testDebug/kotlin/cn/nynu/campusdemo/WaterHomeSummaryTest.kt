@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import cn.nynu.campusdemo.feature.water.waterHomeSummary
-import cn.nynu.campusdemo.feature.home.utilityProjection
+import cn.nynu.campusdemo.host.utilityProjection
 
 class WaterHomeSummaryTest {
     private fun previews(input: JSONObject) = waterHomeSummary(input).getJSONArray("rows")

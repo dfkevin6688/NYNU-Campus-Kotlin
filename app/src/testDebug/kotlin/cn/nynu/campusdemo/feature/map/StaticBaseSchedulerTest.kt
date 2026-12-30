@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo.feature.map
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -13,6 +14,7 @@ import org.junit.Test
  * Deterministic tests for 2.5D static-base scheduling. Rendering is replaced by a gate-controlled
  * fake driver, so race outcomes do not depend on timing or sleeps.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class StaticBaseSchedulerTest {
     private val emptyOutdoor = OutdoorMap(
         buildings = emptyList(), water = emptyList(), green = emptyList(), sport = emptyList(),

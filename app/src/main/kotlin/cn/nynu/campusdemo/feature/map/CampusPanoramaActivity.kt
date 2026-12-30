@@ -44,10 +44,11 @@ import cn.nynu.campusdemo.CampusServiceEntrance
 import cn.nynu.campusdemo.common.CampusWindowTheme
 import cn.nynu.campusdemo.Mark
 import cn.nynu.campusdemo.designsystem.ServiceTheme
-import cn.nynu.campusdemo.suppressCampusCloseTransition
+import cn.nynu.campusdemo.host.suppressCampusCloseTransition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import androidx.core.net.toUri
 
 /**
  * P2.5 官方在线全景/航拍播放器页（独立全屏 Activity，不打包任何媒体）。
@@ -181,7 +182,7 @@ private fun PanoramaAttempt(
 
     fun openExternally() {
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
         }.onFailure { hint = "未找到可用的系统浏览器" }
     }
 

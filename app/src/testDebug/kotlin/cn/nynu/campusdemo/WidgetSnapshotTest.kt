@@ -1,5 +1,13 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetPayload
+
+import cn.nynu.campusdemo.widget.widgetProjection
+
+import cn.nynu.campusdemo.widget.widgetWindow
+
+import cn.nynu.campusdemo.widget.WidgetAvailability
+
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

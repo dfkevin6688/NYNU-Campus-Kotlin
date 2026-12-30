@@ -21,7 +21,7 @@ import cn.nynu.campusdemo.feature.timetable.ScheduleDecoder
 import cn.nynu.campusdemo.feature.timetable.ScheduleRepository
 import cn.nynu.campusdemo.feature.timetable.SyncReply
 import cn.nynu.campusdemo.testing.TestDispatchers
-import cn.nynu.campusdemo.widgetPayload
+import cn.nynu.campusdemo.widget.widgetPayload
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers

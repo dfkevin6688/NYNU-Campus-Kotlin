@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo.feature.map
 
+import cn.nynu.campusdemo.core.model.CampusMapRegion
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope

@@ -1,6 +1,7 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.widget
 import cn.nynu.campusdemo.feature.timetable.LoginState
 import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.CampusWidget
 
 internal const val CAMPUS_SHORTCUT_ACTION = "cn.nynu.campusdemo.SHORTCUT"
 

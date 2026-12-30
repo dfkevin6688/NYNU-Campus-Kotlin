@@ -318,7 +318,7 @@ internal fun ColumnScope.FitnessGrades(
     }
     val scoreRows = results.entries.sortedByDescending { it.key }
         .mapNotNull { (recordYear, yearResult) -> (yearResult as? FitnessResult.Scores)?.let { recordYear to it } }
-    var expandedYears by rememberSaveable(owner) { mutableStateOf(arrayListOf<Int>()) }
+    var expandedYears by rememberSaveable(owner) { mutableStateOf<List<Int>>(arrayListOf()) }
     val scroll = rememberLazyListState()
     Column(Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f)) {
         if (showingVerification) {

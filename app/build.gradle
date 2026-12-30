@@ -131,7 +131,21 @@ dependencies {
     implementation project(':core:designsystem')
     implementation project(':core:model')
     implementation project(':core:network')
+    implementation project(':core:qr')
     implementation project(':feature:hot')
+    implementation project(':feature:catalogue')
+    implementation project(':feature:library')
+    implementation project(':feature:feedback')
+    implementation project(':feature:timetable')
+    implementation project(':feature:academic')
+    implementation project(':feature:learning')
+    implementation project(':feature:trajectory')
+    implementation project(':feature:power')
+    implementation project(':feature:water')
+    implementation project(':feature:laundry')
+    implementation project(':feature:home')
+    implementation project(':feature:cats')
+    implementation project(':feature:map')
     testDebugImplementation project(':core:testing')
     debugImplementation platform('androidx.compose:compose-bom:2026.09.00')
     debugImplementation 'androidx.activity:activity-compose:1.9.3'
@@ -141,10 +155,6 @@ dependencies {
     debugImplementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
     debugImplementation 'androidx.profileinstaller:profileinstaller:1.4.0'
     debugImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
-    // U净/慧生活共用：本地图片二维码解码（无 CAMERA 权限；仅 debug 原生线）。
-    debugImplementation 'com.google.zxing:core:3.5.3'
-    debugImplementation 'com.journeyapps:zxing-android-embedded:4.3.0'
-    testDebugImplementation 'com.google.zxing:core:3.5.3'
     debugImplementation 'com.squareup.okhttp3:okhttp:4.12.0'
     debugImplementation 'androidx.room:room-runtime:2.8.4'
     debugImplementation 'net.zetetic:sqlcipher-android:4.22.0'

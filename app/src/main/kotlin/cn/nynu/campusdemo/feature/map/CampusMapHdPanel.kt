@@ -301,7 +301,7 @@ internal fun HdManageContent(
             state.phase != HdDownloadPhase.FAILED && state.phase != HdDownloadPhase.PAUSED && !state.checking
         ) {
             Text(
-                state.message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                requireNotNull(state.message), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp), textAlign = TextAlign.Center,
             )
         }

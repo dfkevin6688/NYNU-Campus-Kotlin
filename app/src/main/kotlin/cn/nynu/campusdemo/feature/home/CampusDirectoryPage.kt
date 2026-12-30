@@ -39,7 +39,7 @@ import cn.nynu.campusdemo.designsystem.DirectoryMimiArt
 import cn.nynu.campusdemo.designsystem.DirectoryQuickArt
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
-import cn.nynu.campusdemo.rememberFirstFramePassed
+import cn.nynu.campusdemo.startup.rememberFirstFramePassed
 import cn.nynu.campusdemo.services
 
 private const val roomsIcon = "M5 3H8Q10 3 10 5V8Q10 10 8 10H5Q3 10 3 8V5Q3 3 5 3Z" +

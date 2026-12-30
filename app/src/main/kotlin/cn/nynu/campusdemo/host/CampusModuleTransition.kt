@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.host
 
 import android.app.Activity
 import android.content.Intent

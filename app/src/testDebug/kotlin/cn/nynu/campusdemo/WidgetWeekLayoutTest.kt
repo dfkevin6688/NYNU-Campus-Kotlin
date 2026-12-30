@@ -1,5 +1,19 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetWeekSlot
+
+import cn.nynu.campusdemo.widget.widgetPeriodLabel
+
+import cn.nynu.campusdemo.widget.WIDGET_PERIOD_TEXT_DP
+
+import cn.nynu.campusdemo.widget.WIDGET_PERIOD_WIDTH_DP
+
+import cn.nynu.campusdemo.widget.WIDGET_WEEK_MAX_SLOTS
+
+import cn.nynu.campusdemo.widget.WIDGET_WEEK_OVERFLOW_SLOT
+
+import cn.nynu.campusdemo.widget.WIDGET_WEEK_SLOTS
+
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

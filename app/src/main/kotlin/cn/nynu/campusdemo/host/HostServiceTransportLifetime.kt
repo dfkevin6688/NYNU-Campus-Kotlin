@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.host
 
 /** One transport for the mounted Activity, without creating it just to render an app-local native view. */
 internal class HostServiceTransportLifetime<Client : Any>(private val release: (Client) -> Unit) {

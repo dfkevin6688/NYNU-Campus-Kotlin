@@ -330,7 +330,8 @@ class CampusMapBaseTest {
             val tmp = File(flow.filesDir, "base.zip").apply { writeBytes(payload) }
             assertTrue(flow.store.installValidated(tmp, "2026.12.22", tmp.length(), sha256(payload)).ok)
             val sentinel = File(flow.filesDir, "unrelated-user-data.txt").apply { writeText("keep") }
-            val hdSentinel = File(flow.filesDir, "campus-map/oblique-hd.zip").apply { parentFile.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+            val hdDir = File(flow.filesDir, "campus-map").apply { mkdirs() }
+            val hdSentinel = File(hdDir, "oblique-hd.zip").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
             val c = flow.controller(FakeBaseTransport(HdHttpResponse(404), ByteArray(0)))
             c.removeInstalled()

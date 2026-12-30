@@ -1,5 +1,9 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetPayload
+
+import cn.nynu.campusdemo.widget.widgetWindow
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -15,6 +19,12 @@ import cn.nynu.campusdemo.feature.home.courseCountdown
 import cn.nynu.campusdemo.feature.home.plan
 import cn.nynu.campusdemo.feature.home.description
 import cn.nynu.campusdemo.feature.home.strip
+import cn.nynu.campusdemo.widget.PANEL_ACTION
+import cn.nynu.campusdemo.widget.parseCampusShortcut
+import cn.nynu.campusdemo.widget.courseContent
+import cn.nynu.campusdemo.widget.taskContent
+import cn.nynu.campusdemo.widget.waterContent
+import cn.nynu.campusdemo.widget.laundryContent
 
 class HomeWidgetRegressionTest {
     private val day = LocalDate.of(2026,9,7)

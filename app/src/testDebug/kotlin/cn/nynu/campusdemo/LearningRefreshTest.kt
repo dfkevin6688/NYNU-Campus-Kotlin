@@ -12,7 +12,7 @@ import org.junit.Test
 import cn.nynu.campusdemo.feature.learning.LearningPlan
 import cn.nynu.campusdemo.feature.learning.LearningReader
 import cn.nynu.campusdemo.feature.learning.LearningWindow
-import cn.nynu.campusdemo.common.renderTasks
+import cn.nynu.campusdemo.feature.learning.renderTasks
 import cn.nynu.campusdemo.feature.learning.learningPlan
 import cn.nynu.campusdemo.feature.learning.runLearningRefresh
 import cn.nynu.campusdemo.feature.learning.projectLearningTasks

@@ -12,6 +12,7 @@ import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 import java.util.function.Predicate
 import java.util.function.Supplier
+import cn.nynu.campusdemo.host.HostPickerCallbacks
 
 /** Local Chrome UI only; the host retains its approved-page checks and platform grant creation. */
 internal object HostBrowserUi {

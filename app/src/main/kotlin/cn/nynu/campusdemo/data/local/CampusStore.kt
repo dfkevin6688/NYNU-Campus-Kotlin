@@ -26,9 +26,19 @@ internal data class Term(
     val owner: String, val term: String, val synced: Long, val coverage: Int, val count: Int, val slots: String
 )
 
+internal data class StoredOccurrence(
+    val week: Int, val day: Int, val start: Int, val length: Int,
+    val name: String, val room: String, val time: String,
+    val method: String = "", val badge: String = "", val teacher: String = "", val code: String = "",
+    @androidx.room.Embedded(prefix = "meta_") val meta: cn.nynu.campusdemo.core.model.AssessmentMeta = cn.nynu.campusdemo.core.model.AssessmentMeta()
+)
+
+private fun StoredOccurrence.domain() = Occurrence(week, day, start, length, name, room, time, method, badge, teacher, code, meta)
+private fun Occurrence.stored() = StoredOccurrence(week, day, start, length, name, room, time, method, badge, teacher, code, meta)
+
 @Entity(tableName = "lessons", primaryKeys = ["owner", "term", "ordinal"])
 internal data class LessonRecord(
-    val owner: String, val term: String, val ordinal: Int, @Embedded val row: Occurrence
+    val owner: String, val term: String, val ordinal: Int, @Embedded val row: StoredOccurrence
 )
 
 @Entity(tableName = "academics", primaryKeys = ["owner", "topic"])
@@ -113,10 +123,11 @@ internal interface ScheduleStore {
     suspend fun setWeekly(value: Boolean)
 }
 
-internal class RoomStore(private val app: Context) : ScheduleStore {
+internal class RoomStore(private val app: Context,
+                         private val openDb: (Context) -> CampusDb = CampusDb.Companion::get) : ScheduleStore {
     private suspend fun <T> transact(block: suspend CampusDao.() -> T): T =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val db = CampusDb.get(app)
+            val db = openDb(app)
             db.withTransaction { db.campus().block() }
         }
 
@@ -132,7 +143,7 @@ internal class RoomStore(private val app: Context) : ScheduleStore {
     override suspend fun cached(owner: String): Schedule? = transact {
         require(validOwner(owner) && session()?.owner == owner)
         val t = latest(owner) ?: return@transact null
-        val rows = rows(owner, t.term).map { it.row }
+        val rows = rows(owner, t.term).map { it.row.domain() }
         val covered = (1..24).filterTo(mutableSetOf()) { t.coverage and (1 shl it) != 0 }
         require(rows.size == t.count && rows.isNotEmpty() && rows.all {
             it.week in covered && it.day in 1..7 && it.start in 1..24 && it.length in 1..(25 - it.start) &&
@@ -152,7 +163,7 @@ internal class RoomStore(private val app: Context) : ScheduleStore {
             val mask = schedule.covered.fold(0) { bits, w -> bits or (1 shl w) }
             save(Term(owner, term, schedule.synced.toEpochMilli(), mask, schedule.rows.size, schedule.slots.joinToString("|")))
             dropRows(owner, term)
-            insert(schedule.rows.mapIndexed { i, row -> LessonRecord(owner, term, i, row) })
+            insert(schedule.rows.mapIndexed { i, row -> LessonRecord(owner, term, i, row.stored()) })
         }
     }
 

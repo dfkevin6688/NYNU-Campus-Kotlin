@@ -9,11 +9,10 @@ import java.net.URL
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import cn.nynu.campusdemo.common.AnonymousReadPlan
+import cn.nynu.campusdemo.core.network.AnonymousReadPlan
 import cn.nynu.campusdemo.feature.library.CatalogueHttp
 import cn.nynu.campusdemo.feature.library.CatalogueRoute
-import cn.nynu.campusdemo.common.planAnonymousRead
-import cn.nynu.campusdemo.feature.library.validPublicCachePage
+import cn.nynu.campusdemo.core.network.planAnonymousRead
 
 class AnonymousCatalogueTest {
     private class FakeConnection : HttpURLConnection(URL("https://synthetic.example.invalid/fixture")) {
@@ -76,20 +75,5 @@ class AnonymousCatalogueTest {
             }
         }
         assertEquals(1, searchAttempts)
-    }
-
-    @Test fun emptyCacheIsOnlyConfirmedFirstPage() {
-        assertTrue(validPublicCachePage(page = 1, rows = 0, total = 0, more = false))
-        assertFalse(validPublicCachePage(page = 2, rows = 0, total = 0, more = false))
-        assertFalse(validPublicCachePage(page = 1, rows = 0, total = 1, more = false))
-        assertFalse(validPublicCachePage(page = 1, rows = 0, total = 0, more = true))
-    }
-
-    @Test fun cacheMayRestoreRetainedTailAndNeverTreatPartialMalformedPageAsFull() {
-        assertTrue(validPublicCachePage(page = 1, rows = 10, total = 10, more = true))
-        assertTrue(validPublicCachePage(page = 2, rows = 10, total = 10, more = false))
-        assertTrue(validPublicCachePage(page = 3, rows = 27, total = 27, more = false))
-        assertFalse(validPublicCachePage(page = 3, rows = 19, total = 19, more = false))
-        assertFalse(validPublicCachePage(page = 2, rows = 19, total = 19, more = true))
     }
 }

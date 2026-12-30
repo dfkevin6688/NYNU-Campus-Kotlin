@@ -263,7 +263,7 @@ private fun StagedNavigationBlock(
                         }
                     } else if (state.navPromptDistanceM != null) {
                         Text(
-                            "距入口约 ${state.navPromptDistanceM.toInt().coerceAtLeast(0)} 米；走近后会询问“是否已进入”，不会自动切换。",
+                            "距入口约 ${requireNotNull(state.navPromptDistanceM).toInt().coerceAtLeast(0)} 米；走近后会询问“是否已进入”，不会自动切换。",
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                         )
                     } else {

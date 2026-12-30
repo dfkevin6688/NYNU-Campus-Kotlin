@@ -12,8 +12,9 @@ import cn.nynu.campusdemo.feature.academic.Academic
 import cn.nynu.campusdemo.feature.academic.AcademicPage
 import cn.nynu.campusdemo.ScheduleStore
 import cn.nynu.campusdemo.Session
-import cn.nynu.campusdemo.common.keepKnownLessonDetails
+import cn.nynu.campusdemo.core.model.keepKnownLessonDetails
 import cn.nynu.campusdemo.feature.academic.parsePlan
+import cn.nynu.campusdemo.feature.academic.StudyPlan
 
 internal enum class LoginState { Restoring, SignedOut, SignedIn, ReadFailure, Expired }
 internal enum class CampusRecovery { None, RetryLogout, RetryRestore }
@@ -155,3 +156,6 @@ internal class ScheduleRepository(
     suspend fun weekly(value: Boolean) = store.setWeekly(value)
     suspend fun logout() = store.logout()
 }
+
+/** Host adapter: never feed reference-cohort courses into this schedule. */
+internal fun Schedule.withStudyPlan(plan: StudyPlan, planSynced: Long) = withPlanCourses(plan.courses, planSynced)

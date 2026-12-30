@@ -10,7 +10,7 @@ import cn.nynu.campusdemo.feature.learning.JournalFilter
 import cn.nynu.campusdemo.feature.learning.JournalGroup
 import cn.nynu.campusdemo.feature.laundry.laundryOrder
 import cn.nynu.campusdemo.feature.home.washerCountdown
-import cn.nynu.campusdemo.feature.home.activeWasherUntil
+import cn.nynu.campusdemo.feature.laundry.activeWasherUntil
 import cn.nynu.campusdemo.feature.home.homeWaterTotals
 import cn.nynu.campusdemo.feature.home.homeTaskSummary
 import cn.nynu.campusdemo.core.model.campusZone

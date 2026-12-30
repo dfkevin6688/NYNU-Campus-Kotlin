@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.campusTimetableActions
+
 import androidx.core.net.toUri
 
 import androidx.activity.compose.BackHandler
@@ -47,6 +49,7 @@ import cn.nynu.campusdemo.feature.academic.fitnessCampusReadBlock
 import cn.nynu.campusdemo.feature.map.openCampusMap
 import cn.nynu.campusdemo.core.model.campusZone
 import cn.nynu.campusdemo.feature.learning.rememberLocalLearningDashboard
+import cn.nynu.campusdemo.widget.CampusShortcut
 
 internal enum class Destination(val title: String, val path: String) {
     Home("首页", Glyph.home), Schedule("课表", Glyph.grid), Campus("校园", Glyph.book),
@@ -216,7 +219,8 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
                         }, service = service)
                     Destination.Schedule -> if (state.schedule != null && state.schedule.weekAt(now.atZone(campusZone).toLocalDate()) != null)
                         TimetablePage(state, now.atZone(campusZone).toLocalDateTime(), vm::setWeekly,
-                            sync = { vm.sync(gateway, state.session.owner, "", false) }, profile = { go(Destination.Me) })
+                            sync = { vm.sync(gateway, state.session.owner, "", false) }, profile = { go(Destination.Me) },
+                            actions = campusTimetableActions(context))
                     else CampusScreen(state, vm, gateway, dark, profile = false)
                     Destination.Me -> CampusScreen(state, vm, gateway, dark, profile = true, edit = configure,
                         allowHomeEdit = closeTimetable == null, showSchoolAccount = showSchoolAccount,

@@ -297,7 +297,7 @@ internal fun MapCameraEffects(
                 lastLod = lodActive
                 mapPerfLog(context, "residentialLod raster active=$lodActive regionLod=$forced region=${lodRegion.buildingCount} buildings")
             }
-            if (lodActive && rasterRegion != null) {
+            if (lodActive) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastLodTrimAt > 1500L) {
                     lastLodTrimAt = now
@@ -322,7 +322,7 @@ internal fun MapCameraEffects(
             var suppressed = 0
             val drop = if (plan.zoom <= 16) 2 else 1
             for (key in plan.keys) {
-                if (lodActive && rasterRegion != null &&
+                if (lodActive &&
                     isObliqueTileWhollyResidential(obliqueLoader.tileWorldBounds(key), rasterRegion)
                 ) {
                     suppressed++
@@ -337,7 +337,7 @@ internal fun MapCameraEffects(
             val ring = obliqueLoader.plan(cam, mapWidth, height, overscan = 0.30f)?.keys
                 ?.filter { it !in plan.keys && obliqueLoader.cached(it) == null }
                 ?.filter { key ->
-                    !(lodActive && rasterRegion != null &&
+                    !(lodActive &&
                         isObliqueTileWhollyResidential(obliqueLoader.tileWorldBounds(key), rasterRegion))
                 }
                 ?.sortedBy(::distance)
@@ -357,7 +357,7 @@ internal fun MapCameraEffects(
             }
             val aheadKeys = ahead.filter { obliqueLoader.cached(it) == null }
                 .filter { key ->
-                    !(lodActive && rasterRegion != null &&
+                    !(lodActive &&
                         isObliqueTileWhollyResidential(obliqueLoader.tileWorldBounds(key), rasterRegion))
                 }
                 .distinct()

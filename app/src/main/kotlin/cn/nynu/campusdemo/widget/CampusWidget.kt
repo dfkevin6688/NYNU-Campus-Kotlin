@@ -1,5 +1,9 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.widget.widgetProjection
+
+import cn.nynu.campusdemo.widget.widgetWindow
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -27,6 +31,10 @@ import cn.nynu.campusdemo.common.identityPrefs
 import cn.nynu.campusdemo.core.model.validOwner
 import cn.nynu.campusdemo.core.model.campusZone
 import cn.nynu.campusdemo.feature.home.plan
+import cn.nynu.campusdemo.widget.CampusShortcut
+import cn.nynu.campusdemo.widget.courseContent
+import cn.nynu.campusdemo.widget.WidgetContent
+import cn.nynu.campusdemo.widget.lifeContent
 
 /** AppWidgetManager can throw for one id; still hide the other installed views. */
 internal fun revokeWidgetViews(ids: List<Int>, update: (Int) -> Unit): Boolean {

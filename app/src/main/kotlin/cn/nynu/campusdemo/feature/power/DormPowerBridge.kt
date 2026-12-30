@@ -2,7 +2,7 @@ package cn.nynu.campusdemo.feature.power
 
 import java.util.function.BooleanSupplier
 import org.json.JSONObject
-import cn.nynu.campusdemo.HostPageReadReply
+import cn.nynu.campusdemo.host.HostPageReadReply
 import cn.nynu.campusdemo.ReadOnlyWebReply
 
 /** App-local dorm electricity admission, request ownership and responses only. */

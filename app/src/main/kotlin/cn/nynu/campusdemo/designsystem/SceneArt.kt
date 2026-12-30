@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo.designsystem
 
 import android.content.Context
+import cn.nynu.campusdemo.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -131,4 +132,19 @@ internal fun SceneArtImage(
             Image(bitmap, contentDescription, Modifier.fillMaxSize(), contentScale = contentScale, alignment = alignment)
         }
     }
+}
+
+internal fun Scene.art(dark: Boolean): Int = when (this) {
+    Scene.Lake -> if (dark) R.drawable.xizi_lake_night else R.drawable.xizi_lake
+    Scene.Hall -> if (dark) R.drawable.yifu_hall_night else R.drawable.yifu_hall
+    Scene.Library -> if (dark) R.drawable.west_library_night else R.drawable.west_library
+    Scene.Gate -> if (dark) R.drawable.south_gate_night else R.drawable.south_gate
+    Scene.Yangzi -> if (dark) R.drawable.yangzi_night else R.drawable.yangzi
+    Scene.Sakura -> if (dark) R.drawable.sakura_night else R.drawable.sakura
+    Scene.Motto -> if (dark) R.drawable.motto_stone_night else R.drawable.motto_stone
+    Scene.Arts -> if (dark) R.drawable.arts_hall_night else R.drawable.arts_hall
+    Scene.ZhangHeng -> if (dark) R.drawable.zhang_heng_night else R.drawable.zhang_heng
+    Scene.Dining -> if (dark) R.drawable.west_dining_night else R.drawable.west_dining
+    Scene.Snow -> if (dark) R.drawable.lake_snow_night else R.drawable.lake_snow
+    Scene.Sunset -> if (dark) R.drawable.library_sunset_night else R.drawable.library_sunset
 }

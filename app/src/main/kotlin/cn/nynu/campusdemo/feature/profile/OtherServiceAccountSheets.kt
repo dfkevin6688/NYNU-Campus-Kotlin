@@ -183,13 +183,12 @@ private enum class UjingConfirm { Logout, Relogin }
 // ---------------------------------------------------------------- 慧生活喝水
 
 private fun readWaterAccount(context: Context): Pair<String, Boolean> {
-    @Suppress("UNCHECKED_CAST")
-    val raw = runCatching { LearningVault(context.applicationContext, "ilife").read() }.getOrNull()
-    val pair = (raw as? Array<String?>) ?: return "" to false
+    val pair = runCatching { LearningVault(context.applicationContext, "ilife").read() }.getOrNull()
+        ?: return "" to false
     return try {
         pair.getOrNull(0).orEmpty() to !pair.getOrNull(1).isNullOrEmpty()
     } finally {
-        pair.fill(null)
+        java.util.Arrays.fill(pair, null)
     }
 }
 

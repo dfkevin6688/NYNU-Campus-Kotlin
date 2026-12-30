@@ -19,9 +19,8 @@ import cn.nynu.campusdemo.feature.power.PowerNativeState
 import cn.nynu.campusdemo.feature.power.PowerOfficialReadHost
 import cn.nynu.campusdemo.feature.power.powerHomeSummary
 import kotlinx.coroutines.*
-import cn.nynu.campusdemo.BundledCampusDirectories
+import cn.nynu.campusdemo.data.local.BundledCampusDirectories
 import cn.nynu.campusdemo.CampusActivity
-import cn.nynu.campusdemo.common.DormDirectory
 import cn.nynu.campusdemo.feature.learning.LearningVault
 import cn.nynu.campusdemo.common.NativeExit
 import cn.nynu.campusdemo.common.identityPrefs
@@ -242,10 +241,11 @@ internal class PowerServiceHost(private val bridge: Bridge) {
             if (!powerNativeCurrent(owner, scope, revision)) false
             else {
                 val prefs = bridge.services()
-                if (completed && next.binding != null) {
+                val binding = next.binding
+                if (completed && binding != null) {
                     val base = entry.first.removeSuffix(".summary")
                     prefs.edit().putLong("$base.failedAtSelection",
-                        if (next.issue.isNullOrBlank()) 0L else next.binding.selectedAt).apply()
+                        if (next.issue.isNullOrBlank()) 0L else binding.selectedAt).apply()
                 }
                 if (prefs.getString(entry.first, null) != entry.second) {
                     prefs.edit().putString(entry.first, entry.second).apply()

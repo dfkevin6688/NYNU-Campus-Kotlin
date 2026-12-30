@@ -16,23 +16,13 @@ import java.io.IOException
 import java.util.function.BiConsumer
 import org.json.JSONException
 import org.json.JSONObject
-import cn.nynu.campusdemo.feature.learning.LearningVault
-import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
-
-// The service host passes the existing Activity and school vault separately.
-internal class TrajectorySync @Throws(IOException::class) constructor(
-    host: Activity, root: FrameLayout, schoolVault: LearningVault?, account: String, completion: BiConsumer<String?, String?>,
-) {
-    private val reader = TrajectoryReader(host, root, schoolVault, account, completion)
-    fun start() = reader.start()
-    fun close() = reader.close()
-}
+import cn.nynu.campusdemo.host.WebViewSyncBase
 
 /** Reads the user's portal timeline, preferring the existing account-bound trajectory API. */
-internal class TrajectoryReader @Throws(IOException::class) constructor(
+internal open class HostTrajectoryPageReader @Throws(IOException::class) constructor(
     host: Activity,
     root: FrameLayout,
-    private val school: LearningVault?,
+    private val readLogin: () -> Array<String>?,
     private val account: String,
     private val completion: BiConsumer<String?, String?>
 ) : WebViewSyncBase<Activity>(host, root) {
@@ -108,7 +98,7 @@ internal class TrajectoryReader @Throws(IOException::class) constructor(
             return
         }
         loginGeneration = currentGeneration
-        val saved = school?.takeIf { it.status() and 2 != 0 }?.read()
+        val saved = readLogin()
         if (saved == null) {
             finish(null, "请在「我的」保存校园密码并开启自动续登")
             return
@@ -202,13 +192,4 @@ internal class TrajectoryReader @Throws(IOException::class) constructor(
             return allowed(target) && target.host == "ehall.nynu.edu.cn"
         }
     }
-}
-
-internal enum class TimelineDecision { Mismatch, Rows, Empty, Retry }
-
-internal fun trajectoryApiDecision(rows: String?, mismatch: Boolean): TimelineDecision = when {
-    mismatch -> TimelineDecision.Mismatch
-    rows == null -> TimelineDecision.Retry
-    rows == "[]" -> TimelineDecision.Empty
-    else -> TimelineDecision.Rows
 }

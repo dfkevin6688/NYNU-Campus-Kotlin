@@ -4,36 +4,22 @@ import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import cn.nynu.campusdemo.common.DormChoice
-import cn.nynu.campusdemo.common.DormDirectory
-import cn.nynu.campusdemo.common.DormFloor
-import cn.nynu.campusdemo.common.DormGroup
+import cn.nynu.campusdemo.feature.power.DormChoice
+import cn.nynu.campusdemo.feature.power.DormDirectory
+import cn.nynu.campusdemo.feature.power.DormFloor
 import cn.nynu.campusdemo.feature.power.DormMeter
-import cn.nynu.campusdemo.common.DormRoom
-import cn.nynu.campusdemo.common.DormStep
-import cn.nynu.campusdemo.common.dormFloor
-import cn.nynu.campusdemo.common.findDormRooms
-import cn.nynu.campusdemo.common.groupDormRooms
-import cn.nynu.campusdemo.common.pickArea
-import cn.nynu.campusdemo.common.pickBuilding
-import cn.nynu.campusdemo.common.pickDormFloor
-import cn.nynu.campusdemo.common.pickRoom
-import cn.nynu.campusdemo.common.previousDormStep
+import cn.nynu.campusdemo.feature.power.DormStep
+import cn.nynu.campusdemo.feature.power.pickArea
+import cn.nynu.campusdemo.feature.power.pickBuilding
+import cn.nynu.campusdemo.feature.power.pickDormFloor
+import cn.nynu.campusdemo.feature.power.pickRoom
+import cn.nynu.campusdemo.feature.power.previousDormStep
 
 class DormDirectoryTest {
     private val asset = """
         |{"areas":[{"id":"1","name":"A"},{"id":"2","name":"B"}],"buildings":[{"areaId":"1","buildId":"11","title":"Same"},{"areaId":"2","buildId":"11","title":"Same"},{"areaId":"2","buildId":"22","title":"Missing"}],"rooms":{"1:11":[{"roomId":"108","title":"XＡ—１０８ 室"},{"roomId":"204","title":"X-204"},{"roomId":"555","title":"总表"}],"2:11":[{"roomId":"9","title":"X11-101"}]}}
         """.trimMargin()
     private val catalog = checkNotNull(DormDirectory.parse(asset))
-
-    @Test fun locationRulesCoverFullwidthWingAndUnknownInsteadOfInventingFloor() {
-        assertEquals(DormFloor("A", 1), dormFloor("XＡ—１０８ 室"))
-        assertEquals(DormFloor("B", 1), dormFloor("X08B-01"))
-        assertEquals(DormFloor("A", 1), dormFloor("A101"))
-        assertEquals(DormFloor("", 1), dormFloor("101 房"))
-        assertEquals(DormFloor("", null), dormFloor("001"))
-        assertEquals(DormFloor("", null), dormFloor("总表"))
-    }
 
     @Test fun hierarchyRejectsCrossAreaCrossFloorAndPrematureChoice() {
         val areas = DormStep.Areas
@@ -56,16 +42,6 @@ class DormDirectoryTest {
         assertNull(catalog.pickRoom(missing, "9"))
         assertEquals(area, catalog.previousDormStep(missing))
         assertEquals(DormStep.Areas, catalog.previousDormStep(area))
-    }
-
-    @Test fun naturalOrderAndSearchShowAccurateLimitAndUnicodeMatches() {
-        val group = groupDormRooms(listOf(DormRoom("2", "A-101 房"), DormRoom("1", "A-１０１ 室"),
-            DormRoom("3", "A-109"), DormRoom("4", "A-102"))).single()
-        assertEquals(listOf("2", "1", "4", "3"), group.rooms.map { it.id })
-        assertEquals(2, findDormRooms(group, "ａ-１０１").total)
-        val results = findDormRooms(DormGroup(DormFloor("", 1), List(30) { DormRoom("$it", "Room $it") }), "ROOM")
-        assertEquals(30, results.total)
-        assertEquals(24, results.visible.size)
     }
 
     @Test fun sharedAssetMatchesLegacyCatalogueWithoutCopyingRoomTable() {

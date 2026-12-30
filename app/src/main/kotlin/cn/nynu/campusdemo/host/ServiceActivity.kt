@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.ownsServiceEpoch
+
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
@@ -38,6 +40,7 @@ import cn.nynu.campusdemo.feature.water.waterDaily
 import cn.nynu.campusdemo.core.model.campusZone
 import cn.nynu.campusdemo.feature.library.nativeLibraryLaunch
 import cn.nynu.campusdemo.core.model.validOwner
+import cn.nynu.campusdemo.host.suppressCampusCloseTransition
 
 private const val SERVICE_ENTRY_URL = "file:///android_asset/index.html"
 
@@ -177,8 +180,8 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     override fun readDailyWaterSpend(session: String): JSONObject =
         waterDaily(java.time.LocalDate.now(campusZone)) { page -> IlifeReadApi.live.bills(session, page) }
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         if (campusServiceSurface(module) != CampusServiceSurface.FEATURE) { finish(); return }
         val service = descriptor ?: run { finish(); return }
         val command = intent.getStringExtra("command").orEmpty()

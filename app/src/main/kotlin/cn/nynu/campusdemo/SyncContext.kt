@@ -1,5 +1,9 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.VerificationPanel
+
+import cn.nynu.campusdemo.host.AccountSyncTimers
+
 import android.app.Activity
 import android.net.Uri
 import android.os.Handler
@@ -11,7 +15,7 @@ import java.util.function.BooleanSupplier
 import org.json.JSONObject
 import cn.nynu.campusdemo.feature.learning.LEARNING_IDENTITY_LEASE
 import cn.nynu.campusdemo.feature.learning.LEARNING_PRINCIPAL
-import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
+import cn.nynu.campusdemo.host.WebViewSyncBase
 import cn.nynu.campusdemo.feature.learning.learningSavedOwnerAllowed
 
 /**

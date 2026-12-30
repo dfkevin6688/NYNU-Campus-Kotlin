@@ -40,7 +40,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.nynu.campusdemo.feature.map.CampusMapActivity
+import cn.nynu.campusdemo.host.rememberMimiMapPicker
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -242,31 +242,18 @@ internal fun PanelBatchUpload(
         )
     }
 
-    val mapPickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val data = result.data
-            val lat = data?.getDoubleExtra(CampusMapActivity.RESULT_LAT, Double.NaN)
-            val lon = data?.getDoubleExtra(CampusMapActivity.RESULT_LON, Double.NaN)
-            if (lat != null && lon != null && lat.isFinite() && lon.isFinite()) {
-                var gps = MimiUploadGps.read(lat, lon, MAP_PICK_ACCURACY_METERS)
-                if (gps != null) {
-                    batchLocation = gps
-                    pickedOnMap = true
-                        locationMessage = ""
-                }
-            }
+    val mapPicker = rememberMimiMapPicker { lat, lon ->
+        val gps = MimiUploadGps.read(lat, lon, MAP_PICK_ACCURACY_METERS)
+        if (gps != null) {
+            batchLocation = gps
+            pickedOnMap = true
+            locationMessage = ""
         }
     }
 
     fun openMapPicker() {
         val initial = batchLocation ?: photos.firstNotNullOfOrNull { it.capture.gps }
-        val intent = Intent(context, CampusMapActivity::class.java)
-            .putExtra(CampusMapActivity.EXTRA_PICK_LOCATION, true)
-        if (initial != null) {
-            intent.putExtra(CampusMapActivity.EXTRA_PICK_LAT, initial.latitude)
-            intent.putExtra(CampusMapActivity.EXTRA_PICK_LON, initial.longitude)
-        }
-        runCatching { mapPickLauncher.launch(intent) }
+        mapPicker(initial?.let { it.latitude to it.longitude })
     }
 
     fun chooseBatchCaptureTime() {
@@ -464,7 +451,7 @@ internal fun PanelBatchUpload(
                         val currentArea = when {
                             !photo.area.overridesBatch -> "inherit"
                             photo.area.area == null -> "none"
-                            else -> photo.area.area.code
+                            else -> requireNotNull(photo.area.area).code
                         }
                         PanelSelect("单张区域覆盖", currentArea, uploadPhotoAreaLabels, !state.busy) { choice ->
                             val next = when (choice) {

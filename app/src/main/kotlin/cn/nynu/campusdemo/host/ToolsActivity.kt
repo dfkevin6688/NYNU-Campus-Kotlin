@@ -47,6 +47,7 @@ import cn.nynu.campusdemo.feature.home.sendClimateFrame
 import cn.nynu.campusdemo.feature.home.offerClimateEdit
 import cn.nynu.campusdemo.feature.academic.combinedTimings
 import cn.nynu.campusdemo.core.model.campusZone
+import cn.nynu.campusdemo.host.suppressCampusCloseTransition
 
 class ToolsActivity : ComponentActivity() {
     private val catalogue: CatalogueViewModel by viewModels()

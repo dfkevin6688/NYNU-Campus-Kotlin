@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
-import cn.nynu.campusdemo.common.renderTasks
-import cn.nynu.campusdemo.common.taskDue
+import cn.nynu.campusdemo.feature.learning.renderTasks
+import cn.nynu.campusdemo.feature.learning.taskDue
 import cn.nynu.campusdemo.core.model.campusZone
 
 class TaskDueTest {

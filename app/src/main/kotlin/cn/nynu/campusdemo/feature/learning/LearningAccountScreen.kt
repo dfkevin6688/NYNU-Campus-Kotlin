@@ -126,18 +126,20 @@ internal fun LearningAccountBody(
                     }
                 }
             }
-            if (state.status == LearningAccountStatus.Error && state.error != null) {
+            val stateError = state.error
+            if (state.status == LearningAccountStatus.Error && stateError != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.error, style = MaterialTheme.typography.bodyMedium, color = color.error,
+                    Text(stateError, style = MaterialTheme.typography.bodyMedium, color = color.error,
                         modifier = Modifier.weight(1f))
                     TextButton(onClick = actions.dismissError, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("知道了")
                     }
                 }
             }
-            if (state.notice != null) {
+            val stateNotice = state.notice
+            if (stateNotice != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.notice, style = MaterialTheme.typography.bodyMedium, color = color.primary,
+                    Text(stateNotice, style = MaterialTheme.typography.bodyMedium, color = color.primary,
                         modifier = Modifier.weight(1f))
                     TextButton(onClick = actions.dismissNotice, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("知道了")

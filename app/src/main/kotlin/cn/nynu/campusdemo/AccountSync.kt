@@ -17,7 +17,8 @@ import android.widget.FrameLayout
 import org.json.JSONObject
 import cn.nynu.campusdemo.common.CampusWindowTheme
 import cn.nynu.campusdemo.feature.learning.LearningVault
-import cn.nynu.campusdemo.feature.academic.WebViewSyncBase
+import cn.nynu.campusdemo.host.WebViewSyncBase
+import androidx.core.net.toUri
 
 /**
  * Coordinator for one approved hidden-WebView sync. It owns the WebView, its generation and the
@@ -190,7 +191,7 @@ internal class AccountSync private constructor(
         if (context.expired() || context.readBlocked()) return
         val browser = web ?: return
         val url = browser.url ?: return
-        val uri = Uri.parse(url)
+        val uri = url.toUri()
         if (uri.toString() != context.lastLoggedUrl) {
             context.lastLoggedUrl = uri.toString()
             context.debug("url host=" + uri.host)

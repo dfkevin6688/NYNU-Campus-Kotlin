@@ -1,4 +1,6 @@
 package cn.nynu.campusdemo.feature.cats
+
+import cn.nynu.campusdemo.common.CatInstallationBinding
 import cn.nynu.campusdemo.R
 
 import android.content.Context

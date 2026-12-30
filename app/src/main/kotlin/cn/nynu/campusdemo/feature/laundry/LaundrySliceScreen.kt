@@ -62,7 +62,6 @@ import cn.nynu.campusdemo.CampusServiceBar
 import cn.nynu.campusdemo.CampusServiceCard
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
-import cn.nynu.campusdemo.feature.home.UtilityPanel
 import cn.nynu.campusdemo.feature.laundry.scan.LaundryScanPanel
 import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
 import org.json.JSONObject
@@ -385,12 +384,13 @@ private fun HomePage(
                 }
             }
             if (favorites.items.isNotEmpty()) favoriteDeviceCards(favorites, columns, openFavorite)
-            if (favorites.items.isEmpty() || favorites.issue != null) item {
+            val favoritesIssue = favorites.issue
+            if (favorites.items.isEmpty() || favoritesIssue != null) item {
                 LaundryPanel {
                     when {
                         favorites.loading -> LoadingLine("正在读取收藏…")
-                        favorites.issue != null -> {
-                            NoticeText(favorites.issue, isError = true)
+                        favoritesIssue != null -> {
+                            NoticeText(favoritesIssue, isError = true)
                             TextButton(onClick = { machine.refreshHomeFavorites() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
                         }
                         favorites.loaded -> Text("还没有收藏设备。扫码后可收藏洗衣机。", style = MaterialTheme.typography.bodyMedium)

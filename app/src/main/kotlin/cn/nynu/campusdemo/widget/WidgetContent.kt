@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.widget
 
 import android.content.Context
 import cn.nynu.campusdemo.feature.laundry.HOME_LAUNDRY_TTL
@@ -37,6 +37,8 @@ import cn.nynu.campusdemo.core.model.validOwner
 import cn.nynu.campusdemo.feature.learning.localLearningDashboard
 import cn.nynu.campusdemo.feature.learning.learningLoginPending
 import cn.nynu.campusdemo.feature.learning.activeLearningTerm
+import cn.nynu.campusdemo.Panel
+import cn.nynu.campusdemo.services
 
 internal data class WidgetContent(
     val heading: String, val title: String, val detail: String = "", val note: String = "",

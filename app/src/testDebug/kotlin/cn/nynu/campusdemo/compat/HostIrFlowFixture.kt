@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.compat
 
 import java.util.concurrent.Executor
 import java.util.function.BooleanSupplier

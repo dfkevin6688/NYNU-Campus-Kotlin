@@ -1,6 +1,7 @@
 package cn.nynu.campusdemo
 
 import android.content.Context
+import cn.nynu.campusdemo.designsystem.art
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.LinearGradient

@@ -10,7 +10,7 @@ import org.junit.Test
 import java.net.SocketTimeoutException
 import cn.nynu.campusdemo.feature.library.BookQuery
 import cn.nynu.campusdemo.feature.library.CatalogueClient
-import cn.nynu.campusdemo.feature.library.CatalogueController
+import cn.nynu.campusdemo.feature.library.CatalogueAccess
 import cn.nynu.campusdemo.feature.library.CatalogueRoute
 import cn.nynu.campusdemo.core.network.Http
 
@@ -51,18 +51,19 @@ class CatalogueHoldingsTest {
                 }
             }
         }
-        val controller = CatalogueController(this, null, { cache = it }, fetch)
+        val controller = CatalogueAccess.Member.controller(this, { null }, { cache = it }, fetch)
         controller.search(BookQuery("fixture"))
         runCurrent()
-        val restored = CatalogueController(this, requireNotNull(cache), null, fetch)
+        val restored = CatalogueAccess.Member.controller(this, { requireNotNull(cache) }, {}, fetch)
         for (source in listOf(controller, restored)) {
             source.open(source.state.value.results!!.rows.single())
             runCurrent()
             val state = source.state.value
             assertFalse(state.copiesError)
-            assertTrue(state.holdings!!.rows.isEmpty())
-            assertFalse(state.holdings.more)
-            assertNull(state.holdings.confirmedHoldingsTotal)
+            val holdings = requireNotNull(state.holdings)
+            assertTrue(holdings.rows.isEmpty())
+            assertFalse(holdings.more)
+            assertNull(holdings.confirmedHoldingsTotal)
             assertTrue(state.groups.isEmpty())
             assertTrue(state.confirmedStock.isEmpty())
         }
@@ -72,7 +73,7 @@ class CatalogueHoldingsTest {
         val client = CatalogueClient { _, _, _ -> error("Expected suspend transport") }
         lateinit var response: () -> JSONObject
         val requestedPages = mutableListOf<Int>()
-        val controller = CatalogueController(this, null, null) { op, body ->
+        val controller = CatalogueAccess.Guest.controller(this, { null }, {}) { op, body ->
             client.queryAsync(op, body.toString()) { path, _, request ->
                 if (path == CatalogueRoute.Group.path) ok(JSONObject().put("groupCode", "G"))
                 else {
@@ -112,34 +113,5 @@ class CatalogueHoldingsTest {
             assertTrue(retried.holdings!!.rows.isEmpty())
             assertEquals(listOf(1, 1), requestedPages.takeLast(2))
         }
-    }
-
-    @Test fun nullLaterPageKeepsLoadedCopiesAndRetriesSamePage() = runTest {
-        val first = JSONObject().put("locationName", "A").put("processType", "在架")
-        val second = JSONObject().put("locationName", "A").put("processType", "借出")
-        val pages = mutableListOf<Int>()
-        val controller = CatalogueController(this, null, null) { op, body ->
-            assertEquals("items", op)
-            pages += body.getInt("page")
-            when (pages.size) {
-                1 -> items(JSONArray().put(first), 2)
-                2 -> ok(JSONObject.NULL)
-                else -> items(JSONArray().put(second), 2)
-            }
-        }
-        controller.open(book(0))
-        runCurrent()
-        assertEquals(1, controller.state.value.groups.single().available)
-        controller.copies()
-        runCurrent()
-        assertTrue(controller.state.value.copiesError)
-        assertEquals(1, controller.state.value.holdings!!.rows.size)
-        assertEquals(1, controller.state.value.groups.single().available)
-        assertTrue(controller.state.value.confirmedStock.isEmpty())
-        controller.copies()
-        runCurrent()
-        assertEquals(listOf(1, 2, 2), pages)
-        assertFalse(controller.state.value.copiesError)
-        assertEquals(1, controller.state.value.groups.single().loaned)
     }
 }

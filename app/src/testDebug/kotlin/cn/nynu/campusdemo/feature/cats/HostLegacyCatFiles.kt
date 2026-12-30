@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.cats
 
 import java.io.File
 import java.io.IOException
@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.function.Supplier
+import cn.nynu.campusdemo.LegacyCatCache
 
 /** The local compatibility cover cache. Source admission and HTTP are exclusively caller-owned. */
 internal class HostLegacyCatFiles @JvmOverloads constructor(

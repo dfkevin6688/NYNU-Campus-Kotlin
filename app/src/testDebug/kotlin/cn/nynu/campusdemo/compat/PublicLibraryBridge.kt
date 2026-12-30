@@ -1,6 +1,8 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.compat
 
 import org.json.JSONObject
+import cn.nynu.campusdemo.host.HostPageReadReply
+import cn.nynu.campusdemo.ReadOnlyWebReply
 
 /** App-local public catalogue request and reply; private library flows remain separate. */
 internal class PublicLibraryBridge<Page : Any>(private val page: HostPageReadReply<Page>) {

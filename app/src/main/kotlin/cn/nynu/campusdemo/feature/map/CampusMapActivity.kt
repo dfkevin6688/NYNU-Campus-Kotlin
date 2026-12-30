@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo.feature.map
 
+import cn.nynu.campusdemo.core.model.CampusMapRegion
+
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,7 +18,7 @@ import androidx.compose.ui.graphics.Color
 import cn.nynu.campusdemo.CampusServiceEntrance
 import cn.nynu.campusdemo.common.CampusWindowTheme
 import cn.nynu.campusdemo.designsystem.ServiceTheme
-import cn.nynu.campusdemo.suppressCampusCloseTransition
+import cn.nynu.campusdemo.host.suppressCampusCloseTransition
 
 /**
  * 独立全屏的校园地图页。支持浏览、按地点文字查找及按区域 ID 取景。

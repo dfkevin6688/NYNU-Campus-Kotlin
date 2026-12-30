@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.startup
 
 import android.os.Build
 import android.os.Handler

@@ -7,7 +7,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import cn.nynu.campusdemo.feature.cats.FEEDBACK_UPLOAD_POLICY
+import cn.nynu.campusdemo.feature.feedback.FEEDBACK_UPLOAD_POLICY
 import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_MAX_BYTES
 import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_POLICY
 import cn.nynu.campusdemo.feature.cats.MIMI_UPLOAD_QUALITIES
@@ -15,11 +15,11 @@ import cn.nynu.campusdemo.feature.cats.MimiNativeHttp
 import cn.nynu.campusdemo.feature.cats.MimiNativeOperation
 import cn.nynu.campusdemo.feature.cats.MimiNativeProtocol
 import cn.nynu.campusdemo.feature.cats.MimiPanelCat
-import cn.nynu.campusdemo.feature.cats.uploadInitialSize
-import cn.nynu.campusdemo.feature.cats.encodeUploadJpegLadder
-import cn.nynu.campusdemo.feature.cats.jpegHasNoPrivateMetadata
-import cn.nynu.campusdemo.feature.cats.stripJpegMetadataSegments
-import cn.nynu.campusdemo.feature.cats.encodeUploadDataUrl
+import cn.nynu.campusdemo.common.uploadInitialSize
+import cn.nynu.campusdemo.common.encodeUploadJpegLadder
+import cn.nynu.campusdemo.common.jpegHasNoPrivateMetadata
+import cn.nynu.campusdemo.common.stripJpegMetadataSegments
+import cn.nynu.campusdemo.common.encodeUploadDataUrl
 import cn.nynu.campusdemo.feature.cats.maxImageData
 import cn.nynu.campusdemo.feature.cats.mimiPanelIsImageData
 import cn.nynu.campusdemo.feature.cats.mimiPanelUploadBody

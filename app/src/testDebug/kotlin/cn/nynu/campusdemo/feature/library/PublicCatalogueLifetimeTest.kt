@@ -1,4 +1,4 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.feature.library
 
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -7,6 +7,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Test
+import cn.nynu.campusdemo.host.HostPageReadReply
+import cn.nynu.campusdemo.compat.PublicCatalogueLifetime
+import cn.nynu.campusdemo.compat.PublicLibraryBridge
+import cn.nynu.campusdemo.feature.cats.MimiEntryHost
 
 class PublicCatalogueLifetimeTest {
     @Test fun nativeStartupAndDestroyWithoutARequestNeverConstructTheCompatibilityClient() {

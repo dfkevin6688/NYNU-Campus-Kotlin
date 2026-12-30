@@ -620,7 +620,7 @@ internal class BaseMapController(
             availableVersion = s.available?.version,
             updateAvailable = s.updateAvailable && inst != null && s.available?.version != inst.version,
             requiresAppUpdate = s.denied == HdDeniedReason.UPGRADE_REQUIRED ||
-                (s.available != null && s.available.minAppVersionCode > appVersionCode),
+                ((s.available?.minAppVersionCode ?: 0) > appVersionCode),
             minAppVersionCode = s.minAppVersionCode,
             downloadedBytes = s.downloadedBytes,
             totalBytes = if (s.totalBytes > 0L) s.totalBytes else (s.available?.bytes ?: 0L),

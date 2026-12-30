@@ -56,13 +56,6 @@ internal enum class MimiNativeOperation(
     val large get() = this == Upload || this == AdminCover
 }
 
-internal sealed interface MimiNativeReply {
-    data class Json(val data: JSONObject) : MimiNativeReply
-    /** A private response. Keep in memory for the accepted view, never put in the public cache. */
-    class Media(val bytes: ByteArray, val mimeType: String) : MimiNativeReply
-    data class Failure(val code: String, val message: String, val status: Int? = null) : MimiNativeReply
-}
-
 internal data class MimiNativeDevice(val code: String, val role: String, val status: String) {
     val admin get() = status == "active" && role == "admin"
 

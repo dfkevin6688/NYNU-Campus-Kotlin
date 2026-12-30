@@ -1,5 +1,7 @@
 package cn.nynu.campusdemo
 
+import cn.nynu.campusdemo.host.ownsServiceEpoch
+
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale

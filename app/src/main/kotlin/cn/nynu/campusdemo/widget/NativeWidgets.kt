@@ -1,11 +1,11 @@
-package cn.nynu.campusdemo
+package cn.nynu.campusdemo.widget
 
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import cn.nynu.campusdemo.feature.timetable.Schedule
+import cn.nynu.campusdemo.core.model.Schedule
 import cn.nynu.campusdemo.feature.home.lessonMinutes
 
 private val SH_OFFSET = ZoneId.of("Asia/Shanghai")

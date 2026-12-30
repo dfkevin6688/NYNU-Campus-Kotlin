@@ -1,10 +1,5 @@
 package cn.nynu.campusdemo.feature.power
 
-import cn.nynu.campusdemo.common.DormArea
-import cn.nynu.campusdemo.common.DormBuilding
-import cn.nynu.campusdemo.common.DormDirectory
-import cn.nynu.campusdemo.common.DormFloor
-import cn.nynu.campusdemo.common.DormGroup
 import org.json.JSONObject
 
 /**
@@ -43,14 +38,6 @@ internal class PowerNativeReadingStore(
     override fun record(binding: NativeDormBinding, reading: JSONObject): MeterCache.Snapshot? =
         meters.updateSnapshot("record", binding.raw, reading.toString())
 }
-
-/** 展示用「校区 · 楼栋 · 房间」标签；字段来自已校验的 [NativeDormBinding]，不参与授权判断。 */
-internal fun NativeDormBinding.displayLabel(): String = runCatching {
-    val room = JSONObject(raw)
-    listOf("areaName", "buildName", "roomName").mapNotNull { field ->
-        (room.opt(field) as? String)?.trim()?.takeIf { it.isNotEmpty() && it.length <= 160 && it.none(Char::isISOControl) }
-    }.joinToString(" · ")
-}.getOrDefault("")
 
 /**
  * 首页电量摘要的键/值：沿用旧 `ServiceActivity.publishNativePower` 的

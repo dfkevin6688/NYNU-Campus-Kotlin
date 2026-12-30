@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import cn.nynu.campusdemo.feature.water.waterBillDetail
-import cn.nynu.campusdemo.feature.home.utilityProjection
+import cn.nynu.campusdemo.host.utilityProjection
 
 class WaterBillViewTest {
     private fun rows(input: JSONObject): Map<String, String> {

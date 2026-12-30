@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.annotation.SuppressLint
 import cn.nynu.campusdemo.common.NativeExit
-import cn.nynu.campusdemo.feature.home.activeWasherUntil
 import cn.nynu.campusdemo.common.identityPrefs
 import java.security.MessageDigest
 import android.os.Handler
@@ -276,10 +275,4 @@ internal class LaundrySliceHost private constructor(
             return host
         }
     }
-}
-
-/** Host creation already starts the session read. Only subsequent foreground returns refresh it. */
-internal class LaundryResumeGate {
-    private var seen = false
-    fun onResume(refresh: () -> Unit) { if (seen) refresh() else seen=true }
 }
