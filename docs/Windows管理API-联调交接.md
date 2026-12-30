@@ -1,8 +1,8 @@
 # Windows 管理中心 × Go 原生 API 联调交接
 
-> 对应服务端版本：`0.1.0-go.20261225a`（已部署生产）
-> 契约全文：`docs/Windows管理API.md` · OpenAPI 权威文件：`docs/openapi-admin-api.yaml`（`server-go/docs/openapi-admin-api.yaml` 为同步镜像）
-> 服务端已完成的回归：`go test ./...` 全通过；新增 `tests/adminapi_test.go` 7 组场景全部通过（含真实签名 APK 的服务端校验、暂存、发布、回滚）。
+> 本文记录 `0.1.0-go.20261225a` 时的联调情况。当前接口以 [管理 API](Windows管理API.md) 和 [OpenAPI](openapi-admin-api.yaml) 为准。
+> [公开服务端](../server-go/README.md) 的测试使用隔离数据。需要额外 APK 样本时，请提供本机的测试包路径。
+> 下文所列适配进度和回归结果仅对应记录当时的版本。
 
 ## 1. Windows 端已对齐、无需修改
 
@@ -56,13 +56,13 @@
 ```bash
 cd server-go
 go test ./...                                        # 全量（含既有 Android 契约/监控/备份等）
-NYNU_APK_TEST_FILE=../dist/nynu-campus-0.2.2-6.apk go test ./tests -run TestAdminAPI -v
+NYNU_APK_TEST_FILE=/path/to/test.apk go test ./tests -run TestAdminAPI -v
 ```
 
-Windows 端用本地 MockServer 已覆盖的相同契约路径；真实 Go 候选包（`server-go/dist/nynu-campus-go-prod-0.1.0-go.20261225a.tar.gz`）部署到隔离实例后可把 `BaseUrl` 指向隔离地址，依次验证：
+可将 Windows 管理中心的 `BaseUrl` 指向本地隔离服务，对照当前接口逐项验证。
 1. `summary` 返回 `csrf_token`，写接口带 `Origin`+CSRF 成功；不带时 403；
 2. 新增/编辑猫咪、设置封面、多猫标签、审核动作、上传单图；检查 Android 端目录 revision 刷新；
-3. OTA：`stage` 真实 APK（或本地候选）→ `publish_locked=true`；在隔离实例设 `NYNU_ADMIN_RELEASE_WRITE=1`、`NYNU_ADMIN_SIGNING_CERT_SHA256=27ee0941ac6fa72d382868e1adb6c9160a00aacaac196d96356f9fcbecf67d32`、可写 `NYNU_RELEASE_APK_DIR` 后 publish/rollback；
+3. OTA 使用隔离环境和专用测试包，检查暂存、发布锁和回滚流程。不要对生产环境执行联调写入。
 4. 地图：`GET map/packs` 展示隔离区地图包；rollback 锁定/解锁行为；
 5. ops：确认 3 个受控动作返回 403 且桌面端提示不可用；`health/deployment/cert/backups` 正常展示。
 
