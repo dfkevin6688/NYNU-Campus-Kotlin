@@ -183,3 +183,27 @@ func TestLowMemoryQueueAndSQLiteConfig(t *testing.T) {
 		t.Fatalf("production defaults wrong: %v %+v", err, c2)
 	}
 }
+
+func TestQuizConfigDefaultsAndIndependentWriteGate(t *testing.T) {
+	t.Setenv("NYNU_ENV", "test")
+	t.Setenv("NYNU_DB", "data/service.sqlite3")
+	t.Setenv("NYNU_CAT_DIR", "data/cats")
+	t.Setenv("NYNU_QUIZ_DIR", "")
+	t.Setenv("NYNU_ADMIN_QUIZ_WRITE", "")
+	t.Setenv("NYNU_ADMIN_RELEASE_WRITE", "1")
+	c, err := Load()
+	if err != nil || c.QuizDir != "data/quiz" || c.QuizWrite || !c.ReleaseWrite {
+		t.Fatalf("quiz config defaults and independent write gate: %v %+v", err, c)
+	}
+	t.Setenv("NYNU_QUIZ_DIR", "data/custom-quiz")
+	t.Setenv("NYNU_ADMIN_QUIZ_WRITE", "1")
+	t.Setenv("NYNU_ADMIN_RELEASE_WRITE", "0")
+	c, err = Load()
+	if err != nil || c.QuizDir != "data/custom-quiz" || !c.QuizWrite || c.ReleaseWrite {
+		t.Fatalf("quiz config overrides: %v %+v", err, c)
+	}
+	c.QuizDir = ""
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "NYNU_QUIZ_DIR") {
+		t.Fatalf("empty QuizDir must be rejected: %v", err)
+	}
+}

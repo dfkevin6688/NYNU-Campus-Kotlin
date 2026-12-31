@@ -65,6 +65,8 @@ curl -fsS http://127.0.0.1:8790/readyz
 | `NYNU_LISTEN_ADDR` | `127.0.0.1:8790`；生产必须只绑定回环地址，由反向代理对外提供 HTTPS |
 | `NYNU_DB` | `data/service.sqlite3`；SQLite 路径，父目录会自动创建 |
 | `NYNU_CAT_DIR` | `data/cats`；媒体目录，原始图、派生 WebP、待审文件均在此目录下 |
+| `NYNU_QUIZ_DIR` | `data/quiz`；独立的版本化题库目录，公开仓库不含真实题库 |
+| `NYNU_ADMIN_QUIZ_WRITE` | 默认 `0`；设为 `1` 独立开启经认证的题库管理写操作 |
 | `NYNU_ORIGIN` | 可选；部署时的公网 HTTPS Origin，例如 `https://campus.example.edu/nynu`，用于管理后台同源校验、Cookie 路径与媒体 URL |
 | `NYNU_ADMIN_PASSWORD` | 管理员 `admin` 的密码；无默认值，建议至少 24 位随机串，勿复用其他密码 |
 | `NYNU_MEDIA_PREFIX` | `/nynu/media`；对外媒体 URL 前缀 |
@@ -101,6 +103,7 @@ go build -trimpath -tags nodynamic -o bin/nynu-campus ./cmd/campus
 go build -trimpath -tags nodynamic -o bin/nynu-campus-migrate ./cmd/migrate
 go build -trimpath -tags nodynamic -o bin/nynu-campus-backup ./cmd/backup
 go build -trimpath -tags nodynamic -o bin/nynu-campus-seed ./cmd/seed
+go build -trimpath -tags nodynamic -o bin/nynu-campus-quizpublish ./cmd/quizpublish
 
 # 交叉编译 Linux amd64 纯 Go 产物（Windows Git Bash / Linux / macOS 均可）
 bash deploy/build-linux.sh 0.1.0-local

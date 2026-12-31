@@ -45,6 +45,7 @@ build_one nynu-campus ./cmd/campus
 build_one nynu-campus-migrate ./cmd/migrate
 build_one nynu-campus-backup ./cmd/backup
 build_one nynu-campus-seed ./cmd/seed
+build_one nynu-campus-quizpublish ./cmd/quizpublish
 
 {
   echo "version=${VERSION}"
@@ -58,8 +59,8 @@ build_one nynu-campus-seed ./cmd/seed
 printf '%s\n' "$VERSION" > "$OUT/version.txt"
 (
   cd -- "$OUT"
-  sha256sum nynu-campus nynu-campus-migrate nynu-campus-backup nynu-campus-seed > SHA256SUMS
+  sha256sum nynu-campus nynu-campus-migrate nynu-campus-backup nynu-campus-seed nynu-campus-quizpublish > SHA256SUMS
 )
 
 echo "built version=${VERSION} os=${GOOS} arch=${GOARCH} into ${OUT} (CGO_ENABLED=0, -tags nodynamic)"
-ls -l -- "$OUT/nynu-campus" "$OUT/nynu-campus-migrate" "$OUT/nynu-campus-backup" "$OUT/nynu-campus-seed" "$OUT/SHA256SUMS" "$OUT/build-info.txt"
+ls -l -- "$OUT/nynu-campus" "$OUT/nynu-campus-migrate" "$OUT/nynu-campus-backup" "$OUT/nynu-campus-seed" "$OUT/nynu-campus-quizpublish" "$OUT/SHA256SUMS" "$OUT/build-info.txt"

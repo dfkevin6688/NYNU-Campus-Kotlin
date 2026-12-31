@@ -20,6 +20,7 @@ type Config struct {
 	ListenAddr string // host:port; defaults to loopback 127.0.0.1:8790
 	DBPath     string
 	CatDir     string
+	QuizDir    string // NYNU_QUIZ_DIR, directory for versioned quiz releases
 
 	PublicOrigin *url.URL // NYNU_ORIGIN, e.g. https://example.edu/nynu
 	MediaPrefix  string   // path prefix for public derived media, default /nynu/media
@@ -81,6 +82,7 @@ type Config struct {
 	ReleaseAPKDir     string // NYNU_RELEASE_APK_DIR, default /var/www/nynu-releases
 	AdminStagingDir   string // NYNU_ADMIN_STAGING_DIR, default <data dir>/admin-staging
 	ReleaseWrite      bool   // NYNU_ADMIN_RELEASE_WRITE=1 enables high-risk publish/rollback
+	QuizWrite         bool   // NYNU_ADMIN_QUIZ_WRITE=1 independently enables quiz administration
 	SigningCertSHA256 string // NYNU_ADMIN_SIGNING_CERT_SHA256 pins trusted APK signing cert
 	TLSCertPath       string // NYNU_TLS_CERT_PATH (optional; derived from NYNU_ORIGIN host)
 
@@ -94,6 +96,7 @@ func Load() (*Config, error) {
 		ListenAddr:           envOr("NYNU_LISTEN_ADDR", "127.0.0.1:8790"),
 		DBPath:               envOr("NYNU_DB", "data/service.sqlite3"),
 		CatDir:               envOr("NYNU_CAT_DIR", "data/cats"),
+		QuizDir:              envOr("NYNU_QUIZ_DIR", "data/quiz"),
 		MediaPrefix:          strings.TrimRight(envOr("NYNU_MEDIA_PREFIX", "/nynu/media"), "/"),
 		AdminPassword:        os.Getenv("NYNU_ADMIN_PASSWORD"),
 		UpdateManifest:       envOr("NYNU_UPDATE_MANIFEST", "update.json"),
@@ -127,6 +130,7 @@ func Load() (*Config, error) {
 		ReleaseAPKDir:        envOr("NYNU_RELEASE_APK_DIR", "/var/www/nynu-releases"),
 		AdminStagingDir:      strings.TrimSpace(os.Getenv("NYNU_ADMIN_STAGING_DIR")),
 		ReleaseWrite:         os.Getenv("NYNU_ADMIN_RELEASE_WRITE") == "1",
+		QuizWrite:            os.Getenv("NYNU_ADMIN_QUIZ_WRITE") == "1",
 		SigningCertSHA256:    strings.ToLower(strings.TrimSpace(os.Getenv("NYNU_ADMIN_SIGNING_CERT_SHA256"))),
 		TLSCertPath:          strings.TrimSpace(os.Getenv("NYNU_TLS_CERT_PATH")),
 		LogLevel:             envOr("NYNU_LOG_LEVEL", "info"),
@@ -201,6 +205,9 @@ func (c *Config) Validate() error {
 	}
 	if c.CatDir == "" {
 		return errors.New("NYNU_CAT_DIR must not be empty")
+	}
+	if c.QuizDir == "" {
+		return errors.New("NYNU_QUIZ_DIR must not be empty")
 	}
 	if c.ListenAddr == "" {
 		return errors.New("NYNU_LISTEN_ADDR must not be empty")
