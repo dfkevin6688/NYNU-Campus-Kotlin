@@ -111,8 +111,9 @@ internal object CampusWindowTheme {
      * Keeps edge-to-edge system bar icons and the window background in step with the Compose
      * theme, including runtime appearance changes without Activity recreation.
      */
+    @Suppress("DEPRECATION") // The quiz host also supports the decor-owned bar on older Android versions.
     @Composable
-    fun SystemBars(dark: Boolean, launchBackground: Boolean = false) {
+    fun SystemBars(dark: Boolean, launchBackground: Boolean = false, statusBarColor: Int? = null) {
         val view = LocalView.current
         if (view.isInEditMode) return
         SideEffect {
@@ -120,6 +121,9 @@ internal object CampusWindowTheme {
             val controller = WindowCompat.getInsetsController(activity.window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
+            if (statusBarColor != null && activity.window.statusBarColor != statusBarColor) {
+                activity.window.statusBarColor = statusBarColor
+            }
             applyWindowBackground(activity.window, dark, launchBackground)
         }
     }

@@ -62,6 +62,7 @@ import cn.nynu.campusdemo.CampusServiceBar
 import cn.nynu.campusdemo.CampusServiceCard
 import cn.nynu.campusdemo.Glyph
 import cn.nynu.campusdemo.Mark
+import cn.nynu.campusdemo.feature.laundry.scan.LaundryPendingOrderWatcher
 import cn.nynu.campusdemo.feature.laundry.scan.LaundryScanPanel
 import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
 import org.json.JSONObject
@@ -82,7 +83,9 @@ internal fun LaundrySliceScreen(
     val gate = state.gate
     val screen = if (gate is LaundryGate.Ready) state.screen else LaundryScreen.HOME
     var accountOpen by remember(gate::class) { mutableStateOf(false) }
-    var favoriteSelection by remember(gate::class) { mutableStateOf<String?>(null) }
+    // 订单面板请求提升到门禁分支之外：返回支付宝后宿主 refreshSession 可能把底层页面切成 PendingOrder，
+    // 弹窗连同其订单轮询必须保持挂载，不能在支付完成瞬间被卸载。
+    var orderPanel by remember { mutableStateOf<LaundryOrderPanelRequest?>(null) }
     var choiceNotice by remember(screen) { mutableStateOf<String?>(null) }
     fun selectFavorite(entry: LaundryFavoriteItem) {
         choiceNotice = null
@@ -92,8 +95,9 @@ internal fun LaundrySliceScreen(
             if (offlineActions.canUse(ref)) offlineActions.onCheckout(ref)
             else choiceNotice = "示例设备当前占用，请选择空闲设备。"
         } else if (entry.kind == LaundryFavoriteKind.WASHER) {
-            if ((gate as? LaundryGate.Ready)?.checkoutEnabled == true) favoriteSelection = entry.id
-            else choiceNotice = "当前不能使用洗衣机，请稍后重试。"
+            if ((gate as? LaundryGate.Ready)?.checkoutEnabled == true) {
+                orderPanel = LaundryOrderPanelRequest(favoriteDeviceId = entry.id)
+            } else choiceNotice = "当前不能使用洗衣机，请稍后重试。"
         } else {
             // A store bookmark is not a single washer and has no verified machine QR.
             if (screen == LaundryScreen.HOME) machine.openFavorites(entry.key) else machine.openFavorite(entry.key)
@@ -137,22 +141,44 @@ internal fun LaundrySliceScreen(
             LaundryGate.Checking -> CheckingPage()
             is LaundryGate.SignedOut -> SignedOutPage(gate, state.notice, machine)
             LaundryGate.Authorizing -> AuthorizingPage(state.notice, machine)
-            is LaundryGate.Unavailable -> UnavailablePage(gate, state.notice, machine)
+            is LaundryGate.Unavailable -> UnavailablePage(gate, state.notice, machine) {
+                orderPanel = LaundryOrderPanelRequest()
+            }
             is LaundryGate.Failed -> FailedPage(gate, machine)
             is LaundryGate.Ready -> when (screen) {
-                LaundryScreen.HOME -> HomePage(choiceNotice ?: state.notice, machine, state.nearby, state.favorites, offlineActions, ::selectFavorite)
+                LaundryScreen.HOME -> HomePage(choiceNotice ?: state.notice, machine, state.nearby, state.favorites, offlineActions, ::selectFavorite) { qr ->
+                    orderPanel = LaundryOrderPanelRequest(initialQr = qr)
+                }
                 LaundryScreen.FAVORITES -> FavoritesPage(state.favorites, zone, choiceNotice, ::selectFavorite)
                 LaundryScreen.NEARBY -> NearbyPage(state.nearby, zone, machine)
                 LaundryScreen.STORE -> StorePage(state.store, offlineActions)
             }
         }
     }
-    favoriteSelection?.let { device ->
-        if (gate is LaundryGate.Ready && offlineActions == null) {
-            LaundryScanPanel(favoriteDeviceId = device, onClose = {
-                favoriteSelection = null
-                if (screen == LaundryScreen.HOME) machine.refreshHomeFavorites()
-                else if (screen == LaundryScreen.FAVORITES) machine.refreshFavorites()
+    if (offlineActions == null) {
+        orderPanel?.let { request ->
+            LaundryScanPanel(
+                favoriteDeviceId = request.favoriteDeviceId,
+                initialQr = request.initialQr,
+                onClose = {
+                    // 普通关闭弹窗：保留订单与待处理页，由待处理页接管查单，不伪装订单结束。
+                    orderPanel = null
+                    machine.refreshSession()
+                    refreshLaundryAfterOrder(machine)
+                },
+                onOrderCompleted = {
+                    // 收到终态并已清理持久化：收起面板、刷新门禁并回到原洗衣页面与列表上下文。
+                    orderPanel = null
+                    machine.refreshSession()
+                    refreshLaundryAfterOrder(machine)
+                },
+            )
+        }
+        val pending = gate as? LaundryGate.Unavailable
+        if (orderPanel == null && pending?.legacy == LaundryLegacyTarget.PendingOrder) {
+            LaundryPendingOrderWatcher(onOrderCompleted = {
+                machine.refreshSession()
+                refreshLaundryAfterOrder(machine)
             })
         }
     }
@@ -280,8 +306,7 @@ private fun AuthorizingPage(notice: String?, machine: LaundrySliceMachine) {
 }
 
 @Composable
-private fun UnavailablePage(gate: LaundryGate.Unavailable, notice: String?, machine: LaundrySliceMachine) {
-    var orderOpen by remember(gate) { mutableStateOf(false) }
+private fun UnavailablePage(gate: LaundryGate.Unavailable, notice: String?, machine: LaundrySliceMachine, onOpenOrder: () -> Unit) {
     Page {
         item { LaundryHero("", "U净暂不可用") }
         item {
@@ -298,7 +323,7 @@ private fun UnavailablePage(gate: LaundryGate.Unavailable, notice: String?, mach
                 notice?.let { NoticeText(it) }
                 if (gate.legacy == LaundryLegacyTarget.PendingOrder) {
                     Button(
-                        onClick = { orderOpen = true },
+                        onClick = onOpenOrder,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) { Text("查看订单 / 继续处理") }
                 } else if (gate.legacy != null) {
@@ -313,12 +338,6 @@ private fun UnavailablePage(gate: LaundryGate.Unavailable, notice: String?, mach
                 ) { Text("重新检查") }
             }
         }
-    }
-    if (orderOpen) {
-        LaundryScanPanel(onClose = {
-            orderOpen = false
-            machine.refreshSession()
-        })
     }
 }
 
@@ -342,12 +361,11 @@ private fun FailedPage(gate: LaundryGate.Failed, machine: LaundrySliceMachine) {
 private fun HomePage(
     notice: String?, machine: LaundrySliceMachine, nearby: LaundryNearbyState, favorites: LaundryFavoritesState,
     offlineActions: LaundryOfflineActions?, openFavorite: (LaundryFavoriteItem) -> Unit,
+    onQrScanned: (String) -> Unit,
 ) {
-    var scanOpen by remember { mutableStateOf(false) }
-    var pendingQr by remember { mutableStateOf<String?>(null) }
     var scanNotice by remember { mutableStateOf("") }
     val scanLauncher = rememberQrScanLauncher(
-        onScan = { qr -> scanNotice = ""; pendingQr = qr; scanOpen = true },
+        onScan = { qr -> scanNotice = ""; onQrScanned(qr) },
         onMessage = { message -> scanNotice = message },
     )
     LaunchedEffect(machine) {
@@ -404,9 +422,6 @@ private fun HomePage(
             }
         }
     }
-    if (scanOpen) LaundryScanPanel(initialQr = pendingQr, onClose = {
-        scanOpen = false; pendingQr = null; machine.refreshHomeFavorites()
-    })
 }
 
 @Composable

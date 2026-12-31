@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,6 +59,8 @@ class LaundryScanFlowTest {
         var valid = true
         var tokenValue = "fixture-token"
         var ownsOrder = true
+        /** 模拟终态清理/付款确认落盘失败（commit 或门禁失败）。 */
+        var failWrites = false
 
         override fun revision(): Long = rev
         override fun current(expected: Long): Boolean = valid && expected == rev
@@ -75,6 +78,7 @@ class LaundryScanFlowTest {
             orderId: String?,
             action: (LaundryScanOrderEditor) -> Boolean,
         ): Boolean {
+            if (failWrites) return false
             if (!current(expected) || token != tokenValue) return false
             if (orderId != null && (store["orderId"] as? String ?: "") != orderId) return false
             return action(FakeEditor(store))
@@ -94,6 +98,8 @@ class LaundryScanFlowTest {
         var detailMissingData = false
         /** null = 详情 data 缺少 status 字段。 */
         var detailStatus: Any? = 10
+        /** null = 详情 data 缺少 remainTime 字段（未返回或非法值时不产生倒计时）。 */
+        var detailRemainTime: Any? = null
         var payThrows = false
         var payMissingData = false
         var payStatus: Any? = 3
@@ -137,6 +143,7 @@ class LaundryScanFlowTest {
             if (detailMissingData) return JSONObject().put("code", 0)
             val data = JSONObject()
             detailStatus?.let { data.put("status", it) }
+            detailRemainTime?.let { data.put("remainTime", it) }
             return ok(data)
         }
 
@@ -170,7 +177,13 @@ class LaundryScanFlowTest {
         val api = FakeApi()
         val states = mutableListOf<LaundryScanState>()
         val opened = mutableListOf<String>()
+        val completed = mutableListOf<Pair<String, Int>>()
         var openResult = true
+        var clockNow = 1_700_000_000_000L
+        var nowReads = 0
+        var queuedExecutor = false
+        val queued = ArrayDeque<Runnable>()
+        private val executor = Executor { runnable -> if (queuedExecutor) queued.addLast(runnable) else runnable.run() }
 
         init {
             if (orderId != null) store["orderId"] = orderId
@@ -180,11 +193,17 @@ class LaundryScanFlowTest {
         val controller = newController()
         val state: LaundryScanState get() = states.lastOrNull() ?: LaundryScanState()
 
+        fun drain() {
+            while (queued.isNotEmpty()) queued.removeFirst().run()
+        }
+
         fun newController(): LaundryScanController = LaundryScanController(
             session, prefs, api,
             { url -> opened += url; openResult },
             { next -> states += next },
-            Executor { it.run() }, false, null,
+            executor, false, null,
+            now = { nowReads++; clockNow },
+            onOrderCompleted = { id, status -> completed += id to status },
         )
 
         fun payOnce() {
@@ -540,4 +559,376 @@ class LaundryScanFlowTest {
 
     private fun okWithResult(result: JSONObject): JSONObject =
         JSONObject().put("code", 0).put("data", JSONObject().put("result", result))
+
+    // ---------------------------------------------------------------- LAUNDRY-01 剩余时间 / 查单节奏 / 终态自动返回
+
+    @Test fun paidOrderShowsServerRemainingThenTerminalAutoCompletesOnce() {
+        val f = Fixture()
+        f.clockNow = 1_700_000_000_000L
+        f.api.detailStatus = 10
+        f.controller.start()
+        assertTrue(laundryScanPayEnabled(f.state))
+        f.controller.pay()
+        assertTrue(f.state.awaitingPay)
+
+        // 支付等待 → 服务端确认付款（lastPayStatus=3）后转订单详情复查，进入待启动。
+        f.api.detailStatus = 20
+        f.api.detailRemainTime = 600 // 待启动阶段即使回包带 remainTime，也不能提前开始倒计时
+        f.api.payStatus = 3
+        f.controller.checkPay()
+        assertEquals(20, f.state.orderStatus)
+        assertTrue(f.state.checkedPay)
+        assertFalse(f.state.awaitingPay)
+        assertTrue(f.state.awaitingStart)
+        assertEquals("已支付，待启动", laundryScanStatusLabel(f.state.orderStatus, f.state.checkedPay))
+        assertEquals(0L, f.state.remainUntil)
+        assertEquals(0L, JSONObject(f.store["homeOrder"] as String).getLong("remainUntil"))
+        assertEquals("已支付，待启动", JSONObject(f.store["homeOrder"] as String).getString("label"))
+
+        // 回到应用后开始洗衣：服务端 status=40 且 remainTime=600 秒；同一份回包只换算一次。
+        f.clockNow = 1_700_000_100_000L
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = 600
+        f.nowReads = 0
+        f.controller.onResume()
+        assertEquals(40, f.state.orderStatus)
+        assertEquals("洗衣中", laundryScanStatusLabel(f.state.orderStatus, f.state.checkedPay))
+        assertEquals(f.clockNow + 600_000L, f.state.remainUntil)
+        assertEquals("UI 与持久化共用同一次换算", 1, f.nowReads)
+        val home = JSONObject(f.store["homeOrder"] as String)
+        assertEquals(f.state.remainUntil, home.getLong("remainUntil"))
+        assertEquals("洗衣中", home.getString("label"))
+        assertEquals("剩余 10 分钟", laundryScanRemainingText(f.state.remainUntil, 40, f.clockNow))
+        assertEquals("剩余 1 分钟", laundryScanRemainingText(f.state.remainUntil, 40, f.state.remainUntil - 60_000L))
+        assertEquals("不足 1 分钟", laundryScanRemainingText(f.state.remainUntil, 40, f.state.remainUntil - 30_000L))
+        assertEquals(8_000L, laundryScanOrderPollDelayMs(f.state, f.state.remainUntil - 8_000L))
+        assertEquals(LAUNDRY_SCAN_WASHING_POLL_INTERVAL_MS, laundryScanOrderPollDelayMs(f.state, f.clockNow))
+
+        // 服务端明确返回终态 50：清理本地订单摘要/付款确认/关联记录，并只发出一次完成事件。
+        f.api.detailStatus = 50
+        f.api.detailRemainTime = null
+        f.controller.refreshOrder(silent = true)
+        assertEquals("", f.state.orderId)
+        assertEquals(50, f.state.orderStatus)
+        assertFalse(f.state.checkedPay)
+        assertFalse(f.state.awaitingStart)
+        assertEquals(0L, f.state.remainUntil)
+        assertFalse(laundryScanOrderVisible(f.state))
+        assertTrue(f.state.message.contains("订单已结束"))
+        assertNull(f.store["orderId"])
+        assertNull(f.store["homeOrder"])
+        assertNull(f.store["orderPayConfirmed"])
+        assertNull(f.store["orderPending"])
+        assertNull(f.store["orderSession"])
+        assertEquals(listOf("123" to 50), f.completed)
+
+        // 之后重复回前台/复查既不会复活订单，也不会再次回调完成事件或重新请求付款。
+        f.controller.refreshOrder(silent = true)
+        f.controller.onResume()
+        assertEquals(listOf("123" to 50), f.completed)
+        assertEquals("", f.state.orderId)
+        assertEquals(1, f.api.alipayCalls)
+    }
+
+    @Test fun terminalCleanupFailureKeepsOrderAndEmitsNoCompletionEvent() {
+        val f = Fixture()
+        f.clockNow = 1_700_000_000_000L
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = 120
+        f.controller.start()
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(f.clockNow + 120_000L, f.state.remainUntil)
+        val messageBefore = f.state.message
+
+        // 终态清理持久化失败：不当成已完成、不回调完成事件，保留本地订单与当前可确认的状态。
+        f.session.failWrites = true
+        f.api.detailStatus = 50
+        f.controller.refreshOrder(silent = true)
+        assertEquals("123", f.store["orderId"])
+        assertNotNull(f.store["homeOrder"])
+        assertEquals("123", f.state.orderId)
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(f.clockNow + 120_000L, f.state.remainUntil)
+        assertEquals(messageBefore, f.state.message)
+        assertTrue(f.completed.isEmpty())
+
+        // 持久化恢复后重试成功：才清理并回调一次。
+        f.session.failWrites = false
+        f.controller.refreshOrder(silent = true)
+        assertNull(f.store["orderId"])
+        assertNull(f.store["homeOrder"])
+        assertEquals("", f.state.orderId)
+        assertEquals(50, f.state.orderStatus)
+        assertEquals(listOf("123" to 50), f.completed)
+    }
+
+    @Test fun closingPanelHandsOrderToPendingWatcherWhichStillRecoversOnTerminal() {
+        val f = Fixture()
+        f.clockNow = 1_700_000_000_000L
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = 120
+        f.controller.start()
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(f.clockNow + 120_000L, f.state.remainUntil)
+
+        // 用户普通关闭订单弹窗：面板控制器关闭，订单记录保留；待处理页的 watcher 接管查单。
+        f.controller.close()
+        val watcher = f.newController()
+        watcher.start()
+        assertEquals("123", f.state.orderId)
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(f.clockNow + 120_000L, f.state.remainUntil)
+        assertTrue(f.completed.isEmpty())
+
+        // watcher 继续按节奏复查；服务端返回终态后才清理并回调完成事件（宿主据此刷新会话回到原页面）。
+        f.api.detailStatus = 51
+        f.api.detailRemainTime = null
+        watcher.refreshOrder(silent = true)
+        assertEquals("", f.state.orderId)
+        assertEquals(51, f.state.orderStatus)
+        assertNull(f.store["orderId"])
+        assertNull(f.store["homeOrder"])
+        assertEquals(listOf("123" to 51), f.completed)
+        watcher.close()
+    }
+
+    @Test fun missingOrInvalidRemainTimeAndQueryFailureNeverFabricateCountdownOrCompletion() {
+        val f = Fixture()
+        f.clockNow = 1_700_000_000_000L
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = null
+        f.controller.start()
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(0L, f.state.remainUntil)
+        assertNull(laundryScanRemainingText(f.state.remainUntil, f.state.orderStatus, f.clockNow))
+        assertEquals(0L, JSONObject(f.store["homeOrder"] as String).getLong("remainUntil"))
+
+        for (bad in listOf<Any>(-5, 0, "abc", JSONObject.NULL)) {
+            f.api.detailRemainTime = bad
+            f.controller.refreshOrder(silent = true)
+            assertEquals("[$bad] invalid remainTime must not create deadline", 0L, f.state.remainUntil)
+            assertEquals(40, f.state.orderStatus)
+        }
+
+        // 有效时间后查询失败：保留当前可确认的状态与截止时间，不显示错误、不视作完成。
+        f.api.detailRemainTime = 90
+        f.controller.refreshOrder(silent = true)
+        val deadline = f.state.remainUntil
+        assertEquals(f.clockNow + 90_000L, deadline)
+        val messageBefore = f.state.message
+        f.api.detailThrows = true
+        f.controller.refreshOrder(silent = true)
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(deadline, f.state.remainUntil)
+        assertEquals(messageBefore, f.state.message)
+        assertEquals("", f.state.error)
+        assertTrue(f.completed.isEmpty())
+        assertNotNull(f.store["orderId"])
+        assertFalse(f.state.busy)
+
+        // 恢复联网后按节奏重试：服务器仍显示运行但给出新的剩余时间 → 更新截止时间，仍不算完成。
+        f.api.detailThrows = false
+        f.clockNow += 30_000L
+        f.api.detailRemainTime = 120
+        f.controller.refreshOrder(silent = true)
+        assertEquals(f.clockNow + 120_000L, f.state.remainUntil)
+        assertEquals(40, f.state.orderStatus)
+        assertTrue(f.completed.isEmpty())
+        assertEquals("123", f.store["orderId"])
+    }
+
+    @Test fun repeatedResumeAndInFlightQueriesNeverRunSameOrderConcurrently() {
+        val f = Fixture()
+        f.clockNow = 1_700_000_000_000L
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = 300
+        f.controller.start()
+        val callsAfterStart = f.api.orderDetailCalls
+        f.queuedExecutor = true
+        try {
+            // 多次回前台/定时触发：只发出一个订单详情请求，静默复查不闪 busy。
+            f.controller.refreshOrder(silent = true)
+            f.controller.onResume()
+            f.controller.refreshOrder(silent = true)
+            assertEquals(1, f.queued.size)
+            assertEquals(callsAfterStart, f.api.orderDetailCalls)
+            assertFalse("silent recheck must not flash busy", f.state.busy)
+            f.drain()
+            assertEquals(callsAfterStart + 1, f.api.orderDetailCalls)
+            assertEquals(f.clockNow + 300_000L, f.state.remainUntil)
+
+            // 前一次完成后的下一次回前台立即复查，仍是一次一个请求。
+            f.api.detailRemainTime = 280
+            f.clockNow += 20_000L
+            f.controller.onResume()
+            assertEquals(1, f.queued.size)
+            f.drain()
+            assertEquals(callsAfterStart + 2, f.api.orderDetailCalls)
+            assertEquals(f.clockNow + 280_000L, f.state.remainUntil)
+            assertFalse(f.state.busy)
+        } finally {
+            f.queuedExecutor = false
+            f.drain()
+        }
+    }
+
+    @Test fun staleTerminalReplyAfterAccountSwitchOrOrderChangeCannotClearOrComplete() {
+        val f = Fixture()
+        f.api.detailStatus = 10
+        f.controller.start()
+        // 切号：旧会话回执（终态）不得清理新账号的订单，也不得触发完成事件。
+        f.session.rev = 2L
+        f.store["orderId"] = "999"
+        f.store["orderPayConfirmed"] = "999"
+        f.store["homeOrder"] = JSONObject().put("id", "999").put("label", "洗衣中").put("remainUntil", 1L).toString()
+        f.api.detailStatus = 50
+        f.controller.refreshOrder(silent = true)
+        assertEquals("999", f.store["orderId"])
+        assertEquals("999", f.store["orderPayConfirmed"])
+        assertNotNull(f.store["homeOrder"])
+        assertEquals("123", f.state.orderId)
+        assertTrue(f.completed.isEmpty())
+
+        // 同会话切到另一张订单后，旧订单的迟到终态回包也不能清理新订单或回调完成事件。
+        val g = Fixture()
+        g.api.detailStatus = 20
+        g.controller.start()
+        g.api.detailStatus = 50
+        g.queuedExecutor = true
+        g.controller.refreshOrder(silent = true) // 旧订单 123 的复查在途
+        g.store["orderId"] = "456"
+        g.store["homeOrder"] = JSONObject().put("id", "456").put("label", "洗衣中").toString()
+        g.drain()
+        assertEquals("456", g.store["orderId"])
+        assertNotNull(g.store["homeOrder"])
+        assertEquals("123", g.state.orderId)
+        assertTrue(g.completed.isEmpty())
+    }
+
+    @Test fun pendingPageAndPanelShareSinglePollingOwnerAndCountdownPolicy() {
+        val roots = listOf(File("src/main/kotlin"), File("app/src/main/kotlin"))
+        fun source(rel: String): String = roots.map { File(it, rel) }.firstOrNull { it.isFile }?.readText()
+            ?: error("$rel not found from ${File(".").absolutePath}")
+        val slice = source("cn/nynu/campusdemo/feature/laundry/LaundrySliceScreen.kt")
+        val scanScreen = source("cn/nynu/campusdemo/feature/laundry/scan/LaundryScanScreen.kt")
+
+        // 订单面板提升到门禁分支之外；待处理页只在面板关闭后接管查单，避免两处同时轮询同一订单。
+        assertTrue(slice.contains("orderPanel by remember"))
+        assertTrue(slice.contains("LaundryPendingOrderWatcher("))
+        assertTrue(slice.contains("if (orderPanel == null && pending?.legacy == LaundryLegacyTarget.PendingOrder)"))
+        // 收藏、首页扫码、待处理页三个入口都打开同一个顶层订单面板。
+        assertTrue(slice.contains("LaundryOrderPanelRequest(favoriteDeviceId = entry.id)"))
+        assertTrue(slice.contains("LaundryOrderPanelRequest(initialQr = qr)"))
+        assertTrue(slice.contains("orderPanel = LaundryOrderPanelRequest()"))
+        assertEquals(
+            "only one LaundryScanPanel call site",
+            1,
+            Regex("LaundryScanPanel\\(").findAll(slice).count(),
+        )
+        assertFalse("pending page must not host a second panel", slice.contains("if (orderOpen)"))
+
+        // 面板与待处理页统一走同一轮询/倒计时策略。
+        assertTrue(scanScreen.contains("LaundryScanOrderPolling(controller, state)"))
+        assertTrue(scanScreen.contains("laundryScanShouldPollOrder(current)"))
+        assertTrue(scanScreen.contains("laundryScanOrderPollDelayMs(current"))
+        assertTrue(scanScreen.contains("laundryScanRemainingText(remainUntil, remainStatus, now)"))
+        assertTrue(scanScreen.contains("remainingText"))
+        // 倒计时归零触发一次复查，终态仍只由服务端状态决定。
+        assertTrue(scanScreen.contains("controller.refreshOrder(silent = true)"))
+        assertTrue(scanScreen.contains("LaundryPendingOrderWatcher"))
+    }
+
+
+    // ---------------------------------------------------------------- 二轮补修：恢复的 17 状态继续自动核对
+
+    @Test fun restored17WithoutLocalConfirmationPollsTo40ThenTerminalAutoCompletes() {
+        val f = Fixture(orderId = "123")
+        f.clockNow = 1_700_000_000_000L
+        // 本机付款确认尚未写入（如冷启动/重进面板），第一次 orderDetail 返回 17。
+        assertNull(f.store["orderPayConfirmed"])
+        f.api.detailStatus = 17
+        f.controller.start()
+        assertEquals(17, f.state.orderStatus)
+        assertEquals("123", f.state.orderId)
+        assertFalse("no local payment confirmation is invented", f.state.checkedPay)
+        assertNull(f.store["orderPayConfirmed"])
+        assertFalse(laundryScanPayVisible(f.state))
+        assertFalse(laundryScanPayEnabled(f.state))
+        assertTrue("restored 17 must keep polling without local confirmation", laundryScanShouldPollOrder(f.state))
+        assertEquals(LAUNDRY_SCAN_PENDING_POLL_INTERVAL_MS, laundryScanOrderPollDelayMs(f.state, f.clockNow))
+        f.controller.pay()
+        assertEquals("17 is not payable", 0, f.api.alipayCalls)
+
+        // 下一拍（6 秒节奏）：服务端从 17 走到 20，仍接着核对。
+        f.clockNow += LAUNDRY_SCAN_PENDING_POLL_INTERVAL_MS
+        f.api.detailStatus = 20
+        f.controller.refreshOrder(silent = true)
+        assertEquals(20, f.state.orderStatus)
+        assertTrue(laundryScanShouldPollOrder(f.state))
+        assertEquals(LAUNDRY_SCAN_PENDING_POLL_INTERVAL_MS, laundryScanOrderPollDelayMs(f.state, f.clockNow))
+
+        // 再一拍：20 → 40（洗衣中），显示服务端换算的剩余时间。
+        f.clockNow += LAUNDRY_SCAN_PENDING_POLL_INTERVAL_MS
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = 600
+        f.controller.refreshOrder(silent = true)
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(f.clockNow + 600_000L, f.state.remainUntil)
+        assertEquals("洗衣中", laundryScanStatusLabel(f.state.orderStatus, f.state.checkedPay))
+        assertEquals("剩余 10 分钟", laundryScanRemainingText(f.state.remainUntil, 40, f.clockNow))
+        assertEquals("洗衣中", JSONObject(f.store["homeOrder"] as String).getString("label"))
+        assertEquals(f.state.remainUntil, JSONObject(f.store["homeOrder"] as String).getLong("remainUntil"))
+        assertTrue(laundryScanShouldPollOrder(f.state))
+        assertTrue(f.completed.isEmpty())
+
+        // 最后一拍：服务端明确 50，清理持久化成功后只回调一次完成事件（宿主收起面板回到原页面）。
+        f.api.detailStatus = 50
+        f.api.detailRemainTime = null
+        f.controller.refreshOrder(silent = true)
+        assertEquals("", f.state.orderId)
+        assertEquals(50, f.state.orderStatus)
+        assertFalse(laundryScanShouldPollOrder(f.state))
+        assertNull(f.store["orderId"])
+        assertNull(f.store["homeOrder"])
+        assertNull(f.store["orderPayConfirmed"])
+        assertEquals(listOf("123" to 50), f.completed)
+        // 之后不再复活或重复回调。
+        f.controller.refreshOrder(silent = true)
+        assertEquals(listOf("123" to 50), f.completed)
+    }
+
+    @Test fun pendingWatcherWithoutPanelRecoversRestored17ThroughToTerminal() {
+        // 弹窗从未打开：本机只有已存订单号，没有付款确认；待处理页的 watcher 接管查单。
+        val f = Fixture(orderId = "123")
+        f.clockNow = 1_700_000_000_000L
+        assertNull(f.store["orderPayConfirmed"])
+        f.api.detailStatus = 17
+        val watcher = f.newController()
+        watcher.start()
+        assertEquals(17, f.state.orderStatus)
+        assertEquals("123", f.state.orderId)
+        assertFalse(f.state.checkedPay)
+        assertTrue("pending page must keep polling 17", laundryScanShouldPollOrder(f.state))
+        assertEquals(LAUNDRY_SCAN_PENDING_POLL_INTERVAL_MS, laundryScanOrderPollDelayMs(f.state, f.clockNow))
+
+        f.clockNow += LAUNDRY_SCAN_PENDING_POLL_INTERVAL_MS
+        f.api.detailStatus = 40
+        f.api.detailRemainTime = 300
+        watcher.refreshOrder(silent = true)
+        assertEquals(40, f.state.orderStatus)
+        assertEquals(f.clockNow + 300_000L, f.state.remainUntil)
+        assertEquals("剩余 5 分钟", laundryScanRemainingText(f.state.remainUntil, 40, f.clockNow))
+        assertTrue(f.completed.isEmpty())
+
+        f.api.detailStatus = 50
+        f.api.detailRemainTime = null
+        watcher.refreshOrder(silent = true)
+        assertEquals("", f.state.orderId)
+        assertEquals(50, f.state.orderStatus)
+        assertNull(f.store["orderId"])
+        assertNull(f.store["homeOrder"])
+        assertEquals(listOf("123" to 50), f.completed)
+        watcher.close()
+    }
+
 }

@@ -38,7 +38,8 @@ func writeRaw(w http.ResponseWriter, status int, contentType string, body []byte
 		h.Set("Content-Security-Policy", csp)
 	}
 	for _, kv := range headers {
-		h.Add(kv[0], kv[1])
+		// 显式传入的响应头（如 Cache-Control）覆盖默认值，避免出现 no-store 与 public 并存的双重头。
+		h.Set(kv[0], kv[1])
 	}
 	w.WriteHeader(status)
 	if len(body) > 0 {

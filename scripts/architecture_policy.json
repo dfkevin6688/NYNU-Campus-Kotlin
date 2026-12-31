@@ -20,6 +20,7 @@
         ":feature:library",
         ":feature:map",
         ":feature:power",
+        ":feature:quiz",
         ":feature:timetable",
         ":feature:trajectory",
         ":feature:water",
@@ -113,6 +114,10 @@
       "production": [
         ":core:model"
       ]
+    },
+    ":feature:quiz": {
+      "visibility": "public",
+      "production": []
     },
     ":feature:timetable": {
       "visibility": "public",

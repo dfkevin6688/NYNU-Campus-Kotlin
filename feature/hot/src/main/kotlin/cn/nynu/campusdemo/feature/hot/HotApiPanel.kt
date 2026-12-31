@@ -19,8 +19,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import cn.nynu.campusdemo.CampusServiceBackground
 import cn.nynu.campusdemo.CampusServiceBar
+import kotlinx.coroutines.awaitCancellation
 
 private val HotNavigationSaver = listSaver<HotNavigation, Any>(
     save = { listOf(it.historyOpen, it.detailId ?: "", it.snapshotId ?: 0L) },
@@ -55,6 +59,10 @@ fun HotNativePanel(onExit: () -> Unit, environment: HotEnvironment) {
 @Composable
 internal fun HotPanel(controller: HotController, onExit: () -> Unit) {
     var savedNavigation by rememberSaveable(stateSaver = HotNavigationSaver) { mutableStateOf(HotNavigation()) }
+    // 三个列表分支各自独立的滚动状态，提升到 when 分支之外并在进程/配置重建时保存。
+    val todayScroll = rememberSaveable(saver = HotListScrollState.Saver) { HotListScrollState() }
+    val historyScroll = rememberSaveable(saver = HotListScrollState.Saver) { HotListScrollState() }
+    val snapshotScroll = rememberSaveable(saver = HotListScrollState.Saver) { HotListScrollState() }
     LaunchedEffect(controller) {
         controller.restore(savedNavigation)
         controller.start()
@@ -67,7 +75,34 @@ internal fun HotPanel(controller: HotController, onExit: () -> Unit) {
     val current = state.panel
     val readyBoard = (current as? HotPanelState.Ready)?.board
     val listBoard = if (state.snapshotId != null) state.snapshotBoard else readyBoard
-    val selected = state.detailId?.let { id -> listBoard?.items?.firstOrNull { it.threadId == id } }
+    val selected = state.detailId?.let { id ->
+        state.detailEntry?.takeIf { it.threadId == id } ?: listBoard?.items?.firstOrNull { it.threadId == id }
+    }
+    val showDisabled = current is HotPanelState.Disabled
+    val showDetail = !showDisabled && selected != null && listBoard != null
+    val showSnapshot = !showDisabled && !showDetail && state.snapshotBoard != null
+    val showHistory = !showDisabled && !showDetail && !showSnapshot && state.historyOpen &&
+        !state.snapshotLoading && !state.snapshotFailed
+    // 最新榜顶层页面（加载中/已就绪/无缓存暂时不可用）都参与前台复查：
+    // 无缓存首读失败落到「暂无可用热点」后，停留 60 秒自动再查，回前台立即再查；停止展示不参与。
+    val latestRecoverable = !showDisabled && !showDetail && !showSnapshot && !state.snapshotLoading &&
+        !state.snapshotFailed && !state.historyOpen &&
+        (current is HotPanelState.Ready || current is HotPanelState.Loading || current is HotPanelState.Unavailable)
+
+    // 最新榜顶层页面前台可见期间才做定时复查；回前台/从详情或历史返回列表时立即复查。
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(controller, lifecycle, latestRecoverable) {
+        if (!latestRecoverable) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            controller.setListVisible(true)
+            try {
+                awaitCancellation()
+            } finally {
+                controller.setListVisible(false)
+            }
+        }
+    }
+
     BackHandler(
         enabled = selected != null || state.snapshotBoard != null || state.snapshotLoading ||
             state.snapshotFailed || state.historyOpen,
@@ -83,36 +118,41 @@ internal fun HotPanel(controller: HotController, onExit: () -> Unit) {
         color = Color.Transparent,
     ) {
         when {
-            current is HotPanelState.Disabled -> HotUnavailableScreen(
+            showDisabled -> HotUnavailableScreen(
                 onExit, "热点内容暂不可用", "运营已关闭热点展示，请稍后再来看看。",
             )
-            selected != null && listBoard != null -> key(listBoard.snapshotId, selected.threadId) {
+            showDetail -> key(listBoard!!.snapshotId, selected!!.threadId) {
                 HotDetailScreen(selected, listBoard, isHistory = state.snapshotBoard != null) {
                     controller.closeDetail()
                 }
             }
-            state.snapshotBoard != null -> HotListScreen(
+            showSnapshot -> HotListScreen(
                 board = state.snapshotBoard!!, cacheNote = null, historyMode = true,
                 onBack = { controller.closeSnapshot() }, onOpen = { controller.openDetail(it.threadId) },
-                onHistory = null,
+                onHistory = null, scroll = snapshotScroll,
             )
-            state.snapshotLoading -> HotLoadingBar("历史热点", { controller.closeSnapshot() })
-            state.snapshotFailed -> HotErrorBar(
+            !showDisabled && !showDetail && state.snapshotLoading -> HotLoadingBar("历史热点", { controller.closeSnapshot() })
+            !showDisabled && !showDetail && state.snapshotFailed -> HotErrorBar(
                 "历史热点", "该期快照暂时无法加载", { controller.closeSnapshot() },
                 onRetry = { controller.retrySnapshot() },
             )
-            state.historyOpen -> HotHistoryScreen(
+            showHistory -> HotHistoryScreen(
                 entries = state.historyEntries, onBack = { controller.closeHistory() },
-                onOpen = { controller.openSnapshot(it) },
+                onOpen = {
+                    snapshotScroll.resetToTop()
+                    controller.openSnapshot(it)
+                },
                 loading = state.historyLoading, failed = state.historyFailed, hasMore = state.historyHasMore,
                 loadingMore = state.historyLoadingMore,
                 onLoadMore = { controller.loadHistory(false) }, onRetry = { controller.loadHistory(true) },
+                scroll = historyScroll,
             )
             current is HotPanelState.Ready -> HotListScreen(
                 board = current.board, cacheNote = current.cacheNote, historyMode = false,
                 onBack = onExit, onOpen = { controller.openDetail(it.threadId) },
                 onRefresh = { controller.refresh() }, refreshing = state.refreshing,
                 onHistory = { controller.openHistory() },
+                scroll = todayScroll,
             )
             current is HotPanelState.Loading -> HotLoadingBar("今日热点", onExit)
             else -> HotUnavailableScreen(

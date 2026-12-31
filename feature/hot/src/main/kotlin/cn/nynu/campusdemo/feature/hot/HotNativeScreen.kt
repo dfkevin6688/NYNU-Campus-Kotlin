@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -50,73 +51,6 @@ private const val hotFlameIcon = "M12 22C7.6 22 4.5 18.7 4.5 14.8C4.5 11.4 6.8 9
     "C20 18.7 17 22 12 22ZM12 18.8C14 18.8 15.4 17.4 15.4 15.5C15.4 13.6 14 12.6 13.1 11.1" +
     "C12.6 12.6 11.2 13.1 10.6 14.1C10.1 14.9 9.6 15.5 9.6 16.4C9.6 17.8 10.6 18.8 12 18.8Z"
 
-/**
- * 今日热点（只读）。当前原型从随包示例快照读取；接入服务端后改为
- * `GET /v1/hot/topics` + 本地缓存 + 离线兜底，展示层（本文件）不变。
- */
-@Composable
-internal fun HotSeedDemoPanel(onExit: () -> Unit) {
-    val context = LocalContext.current
-    val app = context.applicationContext
-    val scope = rememberCoroutineScope()
-    val controller = remember { HotSeedController(AssetHotSeedSource(app), scope) }
-    LaunchedEffect(controller) { controller.start() }
-    DisposableEffect(controller) { onDispose { controller.close() } }
-    val seed by controller.state.collectAsState()
-    Surface(Modifier.fillMaxSize().background(CampusServiceBackground()), color = Color.Transparent) {
-        when (val current = seed) {
-            HotSeedState.Failed -> HotUnavailableScreen(
-                onExit, "暂无可用热点", "热点内容暂时无法加载，请稍后再来看看。",
-                onRetry = { controller.retry() },
-            )
-            HotSeedState.Loading -> Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                CampusServiceBar("今日热点", onExit)
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
-                }
-            }
-            is HotSeedState.Ready -> HotFlow(current.board, cacheNote = null, onExit = onExit)
-        }
-    }
-}
-
-/**
- * 热点主流程：最新榜 → 详情 / 历史热点 → 历史某期榜单 → 该期详情。
- * [cacheNote] 非空表示当前展示的是离线缓存（带抓取时间提示）。
- * 历史目录当前用示例数据（[previewHistoryEntries]），接服务端后替换为 `/v1/hot/history`。
- */
-@Composable
-internal fun HotFlow(board: HotBoard, cacheNote: String? = null, onExit: () -> Unit) {
-    val historyEntries = remember(board) { previewHistoryEntries(board) }
-    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var historyOpen by rememberSaveable { mutableStateOf(false) }
-    var snapshotId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val snapshotBoard = snapshotId?.let { id -> historyEntries.firstOrNull { it.snapshotId == id }?.board }
-    val listBoard = snapshotBoard ?: board
-    val selected = detailId?.let { id -> listBoard.items.firstOrNull { it.threadId == id } }
-    BackHandler(enabled = selected != null || snapshotBoard != null || historyOpen) {
-        when {
-            selected != null -> detailId = null
-            snapshotBoard != null -> snapshotId = null
-            else -> historyOpen = false
-        }
-    }
-    when {
-        selected != null -> key(listBoard.snapshotId, selected.threadId) {
-            HotDetailScreen(selected, listBoard, isHistory = snapshotBoard != null) { detailId = null }
-        }
-        snapshotBoard != null -> HotListScreen(
-            board = snapshotBoard, cacheNote = null, historyMode = true,
-            onBack = { snapshotId = null }, onOpen = { detailId = it.threadId }, onHistory = null,
-        )
-        historyOpen -> HotHistoryScreen(historyEntries, onBack = { historyOpen = false }, onOpen = { snapshotId = it.snapshotId })
-        else -> HotListScreen(
-            board = board, cacheNote = cacheNote, historyMode = false,
-            onBack = onExit, onOpen = { detailId = it.threadId }, onHistory = { historyOpen = true },
-        )
-    }
-}
-
 @Composable
 internal fun HotUnavailableScreen(onBack: () -> Unit, title: String, message: String, onRetry: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
@@ -144,9 +78,21 @@ internal fun HotListScreen(
     board: HotBoard, cacheNote: String?, historyMode: Boolean,
     onBack: () -> Unit, onOpen: (HotEntry) -> Unit, onHistory: (() -> Unit)?,
     onRefresh: (() -> Unit)? = null, refreshing: Boolean = false,
+    scroll: HotListScrollState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .45f
+    val keys = remember(board, cacheNote, historyMode) {
+        buildList {
+            if (cacheNote != null) add("cache-note")
+            add("hot-hero")
+            add("hot-heading")
+            board.items.forEach { add(it.threadId) }
+            add("hot-foot")
+        }
+    }
+    val listState = scroll?.listState ?: rememberLazyListState()
+    HotListScrollBinding(scroll, keys)
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().testTag(if (historyMode) "hot-snapshot" else "hot-list"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,7 +104,9 @@ internal fun HotListScreen(
             if (onHistory != null) CampusServiceAction("历史", onHistory, icon = Glyph.clock)
         }
         LazyColumn(
-            Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f),
+            state = listState,
+            modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f)
+                .testTag(if (historyMode) "hot-snapshot-rows" else "hot-list-rows"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -335,10 +283,24 @@ internal fun HotHistoryScreen(
     entries: List<HotHistoryEntry>, onBack: () -> Unit, onOpen: (HotHistoryEntry) -> Unit,
     loading: Boolean = false, failed: Boolean = false, hasMore: Boolean = false,
     loadingMore: Boolean = false, onLoadMore: (() -> Unit)? = null, onRetry: (() -> Unit)? = null,
+    scroll: HotListScrollState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .45f
     val today = entries.maxOfOrNull { it.date } ?: LocalDate.now().toString()
+    val keys = remember(entries, hasMore, onLoadMore != null) {
+        buildList {
+            add("history-intro")
+            entries.groupBy { it.date }.forEach { (date, list) ->
+                add("history-date-$date")
+                list.forEach { add("history-snap-${it.snapshotId}") }
+            }
+            if (entries.isEmpty()) add("history-empty")
+            if (hasMore && onLoadMore != null) add("history-more")
+            add("history-foot")
+        }
+    }
+    val listState = scroll?.listState ?: rememberLazyListState()
     Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("hot-history"), horizontalAlignment = Alignment.CenterHorizontally) {
         CampusServiceBar("历史热点", onBack)
         if (loading && entries.isEmpty()) {
@@ -356,8 +318,10 @@ internal fun HotHistoryScreen(
             }
             return@Column
         }
+        HotListScrollBinding(scroll, keys)
         LazyColumn(
-            Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f),
+            state = listState,
+            modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth().weight(1f).testTag("hot-history-rows"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

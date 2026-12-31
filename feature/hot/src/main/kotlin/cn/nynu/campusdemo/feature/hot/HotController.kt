@@ -1,76 +1,19 @@
 package cn.nynu.campusdemo.feature.hot
 
-import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import cn.nynu.campusdemo.core.request.OperationEpoch
 import cn.nynu.campusdemo.core.request.RequestRevision
 import cn.nynu.campusdemo.core.request.attemptRequest
 
-/** 热点页面依赖的数据源接口；生产实现走 HotRepository，测试注入可控假实现。 */
-internal interface HotSource {
-    suspend fun cachedBoardWithHidden(): HotBoard?
-    suspend fun isCacheFresh(): Boolean
-    suspend fun fetchLatest(): HotRepository.LatestOutcome
-    suspend fun saveCache(raw: String, hiddenVersion: String, hiddenIds: List<String>): HotCacheChange
-    suspend fun saveLatest(outcome: HotRepository.LatestOutcome.Ok): HotCacheChange =
-        saveCache(outcome.raw, outcome.hiddenVersion, outcome.hiddenIds)
-    suspend fun fetchHistory(limit: Int = 20, beforeId: Long = 0): HotRepository.HistoryPage
-    suspend fun cachedHistory(): Pair<HotRepository.HistoryPage, Long>?
-    fun isFresh(savedAt: Long): Boolean
-    suspend fun fetchSnapshot(snapshotId: Long): HotBoard?
-    suspend fun fetchSnapshotWithChange(snapshotId: Long): HotSnapshotOutcome =
-        HotSnapshotOutcome(fetchSnapshot(snapshotId), HotCacheChange(false, false))
-    suspend fun readLatestForDisplay(
-        outcome: HotRepository.LatestOutcome.Ok? = null,
-        save: HotCacheChange? = null,
-    ): HotLatestRead {
-        // 合成数据源没有仓库票据时可直接返回其成功响应。
-        if (outcome != null && outcome.writeToken == null && save?.applied != false) {
-            return HotLatestRead(outcome.board, fresh = true)
-        }
-        val cached = cachedBoardWithHidden()
-        return HotLatestRead(cached, fresh = cached != null && isCacheFresh())
-    }
-    suspend fun clearCache()
-}
-
-internal class HotRepositorySource(
-    private val app: Context,
-    private val environment: HotEnvironment,
-) : HotSource {
-    override suspend fun cachedBoardWithHidden(): HotBoard? =
-        withContext(Dispatchers.IO) { HotRepository.cachedBoardWithHidden(app) }
-    override suspend fun isCacheFresh(): Boolean =
-        withContext(Dispatchers.IO) { HotRepository.isCacheFresh(app) }
-    override suspend fun fetchLatest(): HotRepository.LatestOutcome =
-        withContext(Dispatchers.IO) { HotRepository.fetchLatest(app, environment) }
-    override suspend fun saveCache(raw: String, hiddenVersion: String, hiddenIds: List<String>): HotCacheChange =
-        withContext(Dispatchers.IO) { HotRepository.saveCache(app, raw, hiddenVersion, hiddenIds) }
-    override suspend fun saveLatest(outcome: HotRepository.LatestOutcome.Ok): HotCacheChange =
-        withContext(Dispatchers.IO) { HotRepository.saveLatest(app, outcome) }
-    override suspend fun fetchHistory(limit: Int, beforeId: Long): HotRepository.HistoryPage =
-        withContext(Dispatchers.IO) { HotRepository.fetchHistory(app, environment, limit, beforeId) }
-    override suspend fun cachedHistory(): Pair<HotRepository.HistoryPage, Long>? =
-        withContext(Dispatchers.IO) { HotRepository.cachedHistory(app) }
-    override fun isFresh(savedAt: Long): Boolean = HotRepository.isFresh(savedAt)
-    override suspend fun fetchSnapshot(snapshotId: Long): HotBoard? =
-        withContext(Dispatchers.IO) { HotRepository.fetchSnapshot(app, environment, snapshotId) }
-    override suspend fun fetchSnapshotWithChange(snapshotId: Long): HotSnapshotOutcome =
-        withContext(Dispatchers.IO) { HotRepository.fetchSnapshotWithChange(app, environment, snapshotId) }
-    override suspend fun readLatestForDisplay(outcome: HotRepository.LatestOutcome.Ok?, save: HotCacheChange?) =
-        withContext(Dispatchers.IO) { HotRepository.readLatestForDisplay(app, outcome.takeIf { save == null }) }
-
-    override suspend fun clearCache() {
-        withContext(Dispatchers.IO) { HotRepository.clearCache(app) }
-    }
-}
+/** 最新榜单在列表持续可见时的自动复查周期。 */
+internal const val HOT_AUTO_REFRESH_INTERVAL_MS = 60_000L
 
 /**
  * 热点页面状态控制器（纯 Kotlin + Coroutines，可在 JVM 合成测试中注入数据源）。
@@ -85,6 +28,7 @@ internal class HotRepositorySource(
 internal class HotController(
     private val source: HotSource,
     private val scope: CoroutineScope,
+    private val autoRefreshIntervalMs: Long = HOT_AUTO_REFRESH_INTERVAL_MS,
 ) {
     private val mutable = MutableStateFlow(HotUiState())
     val state = mutable.asStateFlow()
@@ -105,6 +49,9 @@ internal class HotController(
     private var historyResetJob: Job? = null
     private var historyMoreJob: Job? = null
     private var snapshotJob: Job? = null
+    private var visibleJob: Job? = null
+    private var listVisible = false
+    private var listEverVisible = false
 
     private fun update(transform: (HotUiState) -> HotUiState) {
         if (closed) return
@@ -148,7 +95,7 @@ internal class HotController(
         )
     }
 
-    /** 幂等启动：恢复的导航需要数据时重新加载，并按 TTL 先读缓存再决定是否联网。 */
+    /** 幂等启动：恢复的导航需要数据时重新加载，先展示本地缓存，再在后台自动核对最新榜单。 */
     fun start() {
         if (closed || started) return
         started = true
@@ -159,17 +106,53 @@ internal class HotController(
         if (restored.historyOpen && (!restored.historyLoaded || restored.historyFailed)) {
             loadHistory(reset = true)
         }
-        loadLatest(force = false)
+        // 本地 3 天缓存只决定离线兜底与历史缓存，不再阻止联网核对最新榜。
+        loadLatest(force = false, automatic = true)
     }
 
     /** 页面顶部手动刷新：强制联网并取消仍在途的旧首屏请求。 */
     fun refresh() {
         if (closed || current.panel is HotPanelState.Disabled) return
-        loadLatest(force = true)
+        loadLatest(force = true, automatic = false)
     }
 
-    private fun loadLatest(force: Boolean) {
+    /**
+     * 最新榜单顶层页面是否正处于前台可见（加载中/已就绪/无缓存暂时不可用；已挂载、应用 RESUMED
+     * 且没有进入详情/历史）。无缓存首读失败落到「暂无可用热点」后仍保持可见，因此也能自动恢复。
+     *
+     * 可见期间按 [autoRefreshIntervalMs]（默认 60 秒）静默复查最新榜；每次从不可见回到可见
+     * （回前台、从详情/历史返回列表）立即复查一次。首次显示页面不重复触发，因为 [start]
+     * 已主动核对过。复查在途时重复触发直接合并，不会并发多个最新榜请求；手动 [refresh]
+     * 不受此限，仍可立即发起并取消在途请求。停止展示（Disabled）不参与复查。
+     */
+    fun setListVisible(visible: Boolean) {
+        if (closed || listVisible == visible) return
+        listVisible = visible
+        visibleJob?.cancel()
+        visibleJob = null
+        if (!visible) return
+        if (current.panel is HotPanelState.Disabled) return
+        val firstVisibility = !listEverVisible
+        listEverVisible = true
+        val startEpoch = epoch.current
+        visibleJob = scope.launch {
+            if (!firstVisibility) loadLatest(force = false, automatic = true)
+            while (isActive && listVisible && !closed && startEpoch == this@HotController.epoch.current) {
+                delay(autoRefreshIntervalMs)
+                if (!listVisible || closed) break
+                loadLatest(force = false, automatic = true)
+            }
+        }
+    }
+
+    /**
+     * @param automatic true 表示初始/定时/回前台的静默复查：不显示刷新中，不闪空，不因失败
+     * 覆盖已有列表，在途时合并触发，且详情打开期间保留详情不被普通榜单更新踢回列表。
+     */
+    private fun loadLatest(force: Boolean, automatic: Boolean) {
         if (closed) return
+        if (current.panel is HotPanelState.Disabled) return
+        if (automatic && loadJob?.isActive == true) return
         val epoch = this.epoch.current
         val revision = loadStream.next().version
         loadJob?.cancel()
@@ -177,17 +160,19 @@ internal class HotController(
             try {
                 if (!force) {
                     if (current.panel !is HotPanelState.Ready) {
-                        val cached = publishLatest({ loadValid(epoch, revision) }) { read ->
-                            read.board?.let { board -> update { it.copy(panel = HotPanelState.Ready(board, read.cacheNote)) } }
+                        publishLatest({ loadValid(epoch, revision) }) { read ->
+                            read.board?.let { board ->
+                                update { state ->
+                                    if (state.panel is HotPanelState.Disabled || state.panel is HotPanelState.Ready) state
+                                    else state.copy(panel = HotPanelState.Ready(board, read.cacheNote))
+                                }
+                            }
                         }
-                        if (!loadValid(epoch, revision) || cached?.fresh == true) return@launch
-                    } else {
-                        val fresh = attempt { source.isCacheFresh() }.getOrDefault(false)
                         if (!loadValid(epoch, revision)) return@launch
-                        if (fresh) return@launch
                     }
+                } else {
+                    update { if (it.panel is HotPanelState.Disabled) it else it.copy(refreshing = true) }
                 }
-                update { if (it.panel is HotPanelState.Disabled) it else it.copy(refreshing = true) }
                 val outcome = attempt { source.fetchLatest() }
                 if (!loadValid(epoch, revision)) return@launch
                 outcome.fold(
@@ -196,8 +181,10 @@ internal class HotController(
                             is HotRepository.LatestOutcome.Ok -> {
                                 val change = attempt { source.saveLatest(res) }.getOrNull()
                                 if (!loadValid(epoch, revision)) return@launch
+                                val hiddenChanged = change?.hiddenChanged == true || res.hiddenChanged
+                                val preserveDetail = automatic && !hiddenChanged
                                 val published = publishLatest({ loadValid(epoch, revision) }, res, change) { read ->
-                                    update { it.finishLatest(read) }
+                                    update { it.finishLatest(read, preserveOpenDetail = preserveDetail) }
                                 }
                                 if (!loadValid(epoch, revision)) return@launch
                                 if (published == null) update { it.finishLatest(null) }
@@ -421,6 +408,7 @@ internal class HotController(
                     snapshotLoading = false,
                     snapshotFailed = false,
                     detailId = null,
+                    detailEntry = null,
                 )
             }
             return
@@ -463,6 +451,7 @@ internal class HotController(
                 snapshotLoading = true,
                 snapshotFailed = false,
                 detailId = if (resetDetail) null else state.detailId,
+                detailEntry = if (resetDetail) null else state.detailEntry,
             )
         }
         snapshotJob = scope.launch {
@@ -508,18 +497,24 @@ internal class HotController(
                 snapshotLoading = false,
                 snapshotFailed = false,
                 detailId = null,
+                detailEntry = null,
             )
         }
     }
 
     fun openDetail(threadId: String) {
         if (closed) return
-        update { it.copy(detailId = threadId) }
+        update { state ->
+            val board = if (state.snapshotId != null) state.snapshotBoard else (state.panel as? HotPanelState.Ready)?.board
+            val entry = board?.items?.firstOrNull { it.threadId == threadId }
+                ?: state.detailEntry?.takeIf { it.threadId == threadId }
+            state.copy(detailId = threadId, detailEntry = entry)
+        }
     }
 
     fun closeDetail() {
         if (closed) return
-        update { it.copy(detailId = null) }
+        update { it.copy(detailId = null, detailEntry = null) }
     }
 
     /** 服务端关闭展示是全局状态：清空页面数据并使所有在途/未来旧回包失效。 */
@@ -530,15 +525,19 @@ internal class HotController(
         historyResetStream.invalidate()
         historyMoreStream.invalidate()
         snapshotStream.invalidate()
+        loadJob?.cancel()
         snapshotJob?.cancel()
         historyResetJob?.cancel()
         historyMoreJob?.cancel()
+        visibleJob?.cancel()
+        visibleJob = null
         update {
             it.copy(
                 panel = HotPanelState.Disabled,
                 refreshing = false,
                 historyOpen = false,
                 detailId = null,
+                detailEntry = null,
                 snapshotId = null,
                 snapshotBoard = null,
                 snapshotLoading = false,
@@ -567,5 +566,8 @@ internal class HotController(
         historyResetJob?.cancel()
         historyMoreJob?.cancel()
         snapshotJob?.cancel()
+        visibleJob?.cancel()
+        visibleJob = null
+        listVisible = false
     }
 }

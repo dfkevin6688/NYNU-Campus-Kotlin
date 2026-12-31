@@ -36,7 +36,7 @@ private const val KEY_HISTORY_RAW = "history_raw"
 private const val KEY_HISTORY_SAVED_AT = "history_saved_at"
 
 /** 历史快照内存 LRU 上限 16 期（访问顺序淘汰）；单期约 40–160 KB，16 期约 0.7–2.6 MB。 */
-private fun errorCode(body: String): String = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+internal fun errorCode(body: String): String = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
 
 private fun ensureOk(code: Int, body: String) {
     if (code == 404 && errorCode(body) == "hot_disabled") throw HotDisabledException()
@@ -400,7 +400,8 @@ internal object HotRepository {
 
     private fun get(environment: HotEnvironment, path: String): Pair<Int, String> {
         val origin = environment.origin.trimEnd('/')
-        val connection = Http.openPlain("GET", origin + path, 6000, 15000, environment.headers())
+        val headers = hotRequestHeaders(environment.headers(), path)
+        val connection = Http.openPlain("GET", origin + path, 6000, 15000, headers)
         return try {
             connection.instanceFollowRedirects = false
             val code = connection.responseCode

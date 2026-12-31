@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,11 +40,13 @@ class HotPanelUiTest {
         var cacheFresh = false
         var latest: HotRepository.LatestOutcome = HotRepository.LatestOutcome.Ok(sampleBoard(8, "t8"), "{}", "1", emptyList())
         var latestFailures = 0
+        var latestCalls = 0
         var history = HotRepository.HistoryPage(emptyList(), 0, false)
         var snapshot: HotBoard? = null
         override suspend fun cachedBoardWithHidden(): HotBoard? = cachedBoardValue
         override suspend fun isCacheFresh(): Boolean = cacheFresh
         override suspend fun fetchLatest(): HotRepository.LatestOutcome {
+            latestCalls++
             if (latestFailures > 0) {
                 latestFailures--
                 throw java.io.IOException("synthetic network failure")
@@ -63,18 +66,21 @@ class HotPanelUiTest {
         source: FakeHotSource,
         dark: Boolean = false,
         onExit: () -> Unit = {},
+        intervalMs: Long = HOT_AUTO_REFRESH_INTERVAL_MS,
     ) {
         compose.setContent {
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                HotTestHarness(source, onExit)
+                HotTestHarness(source, onExit, intervalMs)
             }
         }
     }
 
     @Composable
-    private fun HotTestHarness(source: HotSource, onExit: () -> Unit) {
+    private fun HotTestHarness(source: HotSource, onExit: () -> Unit, intervalMs: Long) {
         val scope = rememberCoroutineScope()
-        val controller = androidx.compose.runtime.remember(source, scope) { HotController(source, scope) }
+        val controller = androidx.compose.runtime.remember(source, scope) {
+            HotController(source, scope, autoRefreshIntervalMs = intervalMs)
+        }
         HotPanel(controller = controller, onExit = onExit)
     }
 
@@ -163,6 +169,18 @@ class HotPanelUiTest {
     }
 
     @Test
+    fun networkFailureWithoutCache_recoversAutomaticallyWhileStayingOnPage() {
+        val source = FakeHotSource().apply { latestFailures = 1 }
+        setPanel(source, intervalMs = 120L)
+        waitForText("暂无可用热点")
+        // 不点击「重试」：停留在本页，按自动复查节奏静默恢复并显示榜单。
+        waitForTag("hot-list")
+        compose.onNodeWithText("Synthetic topic t8").assertIsDisplayed()
+        assertTrue("automatic recovery should fetch again", source.latestCalls >= 2)
+        assertEquals(0, compose.onAllNodesWithText("暂无可用热点").fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun cachedBoard_isShownWithOfflineNote_whenServerUnavailable() {
         val cached = sampleBoard(7, "cached")
         val source = FakeHotSource().apply {
@@ -182,6 +200,23 @@ class HotPanelUiTest {
         setPanel(source, dark = true)
         waitForTag("hot-list")
         compose.onNodeWithText("Synthetic topic t8").assertIsDisplayed()
+    }
+
+    @Test
+    fun freshCachedBoardAIsReplacedByServerBoardBOnEntry() {
+        val source = FakeHotSource().apply {
+            cachedBoardValue = sampleBoard(7, "a1", "a2")
+            cacheFresh = true
+            latest = HotRepository.LatestOutcome.Ok(sampleBoard(8, "b1", "b2"), "b", "1", emptyList())
+        }
+        setPanel(source)
+        waitForText("Synthetic topic b1")
+        assertEquals(0, compose.onAllNodesWithText("Synthetic topic a1").fetchSemanticsNodes().size)
+        assertEquals(
+            "fresh cache must not show offline note",
+            0,
+            compose.onAllNodesWithText("离线缓存", substring = true).fetchSemanticsNodes().size,
+        )
     }
 }
 

@@ -15,8 +15,9 @@ func (s *Server) v1HotTopics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		board hot.Board
-		err   error
+		board    hot.Board
+		err      error
+		snapshot bool
 	)
 	if raw := strings.TrimSpace(r.URL.Query().Get("snapshot")); raw != "" {
 		id, perr := strconv.ParseInt(raw, 10, 64)
@@ -24,6 +25,7 @@ func (s *Server) v1HotTopics(w http.ResponseWriter, r *http.Request) {
 			replyJSON(w, 400, map[string]any{"error": "bad_snapshot"})
 			return
 		}
+		snapshot = true
 		board, err = s.hot.ByID(r.Context(), id)
 	} else {
 		board, err = s.hot.Latest(r.Context())
@@ -42,7 +44,16 @@ func (s *Server) v1HotTopics(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	replyJSON(w, 200, board, [2]string{"Cache-Control", "public, max-age=300"})
+	replyJSON(w, 200, board, [2]string{"Cache-Control", hotTopicsCacheControl(snapshot)})
+}
+
+// hotTopicsCacheControl: 最新榜（无 snapshot 参数）随时可能被后台刷新替换，响应要求共享缓存每次
+// 重新验证，避免代理在 300 秒内继续返回旧榜；历史快照内容不可变，保持独立的长缓存策略。
+func hotTopicsCacheControl(snapshot bool) string {
+	if snapshot {
+		return "public, max-age=300"
+	}
+	return "no-cache"
 }
 
 func (s *Server) v1HotHistory(w http.ResponseWriter, r *http.Request) {

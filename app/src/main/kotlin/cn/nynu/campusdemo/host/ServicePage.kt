@@ -29,6 +29,7 @@ import cn.nynu.campusdemo.feature.cats.MimiViewerOriginal
 import cn.nynu.campusdemo.feature.cats.NativeCats
 import cn.nynu.campusdemo.common.NativeExit
 import cn.nynu.campusdemo.feature.power.PowerServiceHost
+import cn.nynu.campusdemo.feature.quiz.QuizServiceScreen
 import cn.nynu.campusdemo.common.identityPrefs
 import cn.nynu.campusdemo.common.saveGalleryPhotoBytes
 import cn.nynu.campusdemo.feature.cats.decodeMimiPrivatePhoto
@@ -165,6 +166,9 @@ internal interface ServicePanelHost {
     fun finishService()
     val canRetryPower: Boolean
     fun retryPower()
+    /** 当前账号 owner；epoch 就绪前为 null，quiz 面板等待后再创建会话作用域。 */
+    val quizOwner: String? get() = null
+    fun quizAllowed(): Boolean = true
 }
 
 /**
@@ -176,6 +180,21 @@ internal interface ServicePanelHost {
 internal fun ServicePanelContent(host: ServicePanelHost) {
     fun finish() = host.finishService()
     val kind = ServiceRegistry.find(host.module)?.kind
+    if (kind == ServiceKind.QUIZ) {
+        val owner = host.quizOwner
+        if (owner == null) {
+            Column(Modifier.fillMaxSize().background(CampusServiceBackground())) {
+                ServiceHeader(host.module, host::goBack)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        } else {
+            Surface(Modifier.fillMaxSize().background(CampusServiceBackground()),
+                color = androidx.compose.ui.graphics.Color.Transparent) {
+                QuizServiceScreen(owner = owner, allowed = { host.quizAllowed() }, onExit = { finish() })
+            }
+        }
+        return
+    }
     val nativePower = host.powerHost.powerNativeFlow
     if (kind == ServiceKind.POWER && nativePower != null) {
         Surface(Modifier.fillMaxSize().background(CampusServiceBackground()),

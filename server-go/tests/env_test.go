@@ -86,6 +86,7 @@ type envOpts struct {
 	existingDB        string
 	existingCatDir    string
 	monitorDisabled   bool
+	quizWrite         bool
 }
 
 func newEnv(t testing.TB, opts ...func(*envOpts)) *testEnv {
@@ -106,6 +107,7 @@ func newEnv(t testing.TB, opts ...func(*envOpts)) *testEnv {
 	origin, _ := url.Parse("https://mimi.invalid/nynu")
 	cfg := &config.Config{
 		Env: "test", ListenAddr: "127.0.0.1:0", DBPath: filepath.Join(dir, "service.sqlite3"), CatDir: catDir,
+		QuizDir: filepath.Join(dir, "quiz"), QuizWrite: o.quizWrite,
 		PublicOrigin: origin, MediaPrefix: "/nynu/media", MediaBase: "https://mimi.invalid/nynu/media",
 		AdminPassword: adminPass, UpdateManifest: updateL, KotlinUpdateManifest: updateK,
 		RateLimitDisabled: o.rateLimitDisabled,

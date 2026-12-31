@@ -101,6 +101,7 @@ PURE_FEATURE_MODULES = (
     ":feature:catalogue", ":feature:library", ":feature:feedback", ":feature:timetable",
     ":feature:academic", ":feature:learning", ":feature:trajectory", ":feature:power",
     ":feature:water", ":feature:laundry", ":feature:home", ":feature:cats", ":feature:map",
+    ":feature:quiz",
 )
 # :feature:hot owns a Compose UI. It may import Compose and its own feature.hot types, the
 # approved core:designsystem root-package symbols, core:model/core:request, core:network
@@ -946,6 +947,8 @@ def _legacy_module_errors(root):
         errors.extend(module_errors(root, ":feature:power", "feature/power/src/main/kotlin"))
     if settings.is_file() and ":feature:water" in modules(root):
         errors.extend(module_errors(root, ":feature:water", "feature/water/src/main/kotlin"))
+    if settings.is_file() and ":feature:quiz" in modules(root):
+        errors.extend(module_errors(root, ":feature:quiz", "feature/quiz/src/main/kotlin"))
     if settings.is_file() and ":feature:laundry" in modules(root):
         errors.extend(module_errors(root, ":feature:laundry", "feature/laundry/src/main/kotlin"))
     if settings.is_file() and ":feature:home" in modules(root):

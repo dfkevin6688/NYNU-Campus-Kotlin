@@ -70,6 +70,9 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
         mutableStateOf(if (closeTimetable != null) Destination.Schedule else
             Destination.entries.find { it.name == context.services().getString("launch", "") } ?: Destination.Home)
     }
+    // Keep the directory viewport for this CampusShell/owner even while the in-shell
+    // academic page replaces the tab content or the navigation bar switches tabs.
+    val campusDirectoryScroll = rememberScrollState()
     var editing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var showSchoolAccount by remember(state.session.owner) { mutableStateOf(false) }
@@ -227,7 +230,9 @@ internal fun CampusShell(state: CampusState, vm: CampusViewModel, gateway: Schoo
                         onSchoolAccountShown = { showSchoolAccount = false })
                     Destination.Tasks -> CachedTasks(state, now)
                     Destination.Campus -> CampusDirectoryPage(vm::open, service, { context.openService(ServiceKind.LEARNING) },
-                        openMap = { context.openCampusMap() }, openHot = { context.openService(ServiceKind.HOT) })
+                        openMap = { context.openCampusMap() }, openHot = { context.openService(ServiceKind.HOT) },
+                        openQuiz = { context.openService(ServiceKind.QUIZ) },
+                        scrollState = campusDirectoryScroll)
                 }
             }
         }

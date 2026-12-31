@@ -4,7 +4,7 @@
 
 ## 模块与依赖
 
-公开工程的 [settings.gradle](../settings.gradle) 注册了 22 个 Gradle 模块，包括主应用、两个共享库、五个核心模块和十四个业务模块。`server-go/` 单独用 Go 构建。正式应用 ID 为 `cn.nynu.campus`，主应用的 Kotlin 根包和 Android namespace 仍为 `cn.nynu.campusdemo`。
+公开工程的 [settings.gradle](../settings.gradle) 注册了 23 个 Gradle 模块，包括主应用、两个共享库、五个核心模块和十五个业务模块。`server-go/` 单独用 Go 构建。正式应用 ID 为 `cn.nynu.campus`，主应用的 Kotlin 根包和 Android namespace 仍为 `cn.nynu.campusdemo`。
 
 | 模块 | 路径 | 职责 |
 | --- | --- | --- |
@@ -24,6 +24,7 @@
 | 图书馆检索 | `feature/catalogue/` | 查询、分页、缓存和馆藏分组 |
 | 个人借阅 | `feature/library/` | 借阅状态、到期提示与续借控制 |
 | 电费 | `feature/power/` | 寝室、电费账本、统计与读取状态 |
+| 思政刷题 | `feature/quiz/` | 课程题库、练习/考试会话、判分、错题收藏与课程内搜题（不随公开仓库分发真实题库） |
 | 饮水 | `feature/water/` | 设备、收藏、账单、轮询和回执 |
 | 洗衣 | `feature/laundry/` | 附近与收藏、可用状态、订单和扫码规则 |
 | 地图业务 | `feature/map/` | 搜索、导航、选点与高清包传输状态 |
@@ -194,3 +195,7 @@
 python3 -B scripts/verify_public.py
 ./gradlew --no-configuration-cache --no-configure-on-demand -I scripts/check_architecture.init.gradle :checkArchitecture
 ```
+
+## 思政刷题模块（`feature/quiz/`）
+
+`:feature:quiz` 的 namespace 为 `cn.nynu.campusdemo.feature.quiz`，业务代码位于子包 `cn.nynu.campusdemo.feature.quiz.core`，无工程依赖（仅协程与 `org.json`）。模块负责题包解析（`QuizBankCodec`）、判分（`QuizGrader`）、课程内搜索与高亮映射（`QuizSearchIndex`）、会话/考试状态机与持久化编解码（`QuizStudyCore` 及其扩展）。宿主 `app/.../feature/quiz/` 保留既有 Compose 页面、`QuizController` 与正式页面 `QuizServiceScreen`，以及按账号隔离的文件存储 `QuizFileStorage`、HTTP 题包来源 `QuizHttpSource`（目录/单课题包、ETag/304、gzip、SHA-256 版本缓存）与资产题包来源 `QuizAssetSource`。真实题库不进入公开仓库，也不内置进正式发行包：Release/Perf 统一从服务端 `/v1/quiz/*` 按课程分发；仅 Debug 可用 `scripts/quiz/import_quiz_bank.py` 生成题包后以 `-PnynuQuizBankDir=<目录>` 注入资产做离线开发验证。

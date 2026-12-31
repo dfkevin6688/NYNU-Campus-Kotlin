@@ -102,13 +102,181 @@ class CampusNavigationTest {
         val safe = router.route(-100f, 0f, 0f, 100f, conservative = true)
         assertTrue(fast.ok); assertTrue(safe.ok)
         assertEquals(200f, fast.lengthM, 0.5f) // A-X-C 直接穿过未核实交叉转向
-        // 保守：A -> B (road30, 141.42) -> X -> C (沿 road20 直行, 200) = 341.42
-        assertEquals(341.42f, safe.lengthM, 0.8f)
-        assertTrue(safe.lengthM > fast.lengthM + 100f)
-        // 同一原始道路直行穿过交叉仍允许：B -> C 沿 road20
+        assertFalse("explicit relaxed request must not be flagged", fast.unverifiedTransfer)
+        // MAP-01 调整：保守绕行需 A->B(141.42)->X->C(200)=341.42，比放宽最短路 200m 多 141.42m，
+        // 超过 max(30m, 15%)=30m，属于有实质里程收益的同层交叉转向，允许回退最短路但必须保留未核实提示。
+        // （原策略阈值 max(25%, 250m) 过宽，会长期坚持这条多走 141m 的绕行。）
+        assertEquals(200f, safe.lengthM, 0.5f)
+        assertTrue("relaxed fallback must keep the unverified crossing notice", safe.unverifiedTransfer)
+        // 同一原始道路直行穿过未核实交叉仍允许且不需要未核实提示：B -> C 沿 road20。
         val straight = router.route(0f, -100f, 0f, 100f, conservative = true)
         assertTrue(straight.ok)
         assertEquals(200f, straight.lengthM, 0.5f)
+        assertFalse(straight.unverifiedTransfer)
+    }
+
+    /** 小幅保守绕行（比放宽最短路多走 max(30m, 15%) 以内）仍保留保守路线，不标未核实提示。 */
+    @Test fun smallConservativeDetourWithinThresholdStaysStrict() {
+        // A(0,0) 是 road10 起点；X(50,0) 是 road10 与 road20 的未核实内部交叉（禁转）；
+        // C(50,50) 在 road20 上；B(50,-10) 为 road20 上的可转向节点，并有 road30 短路 A-B 连接。
+        val nodes = "[" + listOf(
+            node(0f, 0f), node(50f, 0f, 0), node(50f, 50f), node(50f, -10f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 10, 50000, 0, "path", "横", flat(0f, 0f, 50f, 0f)),
+            edge(1, 2, 20, 50000, 0, "path", "纵", flat(50f, 0f, 50f, 50f)),
+            edge(0, 3, 30, 50990, 0, "path", "小绕", flat(0f, 0f, 50f, -10f)),
+            edge(3, 1, 20, 10000, 0, "path", "纵", flat(50f, -10f, 50f, 0f)),
+        ).joinToString(",")
+        val json = """{"schema":1,"version":"test-small-detour","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+        val router = NavRouter(NavNetwork.parse(json)!!)
+        val relaxed = router.route(0f, 0f, 50f, 50f, conservative = false)
+        assertEquals(100f, relaxed.lengthM, 0.5f)
+        // 保守路线 A->B(50.99)->X(10)->C(50) = 110.99m；多走 10.99m < max(30m, 15m)，保留保守路线。
+        val strict = router.route(0f, 0f, 50f, 50f, conservative = true)
+        assertTrue(strict.ok)
+        assertEquals(110.99f, strict.lengthM, 1.0f)
+        assertFalse(strict.unverifiedTransfer)
+    }
+
+    /** 已确认同层可通行的交叉（数据标记可转向）在保守图中直接可转，不产生未核实提示。 */
+    @Test fun confirmedSameLevelCrossingTurnsInConservativeGraph() {
+        val nodes = "[" + listOf(
+            node(-100f, 0f), node(0f, 0f, 1), node(100f, 0f), node(0f, -100f), node(0f, 100f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 10, 100000, 0, "path", "横", flat(-100f, 0f, 0f, 0f)),
+            edge(1, 2, 10, 100000, 0, "path", "横", flat(0f, 0f, 100f, 0f)),
+            edge(3, 1, 20, 100000, 0, "path", "纵", flat(0f, -100f, 0f, 0f)),
+            edge(1, 4, 20, 100000, 0, "path", "纵", flat(0f, 0f, 0f, 100f)),
+        ).joinToString(",")
+        val json = """{"schema":1,"version":"test-confirmed-cross","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+        val router = NavRouter(NavNetwork.parse(json)!!)
+        val route = router.route(-100f, 0f, 0f, 100f, conservative = true)
+        assertTrue(route.ok)
+        assertEquals(200f, route.lengthM, 0.5f)
+        assertFalse(route.unverifiedTransfer)
+    }
+
+    /** 桥梁/上下层在未核实节点保持隔离：地面道路可直行，地面与桥面之间不可转向（即使放宽图）。 */
+    @Test fun bridgeAndGroundStaySeparatedAtUnverifiedCrossing() {
+        val nodes = "[" + listOf(
+            node(0f, 0f), node(50f, 0f, 0), node(100f, 0f), node(50f, -50f), node(50f, 50f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 10, 50000, 0, "path", "地面路", flat(0f, 0f, 50f, 0f)),
+            edge(1, 2, 10, 50000, 0, "path", "地面路", flat(50f, 0f, 100f, 0f)),
+            edge(3, 1, 20, 50000, 1, "path", "桥面路", flat(50f, -50f, 50f, 0f)),
+            edge(1, 4, 20, 50000, 1, "path", "桥面路", flat(50f, 0f, 50f, 50f)),
+        ).joinToString(",")
+        val json = """{"schema":1,"version":"test-bridge","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+        val router = NavRouter(NavNetwork.parse(json)!!)
+        // 地面直行穿过桥下不受影响。
+        val ground = router.route(0f, 0f, 100f, 0f, conservative = true)
+        assertTrue(ground.ok)
+        assertEquals(100f, ground.lengthM, 0.5f)
+        assertFalse(ground.unverifiedTransfer)
+        // 从地面到桥面端点在未核实节点不可转入（放宽图也不行），保持隔离而不是虚构上下层通道。
+        val ontoBridge = router.route(0f, 0f, 50f, 50f, conservative = true)
+        assertEquals(NavRouteStatus.UNREACHABLE, ontoBridge.status)
+        val relaxedOntoBridge = router.route(0f, 0f, 50f, 50f, conservative = false)
+        assertEquals(NavRouteStatus.UNREACHABLE, relaxedOntoBridge.status)
+        // 桥面自身直行仍可通行。
+        val onBridge = router.route(50f, -50f, 50f, 50f, conservative = true)
+        assertTrue(onBridge.ok)
+        assertEquals(100f, onBridge.lengthM, 0.5f)
+    }
+
+    /** 端点距路网过远时保留明确提示；所有候选均不可达时保持 UNREACHABLE，不虚构连接。 */
+    @Test fun allCandidatesUnreachableRemainUnreachableWithExplicitReason() {
+        val router = NavRouter(NavNetwork.parse(disconnectedCandidateNetworkJson())!!)
+        // 起点在远端孤立道路上，楼栋锚点附近候选均在另一分量上且起点近邻内无其他可达吸附点。
+        val plan = router.buildingRoutePlan(-290f, -300f, 30f, 0f, conservative = true, maxSnapM = 120f)
+        assertEquals(NavRouteStatus.UNREACHABLE, plan.route.status)
+        assertEquals(NavUnreachableReason.NOT_CONNECTED, plan.route.reason)
+        assertFalse(plan.route.ok)
+        assertTrue(plan.candidates.isNotEmpty())
+        assertEquals(0, plan.chosenIndex)
+        // 起点远离路网：提示 TOO_FAR_FROM_ROAD，候选为空。
+        val far = router.buildingRoutePlan(2000f, 2000f, 30f, 0f)
+        assertEquals(NavRouteStatus.TOO_FAR_FROM_ROAD, far.route.status)
+        assertEquals(NavUnreachableReason.TOO_FAR, far.route.reason)
+        assertTrue(far.candidates.isEmpty())
+    }
+
+    /**
+     * 最近候选断开、次近候选可达：最近道路在孤立分量上，次近道路与起点主网相连，应选择可达的次近候选。
+     * 数据：起点 S 在主路 road10 上；锚点(0,0) 最近 road900（距 5m，孤立支路），次近 road10（距 8m）。
+     */
+    private fun disconnectedCandidateNetworkJson(): String {
+        val nodes = "[" + listOf(
+            node(-100f, 8f), node(100f, 8f), node(-20f, 5f), node(20f, 5f), node(-300f, -300f), node(-280f, -300f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 100, 200000, 0, "path", "主路", flat(-100f, 8f, 100f, 8f)),
+            edge(2, 3, 900, 40000, 0, "path", "孤立支路", flat(-20f, 5f, 20f, 5f)),
+            edge(4, 5, 950, 20000, 0, "path", "远端孤立路", flat(-300f, -300f, -280f, -300f)),
+        ).joinToString(",")
+        return """{"schema":1,"version":"test-disconnected-cand","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+    }
+
+    @Test fun nearestCandidateBrokenFallsBackToSecondNearestReachableCandidate() {
+        val router = NavRouter(NavNetwork.parse(disconnectedCandidateNetworkJson())!!)
+        val snaps = router.snapCandidates(0f, 0f, 120f)
+        assertEquals(2, snaps.size)
+        assertEquals(900, router.network.edges[snaps[0].edgeIndex].roadId)
+        assertEquals(5f, snaps[0].distanceM, 0.05f)
+        assertEquals(100, router.network.edges[snaps[1].edgeIndex].roadId)
+        assertEquals(8f, snaps[1].distanceM, 0.05f)
+        val plan = router.buildingRoutePlan(-100f, 8f, 0f, 0f, conservative = true, maxSnapM = 120f)
+        assertEquals(1, plan.chosenIndex)
+        assertTrue(plan.route.ok)
+        assertEquals(100, router.network.edges[plan.route.edges.last()].roadId)
+        assertEquals(100f, plan.route.lengthM, 1.0f)
+        assertEquals(5f, plan.candidates[0].distanceToDestinationM, 0.05f)
+        assertFalse(plan.candidates[0].route.ok)
+        assertEquals(100f, plan.candidates[1].reachableLengthM ?: -1f, 1.0f)
+    }
+
+    /**
+     * 起点最近道路吸附到孤立支路时，在同一「最近 +10 米、最多 5 条」近邻边界内改选可达吸附点；
+     * 普通点路线与楼栋候选规划都适用。
+     */
+    private fun isolatedStartNetworkJson(): String {
+        // 起点 (0,0)：最近孤立支路 stub(0,-1)-(4,-1) 距离 1m；主路 road10 在 y=6，距离 6m（< 1+10）。
+        val nodes = "[" + listOf(
+            node(0f, -1f), node(4f, -1f), node(-50f, 6f), node(50f, 6f), node(0f, 6f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 900, 40000, 0, "path", "孤立支路", flat(0f, -1f, 4f, -1f)),
+            edge(2, 4, 10, 500000, 0, "path", "主路", flat(-50f, 6f, 0f, 6f)),
+            edge(4, 3, 10, 500000, 0, "path", "主路", flat(0f, 6f, 50f, 6f)),
+        ).joinToString(",")
+        return """{"schema":1,"version":"test-isolated-start","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+    }
+
+    @Test fun startSnapOnIsolatedStubFallsBackToReachableSnapWithinNeighborhood() {
+        val router = NavRouter(NavNetwork.parse(isolatedStartNetworkJson())!!)
+        // 普通点路线：起点最近吸附是 1m 外的孤立支路，终点 (30,6) 在主路上；直接组合不可达，
+        // 需在同一近邻边界内改选主路上的起点吸附点（6m）。
+        val pointRoute = router.route(0f, 0f, 30f, 6f, conservative = true, maxSnapM = 120f)
+        assertTrue(pointRoute.ok)
+        assertEquals(30f, pointRoute.lengthM, 1.0f)
+        assertEquals(10, router.network.edges[pointRoute.startSnap!!.edgeIndex].roadId)
+        assertEquals(6f, pointRoute.startSnap!!.distanceM, 0.1f)
+        // 楼栋终点候选同样能在起点改用可达吸附点后规划成功。
+        val plan = router.buildingRoutePlan(0f, 0f, 30f, 6f, conservative = true, maxSnapM = 120f)
+        assertTrue(plan.route.ok)
+        assertEquals(30f, plan.route.lengthM, 1.0f)
+        // 超出近邻边界（maxSnapM 缩小后主路不在同一邻域边界内）时不改选、不硬连，仍为不可达。
+        val tooFarAlt = router.route(0f, 0f, 30f, 6f, conservative = true, maxSnapM = 3f)
+        assertEquals(NavRouteStatus.UNREACHABLE, tooFarAlt.status)
+        assertEquals(NavUnreachableReason.NOT_CONNECTED, tooFarAlt.reason)
     }
 
     /** 保守绕行超过 max(25%, 250m) 时回退最短路并标记未核实转向；小幅绕行仍走保守路线。 */
@@ -137,12 +305,14 @@ class CampusNavigationTest {
         val free = router.route(-100f, 0f, 0f, 100f, conservative = false)
         assertTrue(free.ok)
         assertFalse(free.unverifiedTransfer)
-        // 小幅绕行（原 grid：341.42m vs 200m，额外 141m < 250m）仍保留保守路线且不标未核实。
+        // MAP-01 阈值调整为 max(30m, 15%) 后：原 grid 中 A->C 保守绕行 341.42m 比放宽最短路
+        // 200m 多 141.42m，超过 30m，属于有实质收益的同层交叉转向，回退最短路并保留未核实提示。
+        // 原策略 max(25%, 250m) 会把这条多走 141m 的路线当作“可接受绕行”而不采用最短路。
         val gridRouter = NavRouter(NavNetwork.parse(gridNetworkJson())!!)
         val safe = gridRouter.route(-100f, 0f, 0f, 100f, conservative = true)
         assertTrue(safe.ok)
-        assertEquals(341.42f, safe.lengthM, 0.8f)
-        assertFalse(safe.unverifiedTransfer)
+        assertEquals(200f, safe.lengthM, 0.8f)
+        assertTrue(safe.unverifiedTransfer)
     }
 
     @Test fun disconnectedComponentAndTooFarReturnExplicitUnreachableReasons() {
@@ -352,8 +522,9 @@ class CampusNavigationTest {
         assertTrue(an.canCrossFloorRoute)
     }
 
-    /** 楼栋附近两条道路候选：最近道路（10m）路线更长且是末端支路，较远道路（20m）路线更短；
-     *  默认必须保持最近道路基线，不因较短自动切换；已确认入口时优先走入口。 */
+    /** 楼栋附近两条道路候选：最近道路（10m）路线更长且是末端支路，较远道路（20m）路线更短。
+     *  MAP-01 调整：原策略固定最近道路基线（从不因更短切换）；现在最近可达时按路网里程+额外吸附
+     *  距离比较，次近候选明确更短（超过 max(30m, 15%)）就应切换。普通点位最近对可达时仍不换终点。 */
     private fun candidateNetworkJson(): String {
         val allNodes = "[" + listOf(
             node(-20f, -60f), node(-20f, 60f), node(10f, -60f), node(10f, 60f), node(-20f, 200f),
@@ -380,7 +551,6 @@ class CampusNavigationTest {
 
         val plan = router.buildingRoutePlan(-20f, 10f, 0f, 0f, conservative = true, maxSnapM = 120f)
         assertFalse(plan.confirmedEntrance)
-        assertEquals(0, plan.chosenIndex)
         assertEquals(2, plan.candidates.size)
         val nearest = plan.candidates[0]
         val west = plan.candidates[1]
@@ -391,19 +561,52 @@ class CampusNavigationTest {
         assertEquals(600, west.roadId)
         assertFalse(west.deadEnd)
         assertEquals(10f, west.route.lengthM, 0.5f)
-        // 默认路线仍为最近道路的 160m 路线，而不是 10m 的较长候选。
-        assertEquals(160f, plan.route.lengthM, 0.5f)
-        assertEquals(nearest.roadId, plan.route.edges.last().let { router.network.edges[it].roadId })
-        assertEquals(10f, plan.shortestAlternativeM ?: -1f, 0.5f)
+        // MAP-01：次近候选路网里程 10m + 额外吸附 10m = 20m，比最近候选 160m 少 140m，
+        // 超过 max(30m, 15%)=30m，属于明确更短 → 选中次近的西侧步道候选。
+        assertEquals(1, plan.chosenIndex)
+        assertEquals(600, plan.chosenCandidate!!.roadId)
+        assertEquals(10f, plan.route.lengthM, 0.5f)
+        assertEquals(600, plan.route.edges.last().let { router.network.edges[it].roadId })
+        assertEquals("未选中的最近候选路线仍可作为诊断参照", 160f, plan.shortestAlternativeM ?: -1f, 0.5f)
         // 候选字段明确标注未核实来源/门禁未知/是否出校未知，不伪造证据。
         assertEquals("public_geometry_inferred", nearest.source)
         assertEquals("unverified_no_entrance_mapping", nearest.accessEvidence)
         assertEquals("unknown", nearest.gateFence)
         assertNull(nearest.mayLeaveCampus)
-        // 普通点选终点保持单最近吸附（与 buildingRoutePlan 无关，不擅自换终点）。
+        // 普通点选终点最近对可达时仍只吸附最近边（不擅自换普通点位的终点）。
         val pointRoute = router.route(-20f, 10f, 0f, 0f)
         assertEquals(160f, pointRoute.lengthM, 0.5f)
         assertEquals(500, router.network.edges[pointRoute.endSnap!!.edgeIndex].roadId)
+    }
+
+    /** 次近候选只短一点点（未超过 max(30m, 15%)）时不切换，避免为微小收益改道。 */
+    @Test fun minorShorterCandidateWithinThresholdKeepsNearest() {
+        // 两条平行道路距锚点(0,0) 同为 10m：road500 在 x=10（roadId 较小，按排序为“最近”候选），
+        // road600 在 x=-10（次近候选）。起点 (-10,-95) 在 road600 上：
+        // 到 road500 候选：5+20+100=125m；到 road600 候选：95m；收益 30m 恰为 max(30m, 15%)=30m，不切换。
+        val nodes = "[" + listOf(
+            node(10f, -100f), node(10f, 0f), node(10f, 100f),
+            node(-10f, -100f), node(-10f, 0f), node(-10f, 100f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 500, 100000, 0, "path", "东侧路", flat(10f, -100f, 10f, 0f)),
+            edge(1, 2, 500, 100000, 0, "path", "东侧路", flat(10f, 0f, 10f, 100f)),
+            edge(3, 4, 600, 100000, 0, "path", "西侧路", flat(-10f, -100f, -10f, 0f)),
+            edge(4, 5, 600, 100000, 0, "path", "西侧路", flat(-10f, 0f, -10f, 100f)),
+            edge(0, 3, 700, 20000, 0, "path", "南连接", flat(10f, -100f, -10f, -100f)),
+        ).joinToString(",")
+        val json = """{"schema":1,"version":"test-minor-cand","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+        val router = NavRouter(NavNetwork.parse(json)!!)
+        val snaps = router.snapCandidates(0f, 0f, 120f)
+        assertEquals(2, snaps.size)
+        assertEquals(500, router.network.edges[snaps[0].edgeIndex].roadId)
+        assertEquals(600, router.network.edges[snaps[1].edgeIndex].roadId)
+        val plan = router.buildingRoutePlan(-10f, -95f, 0f, 0f, conservative = true, maxSnapM = 120f)
+        assertEquals(0, plan.chosenIndex)
+        assertEquals(500, plan.chosenCandidate!!.roadId)
+        assertEquals(125f, plan.route.lengthM, 1.0f)
+        assertEquals(95f, plan.candidates[1].reachableLengthM ?: -1f, 1.0f)
     }
 
     @Test fun confirmedEntranceTakesPrecedenceButCandidatesRemainForDiagnostics() {
@@ -449,4 +652,188 @@ class CampusNavigationTest {
         assertFalse(two(100f,0f,null).arrived)
         assertFalse(two(99f,11f,5f).arrived)
     }
+
+    // ---------------------------------------------------------------- 二轮补修：桥面/地面交叉边界
+
+    /**
+     * 合成路网：桥面 (-10,0)→(0,0) 与地面 (0,0)→(0,10) 在未核实节点 (0,0) 相交；
+     * 另有地面边 (0,-10)→(0,0) 用于验证合法的同层零偏移终点。
+     */
+    private fun bridgeGroundCrossingNetworkJson(): String {
+        val nodes = "[" + listOf(
+            node(-10f, 0f), node(0f, 0f, 0), node(0f, 10f), node(0f, -10f),
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            edge(0, 1, 10, 10000, 1, "path", "桥面", flat(-10f, 0f, 0f, 0f)),
+            edge(1, 2, 20, 10000, 0, "path", "地面纵", flat(0f, 0f, 0f, 10f)),
+            edge(3, 1, 30, 10000, 0, "path", "地面横", flat(0f, -10f, 0f, 0f)),
+        ).joinToString(",")
+        return """{"schema":1,"version":"test-bridge-ground-node-goal","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+    }
+
+    private fun navSnap(edgeIndex: Int, offsetM: Float, x: Float, y: Float) =
+        NavSnap(edgeIndex = edgeIndex, offsetM = offsetM, x = x, y = y, distanceM = 0f)
+
+    @Test fun zeroOffsetGoalAtUnverifiedCrossingStillRespectsBridgeGroundIsolation() {
+        val router = NavRouter(NavNetwork.parse(bridgeGroundCrossingNetworkJson())!!)
+        val bridgeStart = navSnap(0, 5f, -5f, 0f) // 桥面 (-5,0)
+        val groundGoalAtNode = navSnap(1, 0f, 0f, 0f) // 地面边内，恰在交叉节点 (0,0)
+        val groundGoalInside = navSnap(1, 5f, 0f, 5f) // 地面边内 5 米
+        for (conservative in listOf(true, false)) {
+            val atNode = router.routeBetweenSnaps(bridgeStart, groundGoalAtNode, conservative)
+            assertEquals(
+                "conservative=$conservative: 终点与节点重合也不得绕过桥面/地面隔离",
+                NavRouteStatus.UNREACHABLE, atNode.status,
+            )
+            assertEquals(NavUnreachableReason.NOT_CONNECTED, atNode.reason)
+            val inside = router.routeBetweenSnaps(bridgeStart, groundGoalInside, conservative)
+            assertEquals(NavRouteStatus.UNREACHABLE, inside.status)
+        }
+
+        // 合法的同层零偏移终点保留：地面起点 (0,-5) 到交叉节点处的地面终点仍可到达。
+        val groundStart = navSnap(2, 5f, 0f, -5f)
+        for (conservative in listOf(true, false)) {
+            val sameLayerAtNode = router.routeBetweenSnaps(groundStart, groundGoalAtNode, conservative)
+            assertTrue("conservative=$conservative: 同层零偏移终点应可达", sameLayerAtNode.ok)
+            assertEquals(5f, sameLayerAtNode.lengthM, 0.05f)
+            assertEquals(groundGoalAtNode, sameLayerAtNode.endSnap)
+        }
+    }
+
+    @Test fun alternateSnapFallbackDoesNotBypassBridgeGroundIsolation() {
+        val net = NavNetwork.parse(bridgeGroundCrossingNetworkJson())!!
+        val router = NavRouter(net)
+        // 起点 (-5,0) 最近吸附桥面（0m）；地面纵/横两条边距起点 5m，落在 +10m 备选边界内。
+        // 终点 (0,5) 最近吸附地面纵边（0m）；桥面边距终点 5m，也落在 +10m 备选边界内。
+        val snapsStart = router.snapCandidates(-5f, 0f, 120f)
+        assertTrue("synthetic setup requires cross-layer nearby candidates", snapsStart.any { net.edges[it.edgeIndex].bridge } && snapsStart.any { !net.edges[it.edgeIndex].bridge })
+        for (conservative in listOf(true, false)) {
+            val r = router.route(-5f, 0f, 0f, 5f, conservative = conservative, maxSnapM = 120f)
+            assertEquals(
+                "conservative=$conservative: 最近对不可达时不得换吸到地面/桥面",
+                NavRouteStatus.UNREACHABLE, r.status,
+            )
+            assertEquals(NavUnreachableReason.NOT_CONNECTED, r.reason)
+            assertTrue("no ground shortcut may be returned", r.edges.isEmpty())
+            // 楼栋候选同样不能在起点/楼栋锚点上换层绕过隔离。
+            val plan = router.buildingRoutePlan(-5f, 0f, 0f, 5f, conservative = conservative, maxSnapM = 120f)
+            assertEquals(NavRouteStatus.UNREACHABLE, plan.route.status)
+            assertTrue(plan.candidates.all { !net.edges[it.snap.edgeIndex].bridge })
+        }
+        // 对照：真正同层且最近点不可达的孤立支路场景仍由备选吸附恢复（不因隔离过滤误伤）。
+        val isolated = NavRouter(NavNetwork.parse(isolatedStartNetworkJson())!!)
+        val recovered = isolated.route(0f, 0f, 30f, 6f, conservative = true, maxSnapM = 120f)
+        assertTrue("same-layer alternate snap must still work", recovered.ok)
+        assertEquals(30f, recovered.lengthM, 1.0f)
+    }
+
+    /**
+     * 合成路网实测二：已确认节点 A 经短地面边和长桥梁边到未核实节点 X，两条进入边 roadId 相同
+     * （road 7）；X 后同 roadId 的桥梁边继续到 Y，终点在桥面边内 5 米。
+     * 只以 (节点, roadId) 标识状态时，短地面到达会覆盖长桥梁到达，导致桥面续行丢失而不可达。
+     */
+    private fun sameRoadGroundAndBridgeNetworkJson(): String {
+        val nodes = "[" + listOf(
+            node(0f, 0f, 1), // A 已确认可转向
+            node(10f, 0f, 0), // X 未核实
+            node(20f, 0f, 1), // Y
+        ).joinToString(",") + "]"
+        val edges = listOf(
+            // e0: A→X 短地面边 10m
+            edge(0, 1, 7, 10000, 0, "path", "同路", flat(0f, 0f, 10f, 0f)),
+            // e1: A→X 长桥梁边，几何 (0,0)->(0,60)->(10,0)，真实长度约 120.83m
+            edge(0, 1, 7, 120828, 1, "path", "同路", flat(0f, 0f, 0f, 60f, 10f, 0f)),
+            // e2: X→Y 桥梁边 10m，与进入边同 roadId
+            edge(1, 2, 7, 10000, 1, "path", "同路", flat(10f, 0f, 20f, 0f)),
+        ).joinToString(",")
+        return """{"schema":1,"version":"test-same-road-bridge","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":$nodes,"edges":[$edges]}""".trimIndent()
+    }
+
+    @Test fun sameRoadShortGroundEdgeDoesNotHideReachableBridgePathAtUnverifiedNode() {
+        val router = NavRouter(NavNetwork.parse(sameRoadGroundAndBridgeNetworkJson())!!)
+        val start = navSnap(0, 0f, 0f, 0f) // A 点，短地面边上
+        val goal = navSnap(2, 5f, 15f, 0f) // 桥面 X→Y 边内 5m
+        for (conservative in listOf(true, false)) {
+            val r = router.routeBetweenSnaps(start, goal, conservative)
+            assertTrue("conservative=$conservative: bridge path must stay reachable", r.ok)
+            // 路线 A --(长桥梁边 e1 120.83m)--> X --(桥面 e2 前 5m)--> 终点，约 125.83m。
+            assertEquals(125.83f, r.lengthM, 0.5f)
+            assertEquals(listOf(0, 1, 2), r.edges)
+        }
+        // 实际调用入口 route() 也能从 A 经桥面到达该终点（起点吸附在短地面边 e0）。
+        val routed = router.route(0f, 0f, 15f, 0f, conservative = true, maxSnapM = 120f)
+        assertTrue(routed.ok)
+        assertEquals(125.83f, routed.lengthM, 0.5f)
+        val lastEdge = router.network.edges[routed.edges.last()]
+        assertEquals(7, lastEdge.roadId)
+        assertTrue(lastEdge.bridge)
+    }
+
+
+    /**
+     * 合成路网：终点 (0,0)；y=0..4 依次五条 x=-2..2 的孤立短边（y=1 为桥面，其余地面，各不同路号，
+     * sharedMainRoadId=true 时 y=1 桥面与 y=5 可达地面主路同路号）；y=5 有 x=-30..30 的可达地面道路，
+     * 起点 (-20,5) 在主路上。对终点 (0,0)：无层别约束的前 5 条会被 y=0..4 占满，可达主路 y=5 排第 6。
+     */
+    private fun crowdedLayerCandidatesNetworkJson(sharedMainRoadId: Boolean): String {
+        val mainRoadId = if (sharedMainRoadId) 201 else 100
+        val nodes = mutableListOf(node(-30f, 5f), node(30f, 5f))
+        val edges = mutableListOf(edge(0, 1, mainRoadId, 60000, 0, "path", "可达地面主路", flat(-30f, 5f, 30f, 5f)))
+        for (y in 0..4) {
+            val left = nodes.size
+            nodes += node(-2f, y.toFloat())
+            nodes += node(2f, y.toFloat())
+            val bridge = y == 1
+            val roadId = when {
+                bridge && sharedMainRoadId -> mainRoadId
+                else -> 200 + y
+            }
+            edges += edge(
+                left, left + 1, roadId, 4000, if (bridge) 1 else 0,
+                "path", if (bridge) "孤立桥面" else "孤立地面", flat(-2f, y.toFloat(), 2f, y.toFloat()),
+            )
+        }
+        return """{"schema":1,"version":"test-crowded-layer-candidates","status":"test","origin":[112.48,32.97],
+            "kx":93400.0,"ky":110540.0,"nodes":[${nodes.joinToString(",")}],"edges":[${edges.joinToString(",")}]}""".trimIndent()
+    }
+
+    @Test fun layerFilteredCandidatesRunBeforeRoadMergeAndTopFiveLimit() {
+        for (sharedRoadId in listOf(false, true)) {
+            val net = NavNetwork.parse(crowdedLayerCandidatesNetworkJson(sharedRoadId))!!
+            val router = NavRouter(net)
+            // 无层别约束的旧候选：前 5 条被 y=0..4 占满，主路 y=5 不在其中（同路号时还被桥面合并掉）。
+            val unfiltered = router.snapCandidates(0f, 0f, 120f)
+            assertEquals(5, unfiltered.size)
+            assertTrue(
+                "shared=$sharedRoadId: setup requires unfiltered top-5 to exclude main road",
+                unfiltered.none { it.edgeIndex == 0 },
+            )
+            // 先按地面层过滤边，再做路号去重/半径/前 5 条：主路地面边进入候选。
+            val ground = router.snapCandidates(0f, 0f, 120f, requiredBridge = false)
+            assertTrue("shared=$sharedRoadId: ground candidates must include reachable main road", ground.any { it.edgeIndex == 0 })
+            assertTrue("shared=$sharedRoadId: no bridge edge may leak into ground candidates", ground.none { net.edges[it.edgeIndex].bridge })
+            assertTrue("shared=$sharedRoadId: only 5 ground candidates kept", ground.size <= 5)
+
+            for (conservative in listOf(true, false)) {
+                // 普通点位：起点与终点最近吸附不可达，但同层备选能在主路上规划 20m。
+                val point = router.route(-20f, 5f, 0f, 0f, conservative = conservative, maxSnapM = 120f)
+                assertTrue("shared=$sharedRoadId conservative=$conservative: point route must recover", point.ok)
+                assertEquals(20f, point.lengthM, 0.5f)
+                assertEquals(0, point.endSnap!!.edgeIndex)
+                assertEquals("可达地面主路", net.edges[point.endSnap!!.edgeIndex].name)
+
+                // 楼栋终点/楼栋规划起点：同样先按层过滤，候选包含可达主路并选中它。
+                val plan = router.buildingRoutePlan(-20f, 5f, 0f, 0f, conservative = conservative, maxSnapM = 120f)
+                assertTrue("shared=$sharedRoadId conservative=$conservative: building plan must recover", plan.route.ok)
+                assertEquals(20f, plan.route.lengthM, 0.5f)
+                assertEquals(0, plan.route.endSnap!!.edgeIndex)
+                assertEquals(0, plan.candidates[plan.chosenIndex].snap.edgeIndex)
+                assertTrue(plan.candidates.any { it.snap.edgeIndex == 0 })
+                assertTrue(plan.candidates.none { net.edges[it.snap.edgeIndex].bridge })
+            }
+        }
+    }
+
 }

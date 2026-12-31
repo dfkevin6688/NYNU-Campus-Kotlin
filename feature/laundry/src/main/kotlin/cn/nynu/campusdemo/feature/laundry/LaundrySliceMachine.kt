@@ -386,13 +386,23 @@ class LaundrySliceMachine(
             return LaundryActionResult.Applied(state)
         }
         if (session.orderPending || session.orderId.isNotBlank()) {
-            return stopUnavailable("有进行中的 U净订单，请使用原 U净页面继续处理。", LaundryLegacyTarget.PendingOrder)
+            val reason = "有进行中的 U净订单，请使用原 U净页面继续处理。"
+            if (previous is LaundryGate.Ready) {
+                // 已有页面（收藏/附近/洗衣房/首页）及列表上下文保留在状态里，仅门禁切到待处理订单；
+                // 订单结束或清掉本地订单后再次 refreshSession 可回到原页面，不把用户丢回首页。
+                clearReads()
+                update(state.copy(gate = LaundryGate.Unavailable(reason, LaundryLegacyTarget.PendingOrder), notice = null))
+                return LaundryActionResult.Applied(state)
+            }
+            return stopUnavailable(reason, LaundryLegacyTarget.PendingOrder)
         }
         if (serviceClosedNow()) {
             return stopUnavailable(LaundryServiceWindow.CLOSED_REASON, null)
         }
         val ready = LaundryGate.Ready(laundryPhoneMask(session.phone), session.checkoutEnabled)
-        if (previous is LaundryGate.Ready) {
+        val restoringPendingOrder = previous is LaundryGate.Unavailable &&
+            previous.legacy == LaundryLegacyTarget.PendingOrder
+        if (previous is LaundryGate.Ready || restoringPendingOrder) {
             update(state.copy(gate = ready, notice = null))
         } else {
             clearReads()

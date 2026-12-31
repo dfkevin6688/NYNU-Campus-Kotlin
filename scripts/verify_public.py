@@ -106,6 +106,8 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/internal/httpapi/adminapi_ops.go",
     "server-go/internal/httpapi/adminapi_ota.go",
     "server-go/internal/httpapi/adminapi_photo.go",
+    "server-go/internal/httpapi/adminapi_quiz.go",
+    "server-go/internal/httpapi/adminapi_quiz_test.go",
     "server-go/internal/httpapi/adminapi_read.go",
     "server-go/internal/httpapi/admin_routes.go",
     "server-go/internal/httpapi/adminapi_reviews.go",
@@ -164,6 +166,7 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/migrations/rollback/0005_suggestion_workflow_down.sql",
     "server-go/tests/admin_appeals_test.go",
     "server-go/tests/adminapi_test.go",
+    "server-go/tests/adminapi_quiz_test.go",
     "server-go/tests/adminapi_error_layers_test.go",
     "server-go/migrations/0006_suggestion_device_index.sql",
     "server-go/migrations/rollback/0006_suggestion_device_index_down.sql",
@@ -173,6 +176,14 @@ SERVER_GO_ALLOWED = frozenset({
     "server-go/tests/admin_feedback_export_test.go",
     "server-go/internal/hot/config.go",
     "server-go/internal/hot/hot_test.go",
+    "server-go/cmd/quizpublish/main.go",
+    "server-go/internal/quiz/document.go",
+    "server-go/internal/quiz/layout.go",
+    "server-go/internal/quiz/model.go",
+    "server-go/internal/quiz/release.go",
+    "server-go/internal/quiz/store.go",
+    "server-go/internal/quiz/validate.go",
+    "server-go/internal/httpapi/quiz.go",
     "server-go/internal/hot/service.go",
     "server-go/internal/hot/types.go",
     "server-go/internal/zanao/web.go",
@@ -421,6 +432,7 @@ def main():
                      "feature/learning/src/main/kotlin", "feature/learning/src/test/kotlin",
                      "feature/trajectory/src/main/kotlin", "feature/trajectory/src/test/kotlin",
                      "feature/power/src/main/kotlin", "feature/power/src/test/kotlin",
+                     "feature/quiz/src/main/kotlin", "feature/quiz/src/test/kotlin",
                      "feature/water/src/main/kotlin", "feature/water/src/test/kotlin",
                      "feature/laundry/src/main/kotlin", "feature/laundry/src/test/kotlin",
                      "feature/home/src/main/kotlin", "feature/home/src/test/kotlin",
@@ -447,7 +459,7 @@ def main():
     public_modules = (":app", ":native-shared", ":map-core", ":core:designsystem",
                       ":core:model", ":core:network", ":core:qr", ":core:testing", ":feature:hot",
                       ":feature:catalogue", ":feature:library", ":feature:feedback", ":feature:timetable",
-                      ":feature:academic", ":feature:learning", ":feature:trajectory", ":feature:power", ":feature:water", ":feature:laundry", ":feature:home", ":feature:cats", ":feature:map")
+                      ":feature:academic", ":feature:learning", ":feature:trajectory", ":feature:power", ":feature:quiz", ":feature:water", ":feature:laundry", ":feature:home", ":feature:cats", ":feature:map")
     check("settings includes the required public modules",
           all(m in settings for m in public_modules)
           and all(m not in settings for m in (":map-collector", "server")))
@@ -470,6 +482,8 @@ def main():
           "implementation project(':feature:power')" in gradle)
     check("app consumes the water module",
           "implementation project(':feature:water')" in gradle)
+    check("app consumes the quiz module",
+          "implementation project(':feature:quiz')" in gradle)
     check("app consumes the laundry module",
           "implementation project(':feature:laundry')" in gradle)
     check("app consumes the home module",
@@ -483,10 +497,10 @@ def main():
           and "src/developerOnly" not in gradle and "src/debug/kotlin" not in gradle
           and "map-collector" not in gradle and "nynuNativePreview" not in gradle
           and "nynuFormalPackageProof" not in gradle)
-    check("version 0.3.0 (versionCode 11), applicationId cn.nynu.campus",
+    check("version 0.3.1 (versionCode 12), applicationId cn.nynu.campus",
           re.search(r"applicationId\s+'cn\.nynu\.campus'", gradle) is not None
-          and re.search(r"versionCode\s+11\b", gradle) is not None
-          and re.search(r"versionName\s+'0\.3\.0'", gradle) is not None)
+          and re.search(r"versionCode\s+12\b", gradle) is not None
+          and re.search(r"versionName\s+'0\.3\.1'", gradle) is not None)
 
     # Required build inputs for R8 (perf/release) and Room migration verification.
     proguard_path = os.path.join(ROOT, "app", "proguard-rules.pro")
@@ -525,6 +539,7 @@ def main():
                             ":feature:learning:testDebugUnitTest",
                             ":feature:trajectory:testDebugUnitTest",
                             ":feature:power:testDebugUnitTest",
+                            ":feature:quiz:testDebugUnitTest",
                             ":feature:water:testDebugUnitTest",
                             ":feature:laundry:testDebugUnitTest",
                             ":feature:home:testDebugUnitTest",
@@ -547,6 +562,7 @@ def main():
     check("public CI uploads trajectory test reports", "feature/trajectory/build/reports/tests/" in ci)
     check("public CI uploads power test reports", "feature/power/build/reports/tests/" in ci)
     check("public CI uploads water test reports", "feature/water/build/reports/tests/" in ci)
+    check("public CI uploads quiz test reports", "feature/quiz/build/reports/tests/" in ci)
     check("public CI uploads laundry test reports", "feature/laundry/build/reports/tests/" in ci)
     check("public CI uploads home test reports", "feature/home/build/reports/tests/" in ci)
     check("public CI uploads cats test reports", "feature/cats/build/reports/tests/" in ci)
@@ -642,7 +658,7 @@ def main():
     check("docs contains only curated public reference files and three simulated previews",
           actual_docs == expected_docs, "extra=%s missing=%s" % (sorted(actual_docs - expected_docs)[:5], sorted(expected_docs - actual_docs)[:5]))
     readme = read("README.md")
-    first_screen = readme.split("## 0.3.0", 1)[0]
+    first_screen = readme.split("## 0.3.1", 1)[0]
     check("README first screen retains school/product keywords and explains unofficial Kotlin/Compose/Go/SQLite project",
           all(word in first_screen for word in ("南阳师范学院", "南阳师范", "NYNU", "南师一览", "非官方",
                                                 "Kotlin", "Jetpack Compose", "Go", "SQLite"))

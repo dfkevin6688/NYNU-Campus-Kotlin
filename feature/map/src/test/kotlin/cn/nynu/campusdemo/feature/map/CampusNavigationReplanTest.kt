@@ -133,23 +133,26 @@ class CampusNavigationReplanTest {
         assertEquals(0f, state.navStartY!!, 0.05f)
         assertEquals("当前位置", state.navStartLabel)
 
-        // 新路线整体更长，候选距离/选中项/路线长度随起点同步更新，无旧候选残留。
+        // 候选距离/选中项/路线长度随起点同步更新，无旧候选残留。
+        // MAP-01 调整：原策略固定最近道路候选（西侧起点仍选东侧 road100，路线约 610m）；
+        // 现在最近候选可达时按「路网里程 + 额外吸附距离」比较，西侧候选（距 20m、路线 180m）
+        // 比东侧候选（距 10m、路线 610m）少 430m，超过 max(30m, 15%)，应切换到西侧候选。
         val newRoute = state.navRoute!!
         assertTrue(newRoute.ok)
         assertSame(out.route, newRoute)
-        assertTrue(newRoute.lengthM > 580f)
+        assertEquals(180f, newRoute.lengthM, 1.5f)
         assertEquals(2, state.navEndCandidates.size)
         val newSelected = state.navEndCandidates.single { it.selected }
-        val newWest = state.navEndCandidates.single { !it.selected }
-        assertEquals(100, newSelected.roadId)
-        assertEquals(10f, newSelected.distanceM, 0.05f)
-        assertEquals(610f, newSelected.routeLengthM!!, 2.0f)
-        assertEquals(200, newWest.roadId)
-        assertEquals(20f, newWest.distanceM, 0.05f)
-        assertEquals(180f, newWest.routeLengthM!!, 1.0f)
-        assertTrue(newSelected.routeLengthM!! > oldSelected.routeLengthM!! + 150f)
-        assertTrue(newWest.routeLengthM!! < oldWest.routeLengthM!! - 150f)
-        assertEquals(newSelected.routeLengthM!!, newRoute.lengthM, 1.0f)
+        val newEast = state.navEndCandidates.single { !it.selected }
+        assertEquals(200, newSelected.roadId)
+        assertEquals(20f, newSelected.distanceM, 0.05f)
+        assertEquals(180f, newSelected.routeLengthM!!, 2.0f)
+        assertEquals(100, newEast.roadId)
+        assertEquals(10f, newEast.distanceM, 0.05f)
+        assertEquals(610f, newEast.routeLengthM!!, 2.0f)
+        assertTrue("起点变化后同一候选的沿路长度随起点重算", newEast.routeLengthM!! > oldSelected.routeLengthM!! + 150f)
+        assertTrue(newSelected.routeLengthM!! < oldWest.routeLengthM!! - 150f)
+        assertEquals(newSelected.routeLengthM!!, newRoute.lengthM, 1.5f)
         assertFalse(state.navEndConfirmedEntrance)
 
         // 连续路线与进度来自同一次重算，且路线起点从当前位置开始。

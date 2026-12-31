@@ -75,6 +75,7 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
     private var epoch = ""
     private var scopeKey = "scope"
     private var serviceOwner = ""
+    private var quizScopeOwner by mutableStateOf<String?>(null)
     private var mimi by mutableStateOf<MimiServiceHost?>(null)
     private val mimiPhotoPicker = registerForActivityResult(PickGalleryImage()) { uri ->
         mimi?.onPhotoResult(uri)
@@ -123,6 +124,8 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
         override val powerHost: PowerServiceHost get() = this@ServiceActivity.powerHost
         override fun goBack() { this@ServiceActivity.goBack() }
         override fun finishService() { this@ServiceActivity.finish() }
+        override val quizOwner: String? get() = this@ServiceActivity.quizScopeOwner
+        override fun quizAllowed(): Boolean = this@ServiceActivity.allowsServiceCallback()
         override fun retryPower() { setupNativePower() }
         override val canRetryPower: Boolean
             get() = powerBootRevision == NativeExit.gate.revision && allowsServiceCallback()
@@ -223,6 +226,7 @@ internal class ServiceActivity : NativeServiceHostActivity<LegacyServicePageBrid
                     if (service.kind == ServiceKind.POWER) powerHost.loadDirectory()
                 }
                 check(revision == NativeExit.gate.revision && !NativeExit.blocked(this@ServiceActivity))
+                quizScopeOwner = serviceOwner
                 when (service.init) {
                 ServiceInit.MIMI -> {
                     val host = MimiServiceHost(

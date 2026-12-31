@@ -66,4 +66,26 @@ class LaundryOrderTest {
             "洗衣中", 0L, true
         )
     }
+
+    @Test fun onlyWashingStatusProducesDeadline() {
+        // 待启动/待支付阶段即使回包带 remainTime 也不产生截止时间。
+        assertResult(
+            json("status" to 20, "confirmed" to true, "remainTime" to 600, "now" to 1_700_000_000_000L),
+            "已支付，待启动", 0L, true
+        )
+        assertResult(
+            json("status" to 10, "confirmed" to false, "remainTime" to 600, "now" to 1_700_000_000_000L),
+            "待支付", 0L, false
+        )
+        // 洗衣中缺少 now 或 remainTime 非有限数值时不换算。
+        assertResult(
+            json("status" to 40, "confirmed" to true, "remainTime" to 600),
+            "洗衣中", 0L, true
+        )
+        assertResult(
+            json("status" to 40, "confirmed" to true, "remainTime" to "NaN", "now" to 1_700_000_000_000L),
+            "洗衣中", 0L, true
+        )
+    }
+
 }

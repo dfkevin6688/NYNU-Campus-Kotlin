@@ -64,7 +64,7 @@ data class CampusMapUiState(
     val navEndY: Float? = null,
     val navEndLabel: String = "",
     val navEndUnverified: Boolean = false,
-    /** 楼栋终点附近的道路候选（仅诊断/提示；未确认入口时默认仍走最近道路，不因更短自动切换）。 */
+    /** 楼栋终点附近的道路候选（诊断/提示；未确认入口时在候选内择优，最近不可达试可达，可达时明确更短才切换）。 */
     val navEndCandidates: List<NavEndpointCandidateInfo> = emptyList(),
     /** 终点是否使用了现场确认的日常入口（存在时优先于道路候选）。 */
     val navEndConfirmedEntrance: Boolean = false,

@@ -17,8 +17,8 @@ android {
         applicationId 'cn.nynu.campus'
         minSdk 26
         targetSdk 34
-        versionCode 11
-        versionName '0.3.0'
+        versionCode 12
+        versionName '0.3.1'
         def origin = providers.gradleProperty('nynuServiceOrigin').orElse('').get()
         if (origin && !origin.matches('https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)?/?')) {
             throw new GradleException('nynuServiceOrigin must be an HTTPS origin')
@@ -122,6 +122,16 @@ android {
             maybeCreate('perf').assets.srcDir(mapDir)
             // release 明确不注入：正式包资源隔离检查会断言 assets/campus-map/ 与高清扩展包不存在。
         }
+        // 思政题库：正式发行包（Release/Perf）不再内置完整题库，统一从服务端 /v1/quiz/* 按课程分发。
+        // 仅 Debug 可通过 -PnynuQuizBankDir=<本机题包目录> 注入 assets/quiz-bank 供离线开发/预览；
+        // Release 与 Perf 即使传入该参数也不会打入题包资产。
+        if (providers.gradleProperty('nynuQuizBankDir').orNull) {
+            def quizDir = rootProject.file(providers.gradleProperty('nynuQuizBankDir').get())
+            if (!new File(quizDir, 'quiz-bank/manifest.json').isFile()) {
+                throw new GradleException('nynuQuizBankDir must contain quiz-bank/manifest.json (run scripts/quiz/import_quiz_bank.py first)')
+            }
+            debug.assets.srcDir(quizDir)
+        }
     }
 }
 
@@ -141,6 +151,7 @@ dependencies {
     implementation project(':feature:learning')
     implementation project(':feature:trajectory')
     implementation project(':feature:power')
+    implementation project(':feature:quiz')
     implementation project(':feature:water')
     implementation project(':feature:laundry')
     implementation project(':feature:home')

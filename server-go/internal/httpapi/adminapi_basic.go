@@ -24,6 +24,7 @@ func (s *Server) adminGetCapabilities(w http.ResponseWriter, r *http.Request) {
 			"export":      true,
 			"update_read": true, "update_publish": s.adminReleaseWriteEnabled(), "update_stage": true,
 			"map_read": true, "map_publish": s.adminReleaseWriteEnabled(), "map_rollback": s.adminReleaseWriteEnabled(), "map_stage": true,
+			"quiz_read": true, "quiz_stage": s.adminQuizWriteEnabled(), "quiz_publish": s.adminQuizWriteEnabled(), "quiz_rollback": s.adminQuizWriteEnabled(),
 			"backups_read": true, "ops_read": true, "ops_health": true,
 			"ops_service_restart": false, "ops_nginx_reload": false, "ops_nginx_check": false,
 		},

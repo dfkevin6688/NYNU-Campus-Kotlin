@@ -1232,4 +1232,26 @@ class LaundrySliceMachineTest {
         // 状态快照彼此独立，不会被后续变化就地修改。
         assertSame(published.last(), f.states[published.size - 1])
     }
+    @Test fun pendingOrderKeepsReadyPageContextAndRestoresItAfterOrderClears() {
+        val f = Fixture().loadedEight()
+        assertEquals(LaundryScreen.NEARBY, f.machine.state.screen)
+        val rowsBefore = f.machine.state.nearby.rows
+
+        // 订单写入后宿主回前台重读会话：门禁切到待处理订单，但原页面与列表上下文保留在状态中。
+        f.host.session = LaundryHostSession(signedIn = true, phone = phone, orderId = "123456")
+        assertTrue(f.machine.refreshSession().accepted)
+        val pending = f.machine.state.gate as LaundryGate.Unavailable
+        assertEquals(LaundryLegacyTarget.PendingOrder, pending.legacy)
+        assertEquals(LaundryScreen.NEARBY, f.machine.state.screen)
+        assertEquals(rowsBefore, f.machine.state.nearby.rows)
+
+        // 订单终态清理后再次刷新会话：回到原附近列表页面与同一份已加载列表，而不是被重置回首页。
+        f.host.session = LaundryHostSession(signedIn = true, phone = phone)
+        assertTrue(f.machine.refreshSession().accepted)
+        assertTrue(f.machine.state.gate is LaundryGate.Ready)
+        assertEquals(LaundryScreen.NEARBY, f.machine.state.screen)
+        assertEquals(rowsBefore, f.machine.state.nearby.rows)
+        assertEquals("东区 8号楼", f.machine.state.nearby.buildingLabel)
+    }
+
 }

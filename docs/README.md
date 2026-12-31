@@ -1,6 +1,6 @@
 # 南师一览文档索引
 
-> 当前源码版本为 **0.3.0（版本号 11）**，下载与更新说明以 [GitHub Releases](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest) 为准。
+> 当前源码版本为 **0.3.1（版本号 12）**，下载与更新说明以 [GitHub Releases](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest) 为准。
 
 源码按功能拆为 14 个业务模块，公开 Android 工程共 22 个模块。定位代码先读 [模块表](KOTLIN_PROJECT_LAYOUT.md)，提交改动前按 [构建指南](从源码构建与验证.md) 运行架构检查和受影响模块的测试。服务端单独在 `server-go/` 下构建。
 

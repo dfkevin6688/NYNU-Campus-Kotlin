@@ -14,7 +14,9 @@ class CampusDirectoryTest {
     private val tiles = mutableListOf<Tile>()
     private var learning = 0
     private var maps = 0
-    private val directory = CampusDirectory({ pages += it }, { tiles += it }, { learning++ }) { maps++ }
+    private var quiz = 0
+    private val directory = CampusDirectory({ pages += it }, { tiles += it }, { learning++ },
+        openMap = { maps++ }, openQuiz = { quiz++ })
 
     @Test fun shortcutsReuseTheirDirectoryEntries() {
         assertEquals(listOf("空教室", "成绩查询", "图书馆", "洗衣机"), directory.shortcuts.map { it.title })
@@ -30,12 +32,13 @@ class CampusDirectoryTest {
     }
 
     @Test fun groupedDirectoryKeepsEveryRouteAndMimiUsesItsOwnCard() {
-        assertEquals(14, directory.all.size)
-        assertEquals(14, directory.byId.size)
+        assertEquals(15, directory.all.size)
+        assertEquals(15, directory.byId.size)
         directory.studies.forEach { it.open() }
         assertEquals(listOf(Academic.Grades, Academic.Rooms, Academic.Plan), pages)
         assertEquals(listOf(Tile.Agenda, Tile.Library), tiles)
         assertEquals(1, learning)
+        assertEquals(1, quiz)
         directory.campus.forEach { it.open() }
         assertEquals(Academic.Trace, pages.last())
         assertEquals(Academic.entries.toSet(), pages.toSet())
@@ -44,6 +47,10 @@ class CampusDirectoryTest {
             Tile.Climate, Tile.Dryer), tiles)
         directory.mimi.open()
         assertEquals(Tile.Cats, tiles.last())
+        // 思政刷题只挂在「教务学习」目录，通过独立回调打开，不占用首页快捷 Tile
+        assertEquals(false, directory.campus.any { it.id == "quiz" })
+        directory.byId.getValue("quiz").open()
+        assertEquals(2, quiz)
         assertSame(directory.map, directory.byId.getValue("campus_map"))
         directory.map.open()
         assertEquals(1, maps)

@@ -29,9 +29,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import cn.nynu.campusdemo.feature.qr.QrImage
 import cn.nynu.campusdemo.feature.qr.rememberQrScanLauncher
 import cn.nynu.campusdemo.feature.laundry.LaundryProgramList
@@ -63,18 +68,29 @@ import androidx.core.net.toUri
  * U净's “完整功能” when needed.
  */
 @Composable
-internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: String? = null, onClose: () -> Unit) {
+internal fun LaundryScanPanel(
+    favoriteDeviceId: String? = null,
+    initialQr: String? = null,
+    onClose: () -> Unit,
+    /** 订单终态清理并持久化成功后回调一次（收起面板并回到原页面）；为 null 时退回 onClose。 */
+    onOrderCompleted: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val handler = remember { Handler(Looper.getMainLooper()) }
     var state by remember { mutableStateOf(LaundryScanState()) }
     var localError by remember { mutableStateOf("") }
     var favorite by remember { mutableStateOf(false) }
+    val finishedEvents = remember { mutableIntStateOf(0) }
     LaunchedEffect(state.deviceId) {
         favorite = state.deviceId.isNotEmpty() && UjingFavoritesStore.isFavorite(context, state.deviceId)
     }
     val controller = remember {
-        LaundryScanController(context, { url -> openAlipayUrl(context, url) }) { next ->
-            handler.post { state = next }
+        LaundryScanController(
+            context,
+            { url -> openAlipayUrl(context, url) },
+            { next -> handler.post { state = next } },
+        ) { _, _ ->
+            handler.post { finishedEvents.intValue += 1 }
         }
     }
     DisposableEffect(Unit) {
@@ -83,6 +99,11 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
         onDispose { controller.close() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
+    LaunchedEffect(finishedEvents.intValue) {
+        if (finishedEvents.intValue > 0) {
+            if (onOrderCompleted != null) onOrderCompleted() else onClose()
+        }
+    }
     val scope = rememberCoroutineScope()
     val scanCamera = rememberQrScanLauncher(
         onScan = { qr -> localError = ""; controller.scan(qr) },
@@ -108,14 +129,29 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
             else controller.scan(qr)
         }
     }
-    val awaiting = state.awaitingPay
-    LaunchedEffect(awaiting) {
-        if (!awaiting) return@LaunchedEffect
-        repeat(24) {
-            delay(2500)
-            controller.checkPay()
+    LaundryScanOrderPolling(controller, state)
+    // 洗衣倒计时：仅在前台计时，按服务端换算出的截止时间每分钟刷新；归零只触发一次状态复查。
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val remainUntil = state.remainUntil
+    val remainStatus = state.orderStatus
+    val nowState = remember(remainUntil, remainStatus) { mutableLongStateOf(System.currentTimeMillis()) }
+    val now = nowState.longValue
+    LaunchedEffect(remainUntil, remainStatus, lifecycle) {
+        if (remainUntil <= 0L || remainStatus != 40) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val current = System.currentTimeMillis()
+                nowState.longValue = current
+                val remaining = remainUntil - current
+                if (remaining <= 0L) {
+                    controller.refreshOrder(silent = true)
+                    break
+                }
+                delay((remaining - 1L) % 60_000L + 1L)
+            }
         }
     }
+    val remainingText = laundryScanRemainingText(remainUntil, remainStatus, now)
     // 收藏洗衣机入口：不再显示「扫码/重新扫码/相册选择」——空闲时直接进入档位与下单付款，
     // 被占用时只展示设备详情与取消收藏。
     val favoriteFlow = favoriteDeviceId != null
@@ -245,6 +281,9 @@ internal fun LaundryScanPanel(favoriteDeviceId: String? = null, initialQr: Strin
                     state.orderStatus.takeIf { it >= 0 }?.let {
                         Text("当前状态：${laundryScanStatusLabel(it, state.checkedPay)}", style = MaterialTheme.typography.bodyMedium)
                     }
+                    if (remainingText != null) {
+                        Text(remainingText, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    }
                     // 仅明确待付且没有付款确认时展示付款入口；已确认付款后只保留查询核对。
                     if (laundryScanPayVisible(state)) {
                         Button(
@@ -308,4 +347,70 @@ private fun openAlipayUrl(context: Context, raw: String): Boolean {
             else -> false
         }
     }.getOrDefault(false)
+}
+
+/**
+ * 订单查单的唯一节奏驱动（由已挂载的订单面板或待处理页各自挂载一份，二者不会同时存在）：
+ * - 支付等待：约 2.5 秒短轮询、最多 24 次；
+ * - 支付确认中（17，即使本机尚无付款确认）与待启动等阶段 6 秒、洗衣中 20 秒或服务端截止点提前复查，
+ *   失败按节奏重试；10 待支付且无本机付款确认时不自动轮询；
+ * - 仅 RESUMED 前台运行，回到前台由 LifecycleEventEffect 立即触发一次 controller.onResume()；
+ * - 同一订单的并发由控制器在途标记与 busy 合并，不会叠加请求。
+ */
+@Composable
+internal fun LaundryScanOrderPolling(controller: LaundryScanController, state: LaundryScanState) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(controller, state.awaitingPay, state.orderId) {
+        if (!state.awaitingPay) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            repeat(LAUNDRY_SCAN_PAY_POLL_MAX_ATTEMPTS) {
+                delay(LAUNDRY_SCAN_PAY_POLL_INTERVAL_MS)
+                controller.checkPay()
+            }
+        }
+    }
+    val latest by rememberUpdatedState(state)
+    LaunchedEffect(controller, state.orderId, state.orderStatus, state.checkedPay, state.awaitingPay, state.remainUntil) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val current = latest
+                if (!laundryScanShouldPollOrder(current)) break
+                val wait = laundryScanOrderPollDelayMs(current, System.currentTimeMillis()) ?: break
+                delay(wait)
+                val next = latest
+                if (!laundryScanShouldPollOrder(next)) break
+                controller.refreshOrder(silent = true)
+            }
+        }
+    }
+}
+
+/**
+ * 待处理订单页在订单弹窗关闭后接管查单：复用同一控制器与轮询节奏，只看本会话订单；
+ * 仅在服务端明确返回终态并清理持久化成功后回调 onOrderCompleted，让宿主刷新会话回到原页面。
+ */
+@Composable
+internal fun LaundryPendingOrderWatcher(onOrderCompleted: () -> Unit) {
+    val context = LocalContext.current
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    var state by remember { mutableStateOf(LaundryScanState()) }
+    val finishedEvents = remember { mutableIntStateOf(0) }
+    val controller = remember {
+        LaundryScanController(
+            context,
+            { false },
+            { next -> handler.post { state = next } },
+        ) { _, _ ->
+            handler.post { finishedEvents.intValue += 1 }
+        }
+    }
+    DisposableEffect(controller) {
+        controller.start()
+        onDispose { controller.close() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
+    LaunchedEffect(finishedEvents.intValue) {
+        if (finishedEvents.intValue > 0) onOrderCompleted()
+    }
+    LaundryScanOrderPolling(controller, state)
 }

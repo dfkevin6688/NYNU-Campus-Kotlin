@@ -14,7 +14,7 @@ class ServiceRegistryTest {
             "power" to "宿舍电量", "ujing" to "U净洗衣机", "water" to "喝水", "cats" to "咪咪",
             "library" to "图书馆", "catalogue" to "图书馆", "guestCatalogue" to "图书馆",
             "hot" to "今日热点", "ac" to "空调遥控", "tasks" to "学习通", "feedback" to "意见反馈",
-            "settings" to "服务设置",
+            "settings" to "服务设置", "quiz" to "思政刷题",
         )
         assertEquals(expected, serviceNames)
         assertEquals(expected.keys, ServiceRegistry.all.map { it.id }.toSet())
@@ -27,9 +27,13 @@ class ServiceRegistryTest {
         for (id in listOf("feedback", "settings", "catalogue", "guestCatalogue", "ac")) {
             assertEquals(id, CampusServiceSurface.TOOL, ServiceRegistry.surface(id))
         }
-        for (id in listOf("power", "library", "water", "ujing", "cats", "hot")) {
+        for (id in listOf("power", "library", "water", "ujing", "cats", "hot", "quiz")) {
             assertEquals(id, CampusServiceSurface.FEATURE, ServiceRegistry.surface(id))
         }
+        val quiz = ServiceRegistry.require("quiz")
+        assertTrue(quiz.guestAllowed)
+        assertFalse(quiz.requiresAccount)
+        assertEquals(ServiceInit.NONE, quiz.init)
     }
 
     @Test fun unknownServiceOrCommandFailsSafely() {

@@ -34,4 +34,6 @@ data class LaundryScanState(
     val awaitingPay: Boolean = false,
     val awaitingStart: Boolean = false,
     val checkedPay: Boolean = false,
+    /** 服务端换算出的洗衣剩余截止时间（毫秒时间戳，仅洗衣中 40 且 remainTime/now 有效时非 0）。 */
+    val remainUntil: Long = 0L,
 )

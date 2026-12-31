@@ -20,6 +20,7 @@ import (
 	"nynu-campus/server-go/internal/hot"
 	"nynu-campus/server-go/internal/media"
 	"nynu-campus/server-go/internal/monitor"
+	"nynu-campus/server-go/internal/quiz"
 	"nynu-campus/server-go/internal/update"
 )
 
@@ -32,6 +33,8 @@ type Server struct {
 	fb            *feedback.Service
 	upd           *update.Service
 	hot           *hot.Service
+	quiz          *quiz.Store
+	quizAdminMu   sync.Mutex
 	admin         *admin.Handler
 	adminSessions *adminSessions
 	hdRoot        string
@@ -86,6 +89,7 @@ func NewServer(cfg *config.Config, db *database.DB, store *media.Store, catSvc *
 		idemLocks: map[string]*idempotencyLock{},
 	}
 	s.hot = hot.NewService(db, cfg.HotConfigPath, logger)
+	s.quiz = quiz.NewStore(cfg.QuizDir)
 	s.admin = admin.NewHandler(cfg, db, catSvc, updSvc, store, logger)
 	s.admin.SetMonitor(mon)
 	s.adminSessions = newAdminSessions()
@@ -122,6 +126,7 @@ func (s *Server) Router() http.Handler {
 	r.Get("/v1/hot/topics", s.v1HotTopics)
 	r.Get("/v1/hot/history", s.v1HotHistory)
 	r.Get("/v1/hot/hidden", s.v1HotHidden)
+	s.registerQuizRoutes(r)
 	r.Get("/v1/rules", s.v1Rules)
 	r.HandleFunc("/v1/campus-map/oblique-hd/*", s.mapPackAny)
 	r.HandleFunc("/v1/campus-map/oblique-hd", s.mapPackAny)

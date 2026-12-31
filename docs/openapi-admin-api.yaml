@@ -633,6 +633,78 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /admin/api/quiz/status:
+    get:
+      summary: 题库当前版本、上版、历史及课程摘要（超级管理员）
+      responses:
+        "200": { description: "{current,previous,releases,summary,valid,write_enabled}" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/api/quiz/stage:
+    post:
+      summary: 私有暂存并校验 ZIP 题包（默认锁定，不公开）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema: { type: string, format: binary }
+      responses:
+        "201": { description: "{staged_id,summary}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /admin/api/quiz/publish:
+    post:
+      summary: 发布校验后的暂存题库并切换 current（默认锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [staged_id, version, expected_current, confirm]
+              properties:
+                staged_id: { type: string }
+                version: { type: string }
+                expected_current: { type: string }
+                confirm: { type: string, description: "PUBLISH QUIZ <version>" }
+      responses:
+        "200": { description: "{ok,current,previous}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/api/quiz/rollback:
+    post:
+      summary: 回滚到指定已发布题库（默认锁定）
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, expected_current, confirm]
+              properties:
+                version: { type: string }
+                expected_current: { type: string }
+                confirm: { type: string, description: "ROLLBACK QUIZ <version>" }
+      responses:
+        "200": { description: "{ok,current,previous}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /admin/api/map/packs:
     get:
       summary: 基础/高清地图包状态与历史

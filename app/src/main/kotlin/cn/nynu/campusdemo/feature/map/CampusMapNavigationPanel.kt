@@ -135,11 +135,11 @@ internal fun NavigationPanel(
                     .mapNotNull { it.routeLengthM }.minOrNull()
                 when {
                     chosenLen != null && shortestAlt != null &&
-                        shortestAlt < chosenLen - maxOf(150f, chosenLen * 0.2f) ->
-                        Text("附近另有更短道路候选（约 ${ceil(shortestAlt).toInt()} 米），但入口未核实，未自动切换",
+                        shortestAlt < chosenLen - maxOf(30f, chosenLen * 0.15f) ->
+                        Text("附近另有更短道路候选（约 ${ceil(shortestAlt).toInt()} 米），但入口未核实，未切换",
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     state.navEndCandidates.any { !it.selected && it.routeLengthM != null } ->
-                        Text("附近有 ${state.navEndCandidates.size} 条道路候选，入口均未核实，仅规划至最近道路",
+                        Text("附近有 ${state.navEndCandidates.size} 条道路候选，仅规划至附近道路，入口未核实",
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     else -> Unit
                 }

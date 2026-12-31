@@ -4,9 +4,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -399,9 +401,10 @@ class HotControllerTest {
             assertEquals(7L, state.snapshotBoard?.snapshotId)
             assertEquals("t1", state.detailId)
             assertFalse(state.snapshotLoading)
-            assertEquals("restored cached latest must not hit network", 0, restoredSource.latestCalls)
             assertTrue("restored history uses cache", restoredSource.historyCalls.isEmpty())
             assertEquals(listOf(7L), restoredSource.snapshotCalls)
+            // 新策略：本地缓存只在离线/历史场景兜底，启动后仍会联网核对最新榜一次。
+            assertEquals("startup still checks the latest board once", 1, restoredSource.latestCalls)
         } finally {
             restored.close()
         }
@@ -473,16 +476,39 @@ class HotControllerTest {
         assertEquals(beforeClose, controller.state.value)
     }
 
+    /**
+     * 原用例名保留以对齐测试清单（HOT-01 后策略已调整：3 天 TTL 不再阻止联网核对最新榜，
+     * 只决定离线兜底与离线提示）。这里改为验证：有效期内缓存先立即可用且不标离线，
+     * 随后自动核对并显示服务端最新榜。
+     */
     @Test
     fun freshCacheShowsReadyWithoutNetworkAndStaleCacheStillRefreshes() = controllerTest { source, controller ->
-        source.cachedBoardValue = board(8, "t8")
+        source.cachedBoardValue = board(8, "old")
         source.cacheFresh = true
-        controller.start()
-        runCurrent()
-        val ready = controller.state.value.panel as HotPanelState.Ready
-        assertEquals(8L, ready.board.snapshotId)
-        assertNull(ready.cacheNote)
-        assertEquals(0, source.latestCalls)
+        val gate = CompletableDeferred<Result<HotRepository.LatestOutcome>>()
+        source.latestHandler = {
+            withContext(NonCancellable) { gate.await() }.getOrThrow()
+        }
+        try {
+            controller.start()
+            runCurrent()
+            // 仍在 3 天有效期内的缓存先立即显示且不标离线，同时自动核对最新榜（不再被 TTL 挡住）。
+            val ready = controller.state.value.panel as HotPanelState.Ready
+            assertEquals(listOf("old"), ready.board.items.map { it.threadId })
+            assertNull(ready.cacheNote)
+            assertFalse("automatic check is silent", controller.state.value.refreshing)
+            assertEquals(1, source.latestCalls)
+
+            gate.complete(Result.success(HotRepository.LatestOutcome.Ok(board(9, "new"), "{}", "1", emptyList())))
+            runCurrent()
+            val updated = controller.state.value.panel as HotPanelState.Ready
+            assertEquals(9L, updated.board.snapshotId)
+            assertEquals(listOf("new"), updated.board.items.map { it.threadId })
+            assertNull(updated.cacheNote)
+            assertFalse(controller.state.value.refreshing)
+        } finally {
+            if (!gate.isCompleted) gate.complete(Result.failure(RuntimeException("test aborted")))
+        }
     }
 
     @Test
@@ -706,6 +732,9 @@ class HotControllerTest {
     fun restoredSummaryScopeHistoricalDetailRemainsWhenListed() = controllerTest { source, controller ->
         source.cachedBoardValue = board(9, "new-post", contentScope = "summary")
         source.cacheFresh = true
+        source.latestHandler = {
+            HotRepository.LatestOutcome.Ok(board(9, "new-post", contentScope = "summary"), "summary", "1", emptyList())
+        }
         source.autoSnapshot = { id ->
             if (id == 7L) board(7, "old-post", contentScope = "summary") else null
         }
@@ -716,7 +745,9 @@ class HotControllerTest {
         assertEquals("old-post", state.detailId)
         assertEquals("summary", state.snapshotBoard?.contentScope)
         assertEquals("summary", (state.panel as HotPanelState.Ready).board.contentScope)
-        assertEquals(0, source.latestCalls)
+        // 启动会静默核对一次最新榜；测试源返回同一摘要榜，详情仍按快照内容保留。
+        assertEquals(1, source.latestCalls)
+        assertEquals("summary", (controller.state.value.panel as HotPanelState.Ready).board.contentScope)
     }
 
     @Test
@@ -740,6 +771,8 @@ class HotControllerTest {
     fun snapshotHiddenChangeFiltersDisplayedLatestBoard() = controllerTest { source, controller ->
         source.cachedBoardValue = board(7, "t1")
         source.cacheFresh = true
+        // 启动后的自动核对返回同一份榜单，保持该用例关注快照读取后的下架过滤。
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(7, "t1"), "raw-7", "1", emptyList()) }
         controller.start()
         runCurrent()
         assertEquals(listOf("t1"),
@@ -797,4 +830,360 @@ class HotControllerTest {
             if (!secondGate.isCompleted) secondGate.complete(Result.failure(RuntimeException("test aborted")))
         }
     }
+
+    // ---------------------------------------------------------------- HOT-01 自动复查与详情保护
+
+    private fun latestIds(controller: HotController): List<String> =
+        (controller.state.value.panel as HotPanelState.Ready).board.items.map { it.threadId }
+
+    @Test
+    fun periodicRecheckEverySixtySecondsWhileVisibleAndStopsWhenHidden() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1", "a2")
+        source.cacheFresh = true
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(2, "b1", "b2"), "b", "1", emptyList()) }
+        controller.start()
+        runCurrent()
+        assertEquals(listOf("b1", "b2"), latestIds(controller))
+
+        // 首次显示列表不立即重复触发（start 已核对过）；定时复查从可见时开始计 60 秒。
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals(1, source.latestCalls)
+
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(3, "c1", "c2"), "c", "1", emptyList()) }
+        advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS - 1)
+        runCurrent()
+        assertEquals("must not recheck before the interval", 1, source.latestCalls)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(2, source.latestCalls)
+        assertEquals(listOf("c1", "c2"), latestIds(controller))
+        assertFalse("automatic recheck stays silent", controller.state.value.refreshing)
+
+        // 离开前台后停止定时复查：多等几个周期也不再请求。
+        controller.setListVisible(false)
+        runCurrent()
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(4, "d1"), "d", "1", emptyList()) }
+        advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS * 3)
+        runCurrent()
+        assertEquals(2, source.latestCalls)
+        assertEquals(listOf("c1", "c2"), latestIds(controller))
+    }
+
+    @Test
+    fun returningToForegroundRechecksImmediatelyAndMergesDuplicateTriggers() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1")
+        source.cacheFresh = true
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(2, "b1"), "b", "1", emptyList()) }
+        controller.start()
+        runCurrent()
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals(1, source.latestCalls)
+
+        // 后台：列表离开前台
+        controller.setListVisible(false)
+        runCurrent()
+        // 回前台：不等待 60 秒，立即复查并显示新榜
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(3, "c1"), "c", "1", emptyList()) }
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals(2, source.latestCalls)
+        assertEquals(listOf("c1"), latestIds(controller))
+
+        // 在途时重复触发（反复前后台/重复置可见）合并为同一个请求。
+        val gate = CompletableDeferred<Result<HotRepository.LatestOutcome>>()
+        source.latestHandler = { withContext(NonCancellable) { gate.await() }.getOrThrow() }
+        controller.setListVisible(false)
+        runCurrent()
+        controller.setListVisible(true)
+        runCurrent()
+        controller.setListVisible(false)
+        runCurrent()
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals(3, source.latestCalls)
+
+        gate.complete(Result.success(HotRepository.LatestOutcome.Ok(board(4, "d1"), "d", "1", emptyList())))
+        runCurrent()
+        assertEquals(listOf("d1"), latestIds(controller))
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals("same visibility repeated must not trigger", 3, source.latestCalls)
+    }
+
+    @Test
+    fun offlineAutoRecheckKeepsExistingBoardAndRecoversWhenOnline() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1", "a2")
+        source.cacheFresh = true
+        source.latestHandler = { throw IOException("offline") }
+        controller.start()
+        runCurrent()
+        val initial = controller.state.value.panel as HotPanelState.Ready
+        assertEquals(listOf("a1", "a2"), initial.board.items.map { it.threadId })
+        assertNull("fresh cache is shown without offline note", initial.cacheNote)
+        assertFalse("failure must not show refreshing", controller.state.value.refreshing)
+
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals(1, source.latestCalls)
+        advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS)
+        runCurrent()
+        assertEquals("scheduled offline check still ran", 2, source.latestCalls)
+        // 失败结果不覆盖已有列表，也不闪空。
+        val stillShown = controller.state.value.panel as HotPanelState.Ready
+        assertEquals(listOf("a1", "a2"), stillShown.board.items.map { it.threadId })
+        assertFalse(controller.state.value.refreshing)
+
+        // 恢复联网后下一轮自动复查显示 B。
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(2, "b1"), "b", "1", emptyList()) }
+        advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS)
+        runCurrent()
+        assertEquals(3, source.latestCalls)
+        assertEquals(listOf("b1"), latestIds(controller))
+        assertNull(controller.state.value.panel.let { (it as HotPanelState.Ready).cacheNote })
+    }
+
+    @Test
+    fun expiredCacheOfflineStillFallsBackWithOfflineNote() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "old")
+        source.cacheFresh = false
+        source.latestHandler = { throw IOException("offline") }
+        controller.start()
+        runCurrent()
+        val ready = controller.state.value.panel as HotPanelState.Ready
+        assertEquals(listOf("old"), ready.board.items.map { it.threadId })
+        assertEquals(hotCacheNote(board(1, "old")), ready.cacheNote)
+        assertEquals(1, source.latestCalls)
+    }
+
+    @Test
+    fun lateAutomaticResponseCannotOverwriteNewerManualRefresh() = controllerTest { source, controller ->
+        val autoGate = CompletableDeferred<Result<HotRepository.LatestOutcome>>()
+        val manualGate = CompletableDeferred<Result<HotRepository.LatestOutcome>>()
+        var call = 0
+        source.cachedBoardValue = board(1, "a1")
+        source.cacheFresh = true
+        source.latestHandler = {
+            call++
+            val gate = if (call == 1) autoGate else manualGate
+            withContext(NonCancellable) { gate.await() }.getOrThrow()
+        }
+        try {
+            controller.start()
+            runCurrent()
+            controller.setListVisible(true)
+            runCurrent()
+            assertEquals("auto in-flight merges duplicate visibility", 1, source.latestCalls)
+
+            controller.refresh()
+            runCurrent()
+            assertEquals(2, source.latestCalls)
+            assertTrue(controller.state.value.refreshing)
+            manualGate.complete(Result.success(HotRepository.LatestOutcome.Ok(board(3, "manual"), "manual", "1", emptyList())))
+            runCurrent()
+            assertEquals(listOf("manual"), latestIds(controller))
+            assertFalse(controller.state.value.refreshing)
+
+            autoGate.complete(Result.success(HotRepository.LatestOutcome.Ok(board(2, "auto-late"), "auto", "1", emptyList())))
+            runCurrent()
+            assertEquals("late automatic response is discarded", listOf("manual"), latestIds(controller))
+            assertEquals("only the accepted manual response is saved", listOf("manual"), source.savedRaws)
+        } finally {
+            if (!autoGate.isCompleted) autoGate.complete(Result.failure(RuntimeException("test aborted")))
+            if (!manualGate.isCompleted) manualGate.complete(Result.failure(RuntimeException("test aborted")))
+        }
+    }
+
+    @Test
+    fun automaticBoardUpdateKeepsOpenDetailWhenPostLeavesRanking() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1", "a2")
+        source.cacheFresh = true
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(1, "a1", "a2"), "a", "1", emptyList()) }
+        controller.start()
+        runCurrent()
+        controller.openDetail("a2")
+        assertEquals("a2", controller.state.value.detailEntry?.threadId)
+
+        val gate = CompletableDeferred<Result<HotRepository.LatestOutcome>>()
+        source.latestHandler = { withContext(NonCancellable) { gate.await() }.getOrThrow() }
+        controller.setListVisible(true)
+        runCurrent()
+        controller.setListVisible(false)
+        runCurrent()
+        controller.setListVisible(true)
+        runCurrent()
+        assertEquals(2, source.latestCalls)
+
+        gate.complete(Result.success(HotRepository.LatestOutcome.Ok(board(2, "b1", "b2"), "b", "1", emptyList())))
+        runCurrent()
+        val state = controller.state.value
+        assertEquals("reader stays on detail when a ranking update drops the post", "a2", state.detailId)
+        assertEquals("a2", state.detailEntry?.threadId)
+        assertEquals(listOf("b1", "b2"), (state.panel as HotPanelState.Ready).board.items.map { it.threadId })
+
+        controller.closeDetail()
+        assertNull(controller.state.value.detailId)
+        assertNull(controller.state.value.detailEntry)
+    }
+
+    @Test
+    fun automaticUpdateKeepsDetailContentFreshAndSummaryScope() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1", "a2")
+        source.cacheFresh = true
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(1, "a1", "a2"), "a", "1", emptyList()) }
+        controller.start()
+        runCurrent()
+        controller.openDetail("a2")
+
+        source.latestHandler = {
+            HotRepository.LatestOutcome.Ok(board(2, "a1", "a2", contentScope = "summary"), "summary", "1", emptyList())
+        }
+        controller.setListVisible(true)
+        runCurrent()
+        controller.setListVisible(false)
+        runCurrent()
+        controller.setListVisible(true)
+        runCurrent()
+        val state = controller.state.value
+        assertEquals("a2", state.detailId)
+        assertEquals("summary", (state.panel as HotPanelState.Ready).board.contentScope)
+        assertTrue("detail content is refreshed from the new board", state.detailEntry?.content.isNullOrEmpty())
+    }
+
+    @Test
+    fun automaticUpdateWithHiddenChangeStillClosesHiddenDetail() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1", "a2")
+        source.cacheFresh = true
+        source.saveChange = HotCacheChange(hiddenChanged = true, scopeChanged = false)
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(1, "a1", "a2"), "a", "1", emptyList()) }
+        controller.start()
+        runCurrent()
+        controller.openDetail("a2")
+
+        val gate = CompletableDeferred<Result<HotRepository.LatestOutcome>>()
+        source.latestHandler = { withContext(NonCancellable) { gate.await() }.getOrThrow() }
+        controller.setListVisible(true)
+        runCurrent()
+        controller.setListVisible(false)
+        runCurrent()
+        controller.setListVisible(true)
+        runCurrent()
+        gate.complete(
+            Result.success(HotRepository.LatestOutcome.Ok(board(2, "a1"), "b", "2", listOf("a2")))
+        )
+        runCurrent()
+        val state = controller.state.value
+        assertNull("hidden content takes precedence over detail preservation", state.detailId)
+        assertNull(state.detailEntry)
+        assertEquals(listOf("a1"), latestIds(controller))
+        assertFalse(state.snapshotFailed)
+    }
+
+    @Test
+    fun automaticStopDisabledClearsDetailAndStopsTimer() = controllerTest { source, controller ->
+        source.cachedBoardValue = board(1, "a1")
+        source.cacheFresh = true
+        controller.start()
+        runCurrent()
+        controller.openDetail("a1")
+        controller.setListVisible(true)
+        runCurrent()
+
+        source.latestHandler = { HotRepository.LatestOutcome.Disabled }
+        advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS)
+        runCurrent()
+        val state = controller.state.value
+        assertTrue(state.panel is HotPanelState.Disabled)
+        assertNull(state.detailId)
+        assertNull(state.detailEntry)
+        assertTrue(source.clearCalls >= 1)
+
+        val callsAtDisabled = source.latestCalls
+        source.latestHandler = { HotRepository.LatestOutcome.Ok(board(2, "b1"), "b", "1", emptyList()) }
+        advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS * 2)
+        runCurrent()
+        assertEquals("timer stops after stop-display", callsAtDisabled, source.latestCalls)
+        assertTrue(controller.state.value.panel is HotPanelState.Disabled)
+    }
+
+    @Test
+    fun noCacheFailureRecoversOnScheduledVisibilityRecheckWithoutManualRetry() =
+        controllerTest { source, controller ->
+            var online = false
+            source.latestHandler = {
+                if (!online) throw IOException("offline before first board")
+                HotRepository.LatestOutcome.Ok(board(2, "recovered"), "recovered", "1", emptyList())
+            }
+            controller.start()
+            runCurrent()
+            assertTrue("no cache + failure starts unavailable", controller.state.value.panel is HotPanelState.Unavailable)
+            assertFalse(controller.state.value.refreshing)
+
+            // 首次可见不重复触发 start 已发起的首读，后续按 60 秒节奏自动复查。
+            controller.setListVisible(true)
+            runCurrent()
+            assertEquals(1, source.latestCalls)
+            advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS)
+            runCurrent()
+            assertEquals("scheduled check must run while still unavailable", 2, source.latestCalls)
+            assertTrue(controller.state.value.panel is HotPanelState.Unavailable)
+
+            online = true
+            advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS)
+            runCurrent()
+            assertEquals(3, source.latestCalls)
+            val ready = controller.state.value.panel as HotPanelState.Ready
+            assertEquals(listOf("recovered"), ready.board.items.map { it.threadId })
+            assertNull(ready.cacheNote)
+            assertFalse(controller.state.value.refreshing)
+        }
+
+    @Test
+    fun noCacheUnavailableRechecksImmediatelyAfterReturningToForeground() =
+        controllerTest { source, controller ->
+            var online = false
+            source.latestHandler = {
+                if (!online) throw IOException("offline before first board")
+                HotRepository.LatestOutcome.Ok(board(3, "online-again"), "online", "1", emptyList())
+            }
+            controller.start()
+            runCurrent()
+            assertTrue(controller.state.value.panel is HotPanelState.Unavailable)
+            controller.setListVisible(true)
+            runCurrent()
+            assertEquals(1, source.latestCalls)
+
+            // 退到后台再回前台：不等待 60 秒定时，立即静默复查并显示榜单。
+            controller.setListVisible(false)
+            runCurrent()
+            online = true
+            controller.setListVisible(true)
+            runCurrent()
+            assertEquals(2, source.latestCalls)
+            val ready = controller.state.value.panel as HotPanelState.Ready
+            assertEquals(listOf("online-again"), ready.board.items.map { it.threadId })
+            assertFalse(controller.state.value.refreshing)
+        }
+
+    @Test
+    fun stoppedShowingFromUnavailableClearsRecoveryStateAndNeverResurrectsBoard() =
+        controllerTest { source, controller ->
+            source.latestHandler = { HotRepository.LatestOutcome.Disabled }
+            controller.start()
+            runCurrent()
+            assertTrue(controller.state.value.panel is HotPanelState.Disabled)
+            controller.setListVisible(true)
+            runCurrent()
+            val callsAtDisabled = source.latestCalls
+            source.latestHandler = {
+                HotRepository.LatestOutcome.Ok(board(4, "must-not-show"), "x", "1", emptyList())
+            }
+            advanceTimeBy(HOT_AUTO_REFRESH_INTERVAL_MS * 2)
+            runCurrent()
+            assertEquals("stop-display must stop scheduled recovery", callsAtDisabled, source.latestCalls)
+            assertTrue(controller.state.value.panel is HotPanelState.Disabled)
+        }
+
 }

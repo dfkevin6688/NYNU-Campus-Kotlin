@@ -80,7 +80,15 @@ var adminRoutes = []adminRoute{
 		s.adminGetOpsHealth(w, r)
 	}},
 
+	{http.MethodGet, "/admin/api/quiz/status", func(s *Server, w http.ResponseWriter, r *http.Request, _ map[string]string) { s.adminQuizStatus(w, r) }},
 	// POST / PATCH
+	{http.MethodPost, "/admin/api/quiz/stage", func(s *Server, w http.ResponseWriter, r *http.Request, _ map[string]string) { s.adminQuizStage(w, r) }},
+	{http.MethodPost, "/admin/api/quiz/publish", func(s *Server, w http.ResponseWriter, r *http.Request, _ map[string]string) {
+		s.adminQuizSwitch(w, r, false)
+	}},
+	{http.MethodPost, "/admin/api/quiz/rollback", func(s *Server, w http.ResponseWriter, r *http.Request, _ map[string]string) {
+		s.adminQuizSwitch(w, r, true)
+	}},
 	{http.MethodPost, "/admin/api/hot/refresh", func(s *Server, w http.ResponseWriter, r *http.Request, _ map[string]string) {
 		s.adminHotWrite(w, r, []string{"hot", "refresh"})
 	}},

@@ -273,8 +273,9 @@ data class NavRoadCandidate(
 /**
  * 楼栋终点规划结果：
  * - 已现场确认的日常入口优先，此时 [confirmedEntrance]=true 且 [chosenIndex]=-1；
- * - 否则默认保持“最近道路”基线（[chosenIndex] 指向 [candidates] 中最近候选），
- *   [candidates] 仅用于候选路线对比与提示，不因另一条路线更短而自动切换。
+ * - 未确认入口时在 [candidates]（距最近道路 +10 米内、最多 5 条）中择优，[chosenIndex] 指向
+ *   实际选中的候选：最近道路不可达时尝试可达候选；最近道路可达时结合路网里程与额外吸附距离，
+ *   仅在有明确里程收益（超过 max(约 30 米, 约 10%)）时切换。
  */
 data class NavBuildingRoutePlan(
     val route: NavRoute,
@@ -283,7 +284,7 @@ data class NavBuildingRoutePlan(
     val confirmedEntrance: Boolean,
 ) {
     val chosenCandidate: NavRoadCandidate? get() = candidates.getOrNull(chosenIndex)
-    /** 未选中的候选中最短路线（仅诊断/提示，不自动采用）。 */
+    /** 未选中的候选中最短路线（诊断/提示）。 */
     val shortestAlternativeM: Float?
         get() = candidates.filterIndexed { index, _ -> index != chosenIndex }
             .mapNotNull { it.reachableLengthM }.minOrNull()

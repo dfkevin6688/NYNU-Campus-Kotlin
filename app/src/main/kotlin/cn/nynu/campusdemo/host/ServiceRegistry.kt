@@ -14,7 +14,7 @@ import cn.nynu.campusdemo.host.openCampusModule
  * instead of repeating string comparisons across host/page/routing files.
  */
 internal enum class ServiceKind {
-    POWER, LAUNDRY, WATER, CATS, LIBRARY, CATALOGUE, GUEST_CATALOGUE, HOT, CLIMATE, LEARNING, FEEDBACK, SETTINGS
+    POWER, LAUNDRY, WATER, CATS, LIBRARY, CATALOGUE, GUEST_CATALOGUE, HOT, CLIMATE, LEARNING, FEEDBACK, SETTINGS, QUIZ
 }
 
 /** Service-specific initialization performed by ServiceActivity after the account epoch is ready. */
@@ -73,6 +73,8 @@ internal object ServiceRegistry {
         ServiceDescriptor(ServiceKind.FEEDBACK, "feedback", "意见反馈", CampusServiceSurface.TOOL,
             guestAllowed = true),
         ServiceDescriptor(ServiceKind.SETTINGS, "settings", "服务设置", CampusServiceSurface.TOOL,
+            guestAllowed = true),
+        ServiceDescriptor(ServiceKind.QUIZ, "quiz", "思政刷题", CampusServiceSurface.FEATURE,
             guestAllowed = true),
     )
 

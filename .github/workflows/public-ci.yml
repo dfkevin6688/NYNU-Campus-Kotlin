@@ -62,7 +62,7 @@ jobs:
       - name: Test and build Android
         shell: bash
         run: |
-          tasks=(:app:testDebugUnitTest :feature:hot:testDebugUnitTest :feature:catalogue:testDebugUnitTest :feature:library:testDebugUnitTest :feature:feedback:testDebugUnitTest :feature:timetable:testDebugUnitTest :feature:academic:testDebugUnitTest :feature:learning:testDebugUnitTest :feature:trajectory:testDebugUnitTest :feature:power:testDebugUnitTest :feature:water:testDebugUnitTest :feature:laundry:testDebugUnitTest :feature:home:testDebugUnitTest :feature:cats:testDebugUnitTest :feature:map:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:qr:testDebugUnitTest :app:assembleDebug :app:lintDebug)
+          tasks=(:app:testDebugUnitTest :feature:hot:testDebugUnitTest :feature:catalogue:testDebugUnitTest :feature:library:testDebugUnitTest :feature:feedback:testDebugUnitTest :feature:timetable:testDebugUnitTest :feature:academic:testDebugUnitTest :feature:learning:testDebugUnitTest :feature:trajectory:testDebugUnitTest :feature:power:testDebugUnitTest :feature:quiz:testDebugUnitTest :feature:water:testDebugUnitTest :feature:laundry:testDebugUnitTest :feature:home:testDebugUnitTest :feature:cats:testDebugUnitTest :feature:map:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:qr:testDebugUnitTest :app:assembleDebug :app:lintDebug)
           if [[ "$FULL_ANDROID_CHECKS" == true ]]; then
             tasks+=(:app:assemblePerf :app:assembleRelease)
           fi
@@ -89,6 +89,7 @@ jobs:
             feature/learning/build/reports/tests/
             feature/trajectory/build/reports/tests/
             feature/power/build/reports/tests/
+            feature/quiz/build/reports/tests/
             feature/water/build/reports/tests/
             feature/laundry/build/reports/tests/
             feature/home/build/reports/tests/

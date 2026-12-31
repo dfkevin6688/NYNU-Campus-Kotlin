@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +75,7 @@ internal enum class CampusDirectoryTint(
 // 快捷入口、分类和咪咪横卡复用同一对象。学习通不是底栏的本地待办。
 internal class CampusDirectory(
     academic: (Academic) -> Unit, service: (Tile) -> Unit, learning: () -> Unit, openMap: () -> Unit = {},
+    openQuiz: () -> Unit = {},
 ) {
     class Entry(
         val id: String, val title: String, val icon: String, val tint: CampusDirectoryTint, val open: () -> Unit,
@@ -91,6 +93,7 @@ internal class CampusDirectory(
         Entry("agenda", Tile.Agenda.label, Glyph.grid, CampusDirectoryTint.Blue) { service(Tile.Agenda) },
         Entry("learning", "学习通", Glyph.tasks, CampusDirectoryTint.Coral, learning),
         library,
+        Entry("quiz", "思政刷题", Glyph.edit, CampusDirectoryTint.Violet, openQuiz),
     )
     val campus = listOf(
         Entry("power", Tile.Power.label, Glyph.bolt, CampusDirectoryTint.Amber) { service(Tile.Power) },
@@ -111,9 +114,12 @@ internal class CampusDirectory(
 @Composable
 internal fun CampusDirectoryPage(
     academic: (Academic) -> Unit, service: (Tile) -> Unit, learning: () -> Unit, openMap: () -> Unit,
-    openHot: () -> Unit = {},
+    openHot: () -> Unit = {}, openQuiz: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
-    val directory = remember(academic, service, learning, openMap) { CampusDirectory(academic, service, learning, openMap) }
+    val directory = remember(academic, service, learning, openMap, openQuiz) {
+        CampusDirectory(academic, service, learning, openMap, openQuiz)
+    }
     val context = LocalContext.current
     val prefs = remember(context) { context.applicationContext.services() }
     var saved by remember(prefs) { mutableStateOf(prefs.getString(campusQuickServicesKey, null)) }
@@ -122,7 +128,11 @@ internal fun CampusDirectoryPage(
     val dark = isSystemInDarkTheme()
     // Header / Mimi / quick services are above the fold; mount the two lower illustration grids
     // after the first frame so they no longer inflate the tab's first measure/layout pass.
-    val secondaryReady = rememberFirstFramePassed()
+    // A restored non-zero viewport needs the full height immediately. Otherwise the
+    // first-frame skeleton can clamp it to the shorter above-the-fold range.
+    val returningScrolled = remember(scrollState) { scrollState.value > 0 }
+    val firstFramePassed = rememberFirstFramePassed()
+    val secondaryReady = returningScrolled || firstFramePassed
     CampusServicePalette {
         val scale = LocalDensity.current.fontScale
         BoxWithConstraints(Modifier.fillMaxSize().background(CampusServiceBackground()).statusBarsPadding(),
@@ -130,7 +140,7 @@ internal fun CampusDirectoryPage(
             val tight = maxWidth < 360.dp || scale > 1.30f
             val columns = if (maxWidth < 296.dp || scale > 1.42f) 2 else 3
             Column(
-                Modifier.widthIn(max = 580.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.widthIn(max = 580.dp).fillMaxWidth().verticalScroll(scrollState)
                     .navigationBarsPadding()
                     .padding(bottom = 100.dp),
             ) {

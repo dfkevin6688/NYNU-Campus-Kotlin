@@ -9,8 +9,14 @@ import kotlin.math.hypot
  * - 坐标均为地面局部米制（不做屋顶抬升）。
  * - 几何候选图（conservative=false）：节点可任意转向；
  *   保守步行图（conservative=true）：[NavNode.allowTransfer]=false 的未核实内部交叉只允许沿同一原始道路直行。
+ * - 未核实交叉的几何证据充分（同层道路交叉）时，放宽图可参与选路，但只在保守路线多走超过
+ *   max(约 30 米, 约 15%) 且有实质里程收益时回退，并保留 [NavRoute.unverifiedTransfer] 提示；
+ *   桥梁边与非桥梁边在未核实节点始终隔离（上下层不可互转）。
+ * - 楼栋终点在「距最近道路 +10 米、最多 5 条」的候选内择优：最近道路不可达时尝试可达候选；
+ *   最近道路可达时按「路网里程 + 额外吸附距离」比较，只有明确更短才切换；已确认入口优先。
+ * - 起终点最近吸附点不可达时，在同一近邻边界内尝试可达吸附点对；仍不可达返回 UNREACHABLE，
+ *   不把远超邻域的远点硬吸到路网、不虚构连接。
  * - 不做直线穿越建筑/水体的捷径：路径只能由真实路网边组成。
- * - 路网未连通时返回 UNREACHABLE（不强行吸附、不虚构连接）。
  */
 class NavRouter(val network: NavNetwork) {
     class EdgeBox(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float)
@@ -30,13 +36,14 @@ class NavRouter(val network: NavNetwork) {
     private val nodeDegree: IntArray = IntArray(network.nodeCount) { network.incident[it].size }
 
     /**
-     * 点位附近的多条道路候选：按路源（roadId）各取最近投影，返回距最近道路不超过
-     * nearest + spreadM 的若干条（默认最多 5 条）。仅用于楼栋终点的候选对比与诊断，
-     * 单点选点仍沿用 [snapToNetwork] 的最近边吸附。
+     * 点位附近的多条同层道路候选：先按 [requiredBridge] 过滤边（null 不限层），再按路源（roadId）
+     * 取最近投影，返回距同层最近道路不超过 nearest + spreadM 的若干条（默认最多 5 条）。
+     * 过滤先于路号去重与条数截断，异层边不占名额；普通点位最近点可达时仍优先最近。
      */
     fun snapCandidates(
         x: Float, y: Float, maxDistanceM: Float = 120f,
         spreadM: Float = 10f, maxCandidates: Int = 5,
+        requiredBridge: Boolean? = null,
     ): List<NavSnap> {
         if (!x.isFinite() || !y.isFinite() || maxCandidates <= 0) return emptyList()
         val perRoad = HashMap<Int, NavSnap>()
@@ -47,6 +54,7 @@ class NavRouter(val network: NavNetwork) {
             ) continue
             val e = network.edges[i]
             if (e.trueLengthM <= 0f) continue
+            if (requiredBridge != null && e.bridge != requiredBridge) continue
             val pts = e.points
             val n = pts.size / 2
             var bestOnEdge: NavSnap? = null
@@ -111,6 +119,12 @@ class NavRouter(val network: NavNetwork) {
         return best
     }
 
+    /**
+     * 起终点规划。优先最近一对吸附点；若其不可达，则在各自「最近 +10 米、最多 5 条」且与
+     * 最近吸附点同层（桥面/地面）的近邻边界内寻找可达吸附点对（如起点最近道路落在孤立支路上），
+     * 按「路线长度 + 额外吸附距离」取最优；不得换层吸附绕过桥面/地面隔离；
+     * 仍不可达或超过 maxSnapM 时保留明确的不可达原因。
+     */
     fun route(
         startX: Float, startY: Float, endX: Float, endY: Float,
         conservative: Boolean = true, maxSnapM: Float = 120f,
@@ -126,40 +140,75 @@ class NavRouter(val network: NavNetwork) {
                 startSnap = s, endSnap = g,
             )
         }
-        return chooseRoute(s, g, conservative)
+        val direct = chooseRoute(s, g, conservative)
+        if (direct.ok) return direct
+        // 备选吸附只用于同层道路上最近点不可达（如孤立支路）；不得把桥面起点换吸到地面或把
+        // 地面终点换吸到桥面，否则会绕过未核实节点的桥面/地面隔离。
+        val startCands = snapCandidates(startX, startY, maxSnapM, requiredBridge = network.edges[s.edgeIndex].bridge)
+        val endCands = snapCandidates(endX, endY, maxSnapM, requiredBridge = network.edges[g.edgeIndex].bridge)
+        if (startCands.size <= 1 && endCands.size <= 1) return direct
+        var best: NavRoute? = null
+        var bestScore = Float.MAX_VALUE
+        for (a in startCands) {
+            for (b in endCands) {
+                if (sameSnap(a, s) && sameSnap(b, g)) continue
+                val r = chooseRoute(a, b, conservative)
+                if (!r.ok) continue
+                val score = r.lengthM + (a.distanceM - s.distanceM).coerceAtLeast(0f) +
+                    (b.distanceM - g.distanceM).coerceAtLeast(0f)
+                if (score < bestScore) {
+                    bestScore = score
+                    best = r
+                }
+            }
+        }
+        return best ?: direct
     }
 
+    private fun sameSnap(a: NavSnap, b: NavSnap): Boolean =
+        a.edgeIndex == b.edgeIndex && a.offsetM == b.offsetM
+
     /**
-     * 单条起终点吸附对之间的路线选择：保守图默认禁转；仅当保守路线不可达，或比最短路
-     * 多出 max(25%, 250m) 以上时，才回退到含未核实路口转向的最短路并标记提示。
+     * 单条起终点吸附对之间的路线选择：保守图默认禁转；当保守路线不可达，或比放宽最短路
+     * 多走超过 max(约 30 米, 约 15%) 时，才回退到含未核实路口转向的最短路并标记提示。
+     * 阈值由合成用例与东区图书馆同区域固定对照确定（原 max(25%, 250m) 过宽，会让
+     * 有实质里程收益的同层交叉绕行长期不被采用）。
      */
     private fun chooseRoute(s: NavSnap, g: NavSnap, conservative: Boolean): NavRoute {
         if (!conservative) return routeBetweenSnaps(s, g, false)
         val strict = routeBetweenSnaps(s, g, true)
         val relaxed = routeBetweenSnaps(s, g, false)
         if (!relaxed.ok) return strict
-        val allowedM = maxOf(relaxed.lengthM * 1.25f, relaxed.lengthM + 250f)
+        val allowedM = relaxed.lengthM + maxOf(NAV_ROUTE_GAIN_MIN_M, relaxed.lengthM * NAV_ROUTE_GAIN_RATIO)
         if (strict.ok && strict.lengthM <= allowedM) return strict
         return relaxed.withUnverifiedTransfer()
     }
 
     /**
-     * 楼栋终点规划：保留多个附近道路候选（诊断/提示），已确认入口优先；
-     * 未确认入口时默认仍按最近道路候选生成路线，不因其他候选更短而自动切换。
-     * 候选只给出道路几何与路线长度，不推断入口可进楼、围挡或校界。
+     * 楼栋终点规划：保留多个附近且与最近道路同层的道路候选（诊断/提示），已确认入口优先。
+     * 未确认入口时在候选范围内择优：最近道路不可达时尝试可达候选；最近可达时按
+     * 「路网里程 + 额外吸附距离」比较，只有明确更短（超过 max(约 30 米, 约 10%)）才切换。
+     * 候选只给出道路几何与路线长度，不推断入口可进楼、围挡或校界；不把楼栋中心到
+     * 道路的直线当作可步行路线，只把额外吸附距离作为候选比较的代价项。
      */
     fun buildingRoutePlan(
         startX: Float, startY: Float, anchorX: Float, anchorY: Float,
         conservative: Boolean = true, maxSnapM: Float = 120f,
         confirmedEntranceX: Float? = null, confirmedEntranceY: Float? = null,
     ): NavBuildingRoutePlan {
-        val snaps = if (anchorX.isFinite() && anchorY.isFinite()) {
-            snapCandidates(anchorX, anchorY, maxSnapM)
+        val anchorSnap = if (anchorX.isFinite() && anchorY.isFinite()) snapToNetwork(anchorX, anchorY, maxSnapM) else null
+        // 楼栋候选与最近道路同层：先按目标层过滤边，再做路号去重、近邻半径与最多 5 条限制。
+        val snaps = if (anchorSnap != null) {
+            snapCandidates(anchorX, anchorY, maxSnapM, requiredBridge = network.edges[anchorSnap.edgeIndex].bridge)
         } else emptyList()
         val startSnap = if (startX.isFinite() && startY.isFinite()) snapToNetwork(startX, startY, maxSnapM) else null
-        val candidates = if (startSnap == null) emptyList() else snaps.map { g ->
+        // 起点备选吸附同样先按最近吸附边所在层过滤；异层边不占名额，也不合并同路号的同层投影。
+        val startCands = if (startSnap != null) {
+            snapCandidates(startX, startY, maxSnapM, requiredBridge = network.edges[startSnap.edgeIndex].bridge)
+        } else emptyList()
+        val candidates = if (startSnap == null || startCands.isEmpty()) emptyList() else snaps.map { g ->
             val edge = network.edges[g.edgeIndex]
-            val route = chooseRoute(startSnap, g, conservative)
+            val route = routeToCandidate(startCands, g, conservative)
             NavRoadCandidate(
                 snap = g, roadId = edge.roadId, roadName = edge.name, highway = edge.highway,
                 distanceToDestinationM = g.distanceM, route = route,
@@ -175,13 +224,82 @@ class NavRouter(val network: NavNetwork) {
             val fallback = route(startX, startY, anchorX, anchorY, conservative, maxSnapM)
             return NavBuildingRoutePlan(fallback, emptyList(), chosenIndex = -1, confirmedEntrance = false)
         }
-        val nearest = snaps.first()
-        val chosen = candidates.indexOfFirst {
-            it.snap.edgeIndex == nearest.edgeIndex && it.snap.offsetM == nearest.offsetM
-        }.coerceAtLeast(0)
+        val chosen = chooseBuildingCandidate(candidates)
         return NavBuildingRoutePlan(candidates[chosen].route, candidates, chosenIndex = chosen, confirmedEntrance = false)
     }
 
+    /**
+     * 固定终点候选的路线：优先最近起点吸附点；若其不可达，在同一近邻边界内尝试
+     * 其他可达起点吸附点（例如起点最近道路吸附到孤立支路），取「路线 + 额外吸附」最优。
+     */
+    private fun routeToCandidate(startCands: List<NavSnap>, g: NavSnap, conservative: Boolean): NavRoute {
+        val nearest = startCands.firstOrNull()
+            ?: return NavRoute(NavRouteStatus.UNREACHABLE, reason = NavUnreachableReason.INVALID_INPUT, endSnap = g)
+        val direct = chooseRoute(nearest, g, conservative)
+        if (direct.ok || startCands.size == 1) return direct
+        var best: NavRoute? = null
+        var bestScore = Float.MAX_VALUE
+        for (i in 1 until startCands.size) {
+            val alt = startCands[i]
+            val r = chooseRoute(alt, g, conservative)
+            if (!r.ok) continue
+            val score = r.lengthM + (alt.distanceM - nearest.distanceM).coerceAtLeast(0f)
+            if (score < bestScore) {
+                bestScore = score
+                best = r
+            }
+        }
+        return best ?: direct
+    }
+
+    /**
+     * 候选择优（[candidates] 已按到楼栋锚点距离排序，第 0 条为最近道路）：
+     * - 最近候选不可达：在可达候选中取「路线长度 + 额外吸附距离」最小者；全部不可达时保留最近候选的不可达结果；
+     * - 最近候选可达：仅当另一可达候选的「路线长度 + 额外吸附距离」比最近候选少
+     *   max(约 30 米, 约 10%) 以上时才切换，避免为微小收益来回改道。
+     */
+    private fun chooseBuildingCandidate(candidates: List<NavRoadCandidate>): Int {
+        if (candidates.isEmpty()) return -1
+        val nearest = candidates[0]
+        val baseDistance = nearest.distanceToDestinationM
+        if (!nearest.route.ok) {
+            var best = -1
+            var bestScore = Float.MAX_VALUE
+            for (i in 1 until candidates.size) {
+                val c = candidates[i]
+                if (!c.route.ok) continue
+                val score = c.route.lengthM + (c.distanceToDestinationM - baseDistance).coerceAtLeast(0f)
+                if (score < bestScore) {
+                    bestScore = score
+                    best = i
+                }
+            }
+            return if (best >= 0) best else 0
+        }
+        val baseScore = nearest.route.lengthM
+        val minGain = maxOf(NAV_ROUTE_GAIN_MIN_M, baseScore * NAV_CANDIDATE_GAIN_RATIO)
+        var best = 0
+        var bestScore = baseScore
+        for (i in 1 until candidates.size) {
+            val c = candidates[i]
+            if (!c.route.ok) continue
+            val extraSnap = (c.distanceToDestinationM - baseDistance).coerceAtLeast(0f)
+            val score = c.route.lengthM + extraSnap
+            if (baseScore - score > minGain && score < bestScore) {
+                bestScore = score
+                best = i
+            }
+        }
+        return best
+    }
+
+    private companion object {
+        /** 未核实路口回退的最小里程收益：放宽最短路比保守路线少走超过 max(30m, 15%) 才采用并标记提示。 */
+        const val NAV_ROUTE_GAIN_MIN_M = 30f
+        const val NAV_ROUTE_GAIN_RATIO = 0.15f
+        /** 楼栋候选切换的最小里程收益：比最近候选少走超过 max(30m, 10%)（含额外吸附距离）才切换。 */
+        const val NAV_CANDIDATE_GAIN_RATIO = 0.10f
+    }
     private fun NavRoute.withUnverifiedTransfer(): NavRoute = NavRoute(
         status = status, points = points, lengthM = lengthM, edges = edges,
         startSnap = startSnap, endSnap = endSnap, reason = reason,
@@ -189,7 +307,6 @@ class NavRouter(val network: NavNetwork) {
         startX = startX, startY = startY, endX = endX, endY = endY,
         unverifiedTransfer = true,
     )
-
     fun routeBetweenSnaps(s: NavSnap, g: NavSnap, conservative: Boolean = true): NavRoute {
         if (s.edgeIndex == g.edgeIndex) {
             val e = network.edges[s.edgeIndex]
@@ -208,19 +325,26 @@ class NavRouter(val network: NavNetwork) {
         val startCostU = s.offsetM
         val startCostV = se.trueLengthM - s.offsetM
 
-        fun stateKey(node: Int, road: Int): Long = (node.toLong() shl 32) or (road.toLong() and 0xFFFFFFFFL)
+        // 状态同时标识「节点、roadId、到达边桥梁属性」：同一 roadId 可含短地面边与长桥梁边，
+        // 未核实节点的后继通行取决于到达边是否为桥梁；只按 (节点, roadId) 去重会让较便宜的地面
+        // 到达覆盖桥梁到达，丢掉可行的桥面续行路径。
+        fun stateKey(node: Int, road: Int, viaBridge: Boolean): Long =
+            (node.toLong() shl 33) or ((if (viaBridge) 1L else 0L) shl 32) or (road.toLong() and 0xFFFFFFFFL)
         val dist = HashMap<Long, Float>(1024)
         val parentState = HashMap<Long, Long>()
         val parentEdge = HashMap<Long, Int>()
         val parentRootNode = HashMap<Long, Int>() // 根状态对应的起始节点（se 的 u 或 v）
+        /** 到达该状态所用边的桥梁属性：用于在未核实节点隔离桥梁与地面/上下层。 */
+        val arrivalBridge = HashMap<Long, Boolean>(1024)
         data class Item(val cost: Float, val node: Int, val road: Int, val key: Long)
         val pq = PriorityQueue<Item>(compareBy { it.cost })
 
-        fun push(node: Int, road: Int, cost: Float, prev: Long?, edgeIdx: Int, rootNode: Int) {
-            val key = stateKey(node, road)
+        fun push(node: Int, road: Int, cost: Float, prev: Long?, edgeIdx: Int, rootNode: Int, viaBridge: Boolean) {
+            val key = stateKey(node, road, viaBridge)
             val old = dist[key]
             if (old != null && old <= cost + 1e-5f) return
             dist[key] = cost
+            arrivalBridge[key] = viaBridge
             if (prev == null) {
                 parentState.remove(key)
                 parentEdge.remove(key)
@@ -232,13 +356,14 @@ class NavRouter(val network: NavNetwork) {
             pq.add(Item(cost, node, road, key))
         }
 
-        push(se.u, se.roadId, startCostU, null, -1, se.u)
-        if (se.v != se.u) push(se.v, se.roadId, startCostV, null, -1, se.v)
+        push(se.u, se.roadId, startCostU, null, -1, se.u, se.bridge)
+        if (se.v != se.u) push(se.v, se.roadId, startCostV, null, -1, se.v, se.bridge)
         else {
             // 自环极短边（正常已在数据阶段隔离）；仍保证两端状态
-            val key = stateKey(se.u, se.roadId)
+            val key = stateKey(se.u, se.roadId, se.bridge)
             if (dist[key]!! > startCostV) {
                 dist[key] = startCostV
+                arrivalBridge[key] = se.bridge
                 parentRootNode[key] = se.v
                 pq.add(Item(startCostV, se.u, se.roadId, key))
             }
@@ -258,13 +383,23 @@ class NavRouter(val network: NavNetwork) {
             if (it.cost > cur + 1e-5f) continue
             if (it.cost >= bestCost) continue
             val node = network.nodes[it.node]
-            // 终点边入口同样受保守图约束：未核实内部交叉不能从其它道路转入终点边（终点恰在节点上除外）
-            val canEnterGoal = !conservative || node.allowTransfer || ge.roadId == it.road
-            if (it.node == goalU && (goalViaU <= 0.05f || canEnterGoal)) {
+            val fromBridge = arrivalBridge[it.key] ?: false
+            // 终点边入口同样受约束：未核实内部交叉不能从其它道路转入终点边；
+            // 桥梁与地面/上下层在未核实节点始终隔离（放宽图也不互转）。
+            val layerCompatible = node.allowTransfer || ge.bridge == fromBridge
+            val canEnterGoal = when {
+                conservative -> node.allowTransfer || (ge.roadId == it.road && ge.bridge == fromBridge)
+                else -> layerCompatible
+            }
+            // 终点恰在节点上（零偏移）时不需要“沿终点边再走一段”，同层仍可直接到达；
+            // 但也不能跳过桥面/地面兼容判断，否则桥面起点会“到达”同一节点的地面终点。
+            val canReachGoalU = if (goalViaU <= 0.05f) layerCompatible else canEnterGoal
+            val canReachGoalV = if (goalViaV <= 0.05f) layerCompatible else canEnterGoal
+            if (it.node == goalU && canReachGoalU) {
                 val total = it.cost + goalViaU
                 if (total < bestCost) { bestCost = total; bestKey = it.key; bestGoalNode = goalU; bestGoalFromU = true }
             }
-            if (it.node == goalV && (goalViaV <= 0.05f || canEnterGoal)) {
+            if (it.node == goalV && canReachGoalV) {
                 val total = it.cost + goalViaV
                 if (total < bestCost) { bestCost = total; bestKey = it.key; bestGoalNode = goalV; bestGoalFromU = false }
             }
@@ -275,7 +410,11 @@ class NavRouter(val network: NavNetwork) {
                 val e = network.edges[eIdx]
                 // 不立即原路回到起点所在边（绕圈无意义，且避免重复计费歧义）
                 if (eIdx == s.edgeIndex) continue
-                if (conservative && !node.allowTransfer && e.roadId != it.road) continue
+                if (!node.allowTransfer) {
+                    // 未核实节点：桥梁/地面（上下层）不互转；保守模式还要求同一原始道路直行。
+                    if (e.bridge != fromBridge) continue
+                    if (conservative && e.roadId != it.road) continue
+                }
                 val nextNode: Int
                 val edgeCost: Float
                 if (side == 0 && e.u == it.node) { nextNode = e.v; edgeCost = e.trueLengthM }
@@ -284,7 +423,7 @@ class NavRouter(val network: NavNetwork) {
                 else continue
                 val ncost = it.cost + edgeCost
                 if (ncost >= bestCost - 1e-5f) continue
-                push(nextNode, e.roadId, ncost, it.key, eIdx, it.node)
+                push(nextNode, e.roadId, ncost, it.key, eIdx, it.node, e.bridge)
             }
         }
 
