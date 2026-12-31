@@ -4,7 +4,9 @@
 
 **[下载最新公开版](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases/latest)** · [全部版本](https://github.com/dfkevin6688/NYNU-Campus-Kotlin/releases) · [Android 构建指南](docs/从源码构建与验证.md) · [Go 服务端说明](server-go/README.md) · Android 8.0 及以上
 
-[爱发电主页](https://ifdian.net/a/nynucampus)
+**[产品官网](https://nynu.one)**
+
+### [💜 爱发电 · 支持南师一览](https://afdian.net/a/nynucampus)
 
 ## 0.3.1 更新亮点
 
